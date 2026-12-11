@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tasko</string>
+    <string name="widget_name">Today</string>
+    <string name="widget_description">Today\'s open tasks and today\'s habits.</string>
+</resources>

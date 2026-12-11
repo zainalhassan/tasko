@@ -1,0 +1,15 @@
+services:
+  tasko:
+    build: .
+    ports:
+      - "8787:8787"
+    environment:
+      PORT: "8787"
+      TASKO_DB: /data/tasko.db
+      TASKO_CLIENT: /app/client/dist
+    volumes:
+      - tasko-data:/data
+    restart: unless-stopped
+
+volumes:
+  tasko-data:
