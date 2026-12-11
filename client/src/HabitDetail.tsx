@@ -1,0 +1,126 @@
+import { useEffect, useState } from "react";
+import { api, today, type Habit } from "./api";
+import { addDays, iso, occursOn, remindLabel, weekday } from "../../shared/schedule.ts";
+
+const HEADS = ["M", "T", "W", "T", "F", "S", "S"];
+
+export function HabitDetail({
+  habit,
+  onEdit,
+  onChanged,
+}: {
+  habit: Habit;
+  onEdit: () => void;
+  onChanged: () => void;
+}) {
+  const day = today();
+  const [month, setMonth] = useState(day.slice(0, 7));
+  const [marks, setMarks] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const marked = new Set(marks);
+
+  useEffect(() => {
+    let cancel = false;
+    api.habitMarks(habit.id).then((result) => {
+      if (!cancel) setMarks(result.days);
+    }).catch((reason) => {
+      if (!cancel) setMessage(reason instanceof Error ? reason.message : "Can't reach Tasko.");
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [habit.id, habit.total, habit.doneToday]);
+
+  async function toggle(date: string) {
+    if (date > day) return;
+    const next = marked.has(date) ? marks.filter((item) => item !== date) : [...marks, date].sort();
+    setMarks(next);
+    try {
+      await api.toggleHabit(habit.id, date);
+      onChanged();
+    } catch (reason) {
+      setMarks(marks);
+      setMessage(reason instanceof Error ? reason.message : "Can't reach Tasko.");
+    }
+  }
+
+  async function archive() {
+    try {
+      await api.archiveHabit(habit.id, !habit.archived);
+      onChanged();
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Can't reach Tasko.");
+    }
+  }
+
+  const cells = monthCells(month);
+  const created = localDay(habit.createdAt);
+  const label = new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const reminder = remindLabel(habit.remindAt, habit.remindEarly);
+
+  return (
+    <div className="panel habit-detail">
+      <div className="handle" />
+      <h2>{habit.title}</h2>
+      <div className="record">
+        <p><strong>{habit.streak}</strong><span>Streak</span></p>
+        <p><strong>{habit.total}</strong><span>Total</span></p>
+        <p><strong>{habit.best}</strong><span>Best</span></p>
+      </div>
+      {reminder && <p className="note">{reminder}</p>}
+      <div className="month-bar">
+        <button type="button" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+        <strong>{label}</strong>
+        <button type="button" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
+      </div>
+      <div className="month-grid" role="grid" aria-label={label}>
+        {HEADS.map((head, index) => <span key={`${head}-${index}`} className="cal-head">{head}</span>)}
+        {cells.map((date) => {
+          const inside = date.slice(0, 7) === month;
+          const done = marked.has(date);
+          const missed = inside && date >= created && date < day && occursOn(habit.repeat, date) && !done;
+          const future = date > day;
+          return (
+            <button
+              key={date}
+              type="button"
+              disabled={!inside || future}
+              className={[inside ? "" : "outside", done ? "marked" : "", missed ? "missed" : "", date === day ? "today" : ""].filter(Boolean).join(" ")}
+              aria-pressed={done}
+              aria-label={date}
+              onClick={() => void toggle(date)}
+            >
+              {Number(date.slice(8))}
+            </button>
+          );
+        })}
+      </div>
+      {message && <p className="sheet-error">{message}</p>}
+      <div className="detail-actions">
+        <button className="add-pill" type="button" onClick={onEdit}>Edit</button>
+        <button className="text-btn" type="button" onClick={() => void archive()}>{habit.archived ? "Restore" : "Archive"}</button>
+      </div>
+    </div>
+  );
+}
+
+function localDay(ms: number): string {
+  const date = new Date(ms);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function monthCells(month: string): string[] {
+  const [year, part] = month.split("-").map(Number);
+  const first = iso(year, part, 1);
+  const lead = (weekday(first) + 6) % 7;
+  const start = addDays(first, -lead);
+  return Array.from({ length: 42 }, (_, index) => addDays(start, index));
+}
+
+function shiftMonth(month: string, delta: number): string {
+  const [year, part] = month.split("-").map(Number);
+  const date = new Date(Date.UTC(year, part - 1 + delta, 1));
+  return date.toISOString().slice(0, 7);
+}

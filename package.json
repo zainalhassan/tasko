@@ -9,7 +9,7 @@
     "build": "npm run build -w client && npm run build:server",
     "build:server": "esbuild server/src/index.ts --bundle --platform=node --target=node22 --format=esm --outfile=server/dist/index.js",
     "start": "node --disable-warning=ExperimentalWarning server/dist/index.js",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test server/test/api.test.ts"
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test server/test/api.test.ts server/test/parse.test.ts"
   },
   "devDependencies": {
     "esbuild": "^0.25.5"

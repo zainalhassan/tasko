@@ -1,22 +1,53 @@
-export type Project = { id: string; name: string };
+export type GroupKind = "task" | "habit";
+export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number };
 export type Category = { id: string; name: string; color: string };
+export type Priority = 0 | 1 | 2 | 3;
+
 export type Task = {
   id: string;
   title: string;
   dueOn: string | null;
   done: boolean;
-  project: Project;
+  priority: Priority;
+  notes: string | null;
+  repeat: string | null;
+  remindAt: string | null;
+  remindEarly: number | null;
+  project: Project | null;
   category: Category | null;
 };
 export type Habit = {
   id: string;
   title: string;
   doneToday: boolean;
+  priority: Priority;
+  notes: string | null;
+  repeat: string | null;
+  remindAt: string | null;
+  remindEarly: number | null;
+  archived: boolean;
+  createdAt: number;
+  position: number;
+  streak: number;
+  best: number;
+  total: number;
   project: Project | null;
   category: Category | null;
 };
 
-export const palette = ["#C4552A", "#1D4ED8", "#7C3AED", "#BE185D", "#A16207", "#3F6212", "#0E7490", "#44403C"];
+export type ItemBody = {
+  title: string;
+  projectId: string | null;
+  categoryId?: string | null;
+  dueOn?: string | null;
+  priority: Priority;
+  notes: string | null;
+  repeat: string | null;
+  remindAt?: string | null;
+  remindEarly?: number | null;
+};
+
+export const palette = ["#C4552A", "#2F5D9F", "#6B4C9A", "#A33B62", "#8A6A1F", "#3D6B45", "#2F6F78", "#6B6560"];
 
 export function today(): string {
   const date = new Date();
@@ -52,7 +83,9 @@ function query(params: Record<string, string | undefined>): string {
 
 export const api = {
   projects: () => request<Project[]>("/api/projects"),
-  createProject: (name: string) => request<Project>("/api/projects", send("POST", { name })),
+  createProject: (name: string, kind: GroupKind) => request<Project>("/api/projects", send("POST", { name, kind })),
+  updateProject: (id: string, body: { name?: string; color?: string }) => request<Project>(`/api/projects/${id}`, send("PATCH", body)),
+  orderProjects: (kind: GroupKind, ids: string[]) => request<Project[]>("/api/projects/order", send("PUT", { kind, ids })),
   deleteProject: (id: string) => request<void>(`/api/projects/${id}`, send("DELETE")),
   categories: () => request<Category[]>("/api/categories"),
   createCategory: (name: string, color: string) => request<Category>("/api/categories", send("POST", { name, color })),
@@ -61,20 +94,24 @@ export const api = {
     request<Task[]>(
       `/api/tasks${query({ today: today(), status: filter.status, when: filter.when, projectId: filter.projectId, categoryId: filter.categoryId })}`,
     ),
-  createTask: (body: { title: string; projectId: string; categoryId: string | null; dueOn: string | null }) =>
-    request<Task>("/api/tasks", send("POST", body)),
-  updateTask: (id: string, body: { title: string; projectId: string; categoryId: string | null; dueOn: string | null }) =>
-    request<Task>(`/api/tasks/${id}`, send("PATCH", body)),
-  toggleTask: (id: string) => request<Task>(`/api/tasks/${id}/toggle`, send("POST")),
+  createTask: (body: ItemBody) => request<Task>("/api/tasks", send("POST", body)),
+  updateTask: (id: string, body: ItemBody) => request<Task>(`/api/tasks/${id}`, send("PATCH", body)),
+  toggleTask: (id: string) => request<Task>(`/api/tasks/${id}/toggle`, send("POST", { today: today() })),
   deleteTask: (id: string) => request<void>(`/api/tasks/${id}`, send("DELETE")),
-  habits: (filter: { projectId?: string; categoryId?: string; status: string }) =>
+  habits: (filter: { projectId?: string; categoryId?: string; status: string; archived?: boolean }) =>
     request<Habit[]>(
-      `/api/habits${query({ today: today(), status: filter.status, projectId: filter.projectId, categoryId: filter.categoryId })}`,
+      `/api/habits${query({
+        today: today(),
+        status: filter.archived ? undefined : filter.status,
+        archived: filter.archived ? "1" : undefined,
+        projectId: filter.projectId,
+        categoryId: filter.categoryId,
+      })}`,
     ),
-  createHabit: (body: { title: string; projectId: string | null; categoryId: string | null }) =>
-    request<Habit>("/api/habits", send("POST", body)),
-  updateHabit: (id: string, body: { title: string; projectId: string | null; categoryId: string | null }) =>
-    request<Habit>(`/api/habits/${id}`, send("PATCH", body)),
-  toggleHabit: (id: string) => request<Habit>(`/api/habits/${id}/toggle`, send("POST", { day: today() })),
+  createHabit: (body: ItemBody) => request<Habit>("/api/habits", send("POST", body)),
+  updateHabit: (id: string, body: ItemBody) => request<Habit>(`/api/habits/${id}`, send("PATCH", body)),
+  archiveHabit: (id: string, archived: boolean) => request<Habit>(`/api/habits/${id}`, send("PATCH", { archived })),
+  habitMarks: (id: string) => request<{ days: string[] }>(`/api/habits/${id}/marks`),
+  toggleHabit: (id: string, day = today()) => request<Habit>(`/api/habits/${id}/toggle`, send("POST", { day })),
   deleteHabit: (id: string) => request<void>(`/api/habits/${id}`, send("DELETE")),
 };

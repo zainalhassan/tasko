@@ -3,10 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#F3F6F4" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#101412" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#161615" />
     <title>Tasko</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      (function () {
+        try {
+          var choice = localStorage.getItem("tasko.theme") || "system";
+          var dark =
+            choice === "dark" ||
+            (choice !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var root = document.documentElement;
+          root.dataset.theme = dark ? "dark" : "light";
+          root.style.colorScheme = dark ? "dark" : "light";
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", dark ? "#161615" : "#f7f6f3");
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,0 +1,82 @@
+package app.tasko.data
+
+import android.content.Context
+
+object Prefs {
+    private const val FILE = "tasko"
+    private const val KEY_BASE_URL = "base_url"
+    private const val KEY_NAME = "name"
+    private const val KEY_THEME = "theme"
+    private const val KEY_ASKED = "asked_notifications"
+    private const val KEY_POSTPONE_A = "postpone_a"
+    private const val KEY_POSTPONE_B = "postpone_b"
+
+    val POSTPONE_CHOICES = listOf(5, 10, 15, 30, 45, 60, 90, 120)
+
+    fun baseUrl(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_BASE_URL, "").orEmpty()
+
+    fun setBaseUrl(context: Context, url: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_BASE_URL, url).apply()
+    }
+
+    fun name(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_NAME, "").orEmpty()
+
+    fun setName(context: Context, name: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_NAME, name).apply()
+    }
+
+    fun theme(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_THEME, "system") ?: "system"
+
+    fun setTheme(context: Context, theme: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_THEME, theme).apply()
+    }
+
+    fun askedNotifications(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_ASKED, false)
+
+    fun setAskedNotifications(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_ASKED, true).apply()
+    }
+
+    fun postponeFirst(context: Context): Int = postpone(context, KEY_POSTPONE_A, 30)
+
+    fun postponeSecond(context: Context): Int = postpone(context, KEY_POSTPONE_B, 60)
+
+    fun setPostponeFirst(context: Context, minutes: Int) {
+        if (minutes in POSTPONE_CHOICES) prefs(context).edit().putInt(KEY_POSTPONE_A, minutes).apply()
+    }
+
+    fun setPostponeSecond(context: Context, minutes: Int) {
+        if (minutes in POSTPONE_CHOICES) prefs(context).edit().putInt(KEY_POSTPONE_B, minutes).apply()
+    }
+
+    fun postponeLabel(minutes: Int): String = when (minutes) {
+        60 -> "1 hour"
+        120 -> "2 hours"
+        else -> "$minutes min"
+    }
+
+    fun postponeAction(minutes: Int): String = when (minutes) {
+        60 -> "Postpone 1 hour"
+        120 -> "Postpone 2 hours"
+        else -> "Postpone $minutes mins"
+    }
+
+    fun minutesForLabel(label: String): Int? = POSTPONE_CHOICES.firstOrNull { postponeLabel(it) == label }
+
+    private fun postpone(context: Context, key: String, fallback: Int): Int {
+        val value = prefs(context).getInt(key, fallback)
+        return if (value in POSTPONE_CHOICES) value else fallback
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun normalize(raw: String): String? {
+        val text = raw.trim().trimEnd('/')
+        if (text.isEmpty()) return null
+        return if (text.startsWith("http://") || text.startsWith("https://")) text else "http://$text"
+    }
+}

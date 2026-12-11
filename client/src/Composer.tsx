@@ -1,0 +1,356 @@
+import { useState } from "react";
+import { api, today, type Habit, type Priority, type Project, type Task } from "./api";
+import { omit, parse, type Kind, type MarkField } from "../../shared/parse.ts";
+import { addDays, daysOf, earlyLabel, onOrAfter, priorityLabel, REMIND_EARLY, remindLabel, repeatFromDays, repeatLabel } from "../../shared/schedule.ts";
+
+type Hold = {
+  date?: string | null;
+  priority?: Priority;
+  group?: string | null;
+  repeat?: string | null;
+  kind?: Kind;
+  notes?: string;
+  remindAt?: string | null;
+  remindEarly?: number | null;
+};
+
+const WEEK: Array<[number, string, string]> = [
+  [1, "M", "Monday"],
+  [2, "T", "Tuesday"],
+  [3, "W", "Wednesday"],
+  [4, "T", "Thursday"],
+  [5, "F", "Friday"],
+  [6, "S", "Saturday"],
+  [0, "S", "Sunday"],
+];
+
+export function Composer({
+  task,
+  habit,
+  projects,
+  prefer,
+  dueByDefault,
+  anchorDay,
+  defaultProjectId,
+  onClose,
+  onSaved,
+}: {
+  task?: Task;
+  habit?: Habit;
+  projects: Project[];
+  prefer: Kind | "auto";
+  dueByDefault: boolean;
+  anchorDay?: string;
+  defaultProjectId: string | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const day = today();
+  const [text, setText] = useState(task?.title ?? habit?.title ?? "");
+  const [hold, setHold] = useState<Hold>({});
+  const [panel, setPanel] = useState<"date" | "priority" | "group" | "remind" | null>(null);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const kept = (key: keyof Hold) => Object.prototype.hasOwnProperty.call(hold, key);
+  const leaning = parse(text, { today: day, prefer: task ? "task" : habit ? "habit" : prefer });
+  const kind: Kind = kept("kind") ? hold.kind! : leaning.kind;
+  const draft = parse(text, {
+    today: day,
+    groups: projects.filter((project) => project.kind === kind).map((project) => project.name),
+    prefer: task ? "task" : habit ? "habit" : prefer,
+  });
+  const priority: Priority = kept("priority")
+    ? hold.priority!
+    : draft.heard.priority
+      ? draft.priority
+      : ((task?.priority ?? habit?.priority ?? 0) as Priority);
+  const allowed = projects.filter((project) => project.kind === kind);
+  const belongs = (id: string | null) => id == null || allowed.some((project) => project.id === id);
+  const savedGroup = task ? task.project?.id ?? null : habit ? habit.project?.id ?? null : defaultProjectId;
+  const projectId = kept("group")
+    ? belongs(hold.group!) ? hold.group! : null
+    : draft.heard.group
+      ? draft.group
+        ? allowed.find((project) => project.name.toLowerCase() === draft.group?.toLowerCase())?.id ?? null
+        : null
+      : belongs(savedGroup)
+        ? savedGroup
+        : null;
+  const repeat = kept("repeat") ? hold.repeat! : draft.heard.repeat ? draft.repeat : task?.repeat ?? habit?.repeat ?? null;
+  const dueOn = kept("date")
+    ? hold.date!
+    : draft.heard.date
+      ? draft.dueOn
+      : task?.dueOn ?? (habit ? null : dueByDefault || draft.heard.remind ? (anchorDay ?? day) : null);
+  const notes = kept("notes") ? hold.notes! : draft.heard.notes ? draft.notes : task?.notes ?? habit?.notes ?? "";
+  const remindAt = kept("remindAt") ? hold.remindAt ?? null : draft.heard.remind ? draft.remindAt : task?.remindAt ?? habit?.remindAt ?? null;
+  const remindEarly = kept("remindEarly") ? hold.remindEarly ?? null : draft.heard.remind ? draft.remindEarly : task?.remindEarly ?? habit?.remindEarly ?? null;
+  const schedule = kind === "habit" ? repeat ?? "daily" : repeat;
+  const title = draft.title;
+  const project = allowed.find((item) => item.id === projectId) ?? null;
+
+  function keep(patch: Hold, fields: MarkField[] = []) {
+    if (fields.length) setText(omit(text, draft.marks, fields));
+    setHold((current) => ({ ...current, ...patch }));
+    setMessage("");
+  }
+
+  function toggleDay(index: number) {
+    const base = schedule && !schedule.startsWith("monthly:") ? daysOf(schedule) : [];
+    const next = base.includes(index) ? base.filter((dayIndex) => dayIndex !== index) : [...base, index];
+    const rule = repeatFromDays(next);
+    keep({ repeat: rule, kind: rule ? kind : "task" }, ["repeat"]);
+  }
+
+  async function save() {
+    if (!title || busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      if (kind === "habit") {
+        const body = {
+          title,
+          projectId,
+          categoryId: habit?.category?.id ?? null,
+          priority,
+          notes: notes.trim() ? notes.trim() : null,
+          repeat: schedule ?? "daily",
+          remindAt,
+          remindEarly,
+        };
+        if (habit) await api.updateHabit(habit.id, body);
+        else await api.createHabit(body);
+      } else {
+        const due = remindAt && !dueOn ? day : repeat && !dueOn ? onOrAfter(repeat, day) : dueOn;
+        const body = {
+          title,
+          projectId,
+          categoryId: task?.category?.id ?? null,
+          dueOn: due,
+          priority,
+          notes: notes.trim() ? notes.trim() : null,
+          repeat,
+          remindAt,
+          remindEarly,
+        };
+        if (task) await api.updateTask(task.id, body);
+        else await api.createTask(body);
+      }
+      onSaved();
+      onClose();
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Can't reach Tasko.");
+      setBusy(false);
+    }
+  }
+
+  const dateText = dateSummary(kind, dueOn, schedule, day);
+  const priorityText = priorityLabel(priority);
+  const remindText = remindLabel(remindAt, remindEarly);
+  const open = (next: "date" | "priority" | "group" | "remind") => setPanel(panel === next ? null : next);
+
+  function chooseReminder(early: number | null) {
+    if (early == null) {
+      keep({ remindAt: null, remindEarly: null }, ["remind"]);
+      return;
+    }
+    if ("Notification" in window && Notification.permission === "default") void Notification.requestPermission();
+    const time = remindAt ?? "09:00";
+    keep(kind === "task" && !dueOn ? { remindAt: time, remindEarly: early, date: day } : { remindAt: time, remindEarly: early }, ["remind"]);
+  }
+
+  return (
+    <form
+      data-kind={kind}
+      className="composer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <div className="composer-body">
+      <div className="handle" />
+      <div className="kind-switch" role="tablist" aria-label="Kind">
+        <button type="button" role="tab" aria-selected={kind === "task"} onClick={() => keep({ kind: "task" }, ["kind"])}>Task</button>
+        <button type="button" role="tab" aria-selected={kind === "habit"} onClick={() => keep({ kind: "habit", repeat: repeat ?? "daily" }, ["kind"])}>Habit</button>
+      </div>
+      <label className="write">
+        <span className="write-mirror" aria-hidden="true">
+          {text ? <Marked text={text} marks={draft.marks} /> : " "}
+        </span>
+        <textarea
+          className="write-input"
+          aria-label="What do you want to do?"
+          placeholder="Buy milk tomorrow, or shower every day"
+          value={text}
+          autoFocus
+          rows={2}
+          maxLength={500}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void save();
+            }
+          }}
+        />
+      </label>
+      <textarea
+        className="notes"
+        aria-label="Description"
+        placeholder="Add a note"
+        value={notes}
+        rows={2}
+        maxLength={2000}
+        onChange={(event) => keep({ notes: event.target.value })}
+      />
+      <div className="props">
+        <button type="button" className="prop" aria-expanded={panel === "date"} onClick={() => open("date")}>
+          <span>When</span>
+          <strong data-tone={dateText === "Date" ? undefined : "date"}>{dateText === "Date" ? "Anytime" : dateText}</strong>
+        </button>
+        {panel === "date" && (
+          <div className="chooser">
+            <p className="chooser-label">Date</p>
+            <div className="pills">
+              <button type="button" className="pill" aria-pressed={kind === "task" && dueOn === day && !schedule} onClick={() => keep({ date: day, repeat: null, kind: "task" }, ["date", "repeat"])}>Today</button>
+              <button type="button" className="pill" aria-pressed={dueOn === addDays(day, 1) && !schedule} onClick={() => keep({ date: addDays(day, 1), repeat: null, kind: kind === "habit" ? "task" : kind }, ["date", "repeat"])}>Tomorrow</button>
+              <button type="button" className="pill" aria-pressed={dueOn === addDays(day, 7) && !schedule} onClick={() => keep({ date: addDays(day, 7), repeat: null, kind: kind === "habit" ? "task" : kind }, ["date", "repeat"])}>Next week</button>
+              <button type="button" className="pill" aria-pressed={!dueOn && !schedule} onClick={() => keep({ date: null, repeat: null, kind: "task" }, ["date", "repeat"])}>No date</button>
+            </div>
+            <input className="field" type="date" aria-label="Pick a date" value={dueOn ?? ""} onChange={(event) => keep({ date: event.target.value || null, kind: "task" }, ["date"])} />
+            <p className="chooser-label">Repeat</p>
+            <div className="pills">
+              <button type="button" className="pill" aria-pressed={schedule === "daily"} onClick={() => keep({ repeat: "daily", kind: "habit", date: null }, ["repeat", "date"])}>Every day</button>
+              <button type="button" className="pill" aria-pressed={schedule === "weekdays"} onClick={() => keep({ repeat: "weekdays", kind: "habit", date: null }, ["repeat", "date"])}>Weekdays</button>
+              <button type="button" className="pill" aria-pressed={Boolean(schedule?.startsWith("monthly:"))} onClick={() => keep({ repeat: `monthly:${Number((dueOn ?? day).slice(8))}`, kind }, ["repeat"])}>Every month</button>
+              <button type="button" className="pill" aria-pressed={!schedule} onClick={() => keep({ repeat: null, kind: "task" }, ["repeat"])}>Once</button>
+            </div>
+            <div className="week" role="group" aria-label="Days">
+              {WEEK.map(([index, label, name]) => (
+                <button
+                  key={name}
+                  type="button"
+                  className="day"
+                  aria-label={name}
+                  aria-pressed={Boolean(schedule && !schedule.startsWith("monthly:") && daysOf(schedule).includes(index))}
+                  onClick={() => toggleDay(index)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <button type="button" className="prop" aria-expanded={panel === "priority"} onClick={() => open("priority")}>
+          <span>Priority</span>
+          <strong data-tone={priority ? `pri-${priority}` : undefined}>{priorityText ?? "None"}</strong>
+        </button>
+        {panel === "priority" && (
+          <div className="chooser">
+            <div className="pills">
+              {([0, 1, 2, 3] as Priority[]).map((value) => (
+                <button key={value} type="button" className="pill" data-pri={value} aria-pressed={priority === value} onClick={() => keep({ priority: value }, ["priority"])}>
+                  {priorityLabel(value) ?? "None"}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <button type="button" className="prop" aria-expanded={panel === "group"} onClick={() => open("group")}>
+          <span>Group</span>
+          <strong data-tone="group">
+            {project && <i className="dot" style={{ background: project.color }} />}
+            {project?.name ?? "Inbox"}
+          </strong>
+        </button>
+        {panel === "group" && (
+          <div className="chooser">
+            <div className="pills">
+              <button type="button" className="pill" aria-pressed={projectId == null} onClick={() => keep({ group: null }, ["group"])}>Inbox</button>
+              {allowed.map((item) => (
+                <button key={item.id} type="button" className="pill" aria-pressed={projectId === item.id} onClick={() => keep({ group: item.id }, ["group"])}>
+                  <i className="dot" style={{ background: item.color }} />
+                  {item.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <button type="button" className="prop" aria-expanded={panel === "remind"} onClick={() => open("remind")}>
+          <span>Remind</span>
+          <strong data-tone={remindText ? "remind" : undefined}>{remindText ?? "None"}</strong>
+        </button>
+        {panel === "remind" && (
+          <div className="chooser">
+            <input
+              className="field"
+              type="time"
+              aria-label="Reminder time"
+              value={remindAt ?? ""}
+              onChange={(event) => {
+                const time = event.target.value;
+                if (!time) chooseReminder(null);
+                else {
+                  if ("Notification" in window && Notification.permission === "default") void Notification.requestPermission();
+                  keep(kind === "task" && !dueOn ? { remindAt: time, remindEarly: remindEarly ?? 0, date: day } : { remindAt: time, remindEarly: remindEarly ?? 0 }, ["remind"]);
+                }
+              }}
+            />
+            <div className="pills">
+              {REMIND_EARLY.map((early) => (
+                <button key={early} type="button" className="pill" aria-pressed={remindAt != null && remindEarly === early} onClick={() => chooseReminder(early)}>
+                  {earlyLabel(early)}
+                </button>
+              ))}
+              <button type="button" className="pill" aria-pressed={remindAt == null} onClick={() => chooseReminder(null)}>None</button>
+            </div>
+            <p className="note">Notifies while Tasko is open.</p>
+          </div>
+        )}
+      </div>
+      {message && <p className="sheet-error">{message}</p>}
+      </div>
+      <div className="composer-foot">
+        <button className="add-pill" type="submit" disabled={!title || busy}>{busy ? (task || habit ? "Saving" : "Adding") : task || habit ? "Save" : "Add"}</button>
+        {(task || habit) && (
+          <button
+            className="composer-delete"
+            type="button"
+            onClick={() => {
+              const remove = task ? api.deleteTask(task.id) : api.deleteHabit(habit!.id);
+              void remove.then(() => {
+                onSaved();
+                onClose();
+              });
+            }}
+          >
+            Delete
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function Marked({ text, marks }: { text: string; marks: Array<{ start: number; end: number }> }) {
+  const ranges = [...marks].sort((a, b) => a.start - b.start);
+  const nodes: Array<{ text: string; mark: boolean }> = [];
+  let cursor = 0;
+  for (const mark of ranges) {
+    if (mark.start < cursor) continue;
+    if (mark.start > cursor) nodes.push({ text: text.slice(cursor, mark.start), mark: false });
+    nodes.push({ text: text.slice(mark.start, mark.end), mark: true });
+    cursor = mark.end;
+  }
+  if (cursor < text.length) nodes.push({ text: text.slice(cursor), mark: false });
+  return nodes.map((node, index) => node.mark ? <mark key={index}>{node.text}</mark> : <span key={index}>{node.text}</span>);
+}
+
+function dateSummary(kind: Kind, dueOn: string | null, schedule: string | null, day: string): string {
+  const when = !dueOn ? null : dueOn === day ? "Today" : dueOn === addDays(day, 1) ? "Tomorrow" : new Date(`${dueOn}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const repeat = schedule ? repeatLabel(schedule) : null;
+  if (kind === "habit") return repeat ?? "Every day";
+  if (when && repeat) return `${when} · ${repeat}`;
+  return when ?? repeat ?? "Date";
+}
