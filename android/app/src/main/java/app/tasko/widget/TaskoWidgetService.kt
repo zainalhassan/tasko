@@ -33,6 +33,7 @@ class TaskoWidgetService : RemoteViewsService() {
 
         override fun onDataSetChanged() {
             rows.clear()
+            Api.attach(context)
             val base = Prefs.baseUrl(context)
             if (base.isBlank()) {
                 rows.add(Row.Message("Set the server in Tasko."))

@@ -238,3 +238,73 @@ test("habits keep the order they were given", async () => {
   });
   assert.equal(bad.status, 400);
 });
+
+test("an account can sign in, and collaboration stays closed without one", async () => {
+  const api = app();
+  const anonymous = await call(api, "/api/collaborate", { method: "POST" });
+  assert.equal(anonymous.status, 401);
+  const missing = await call(api, "/api/account", post("/api/account", { username: "zain", password: "longenough" }));
+  assert.equal(missing.status, 400);
+  const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const created = await call(api, "/api/account", post("/api/account", {
+    username: "zain_h",
+    email: "Zain@Example.com",
+    password: "longenough",
+    displayName: "  Zain  ",
+    avatar: photo,
+  }));
+  assert.equal(created.status, 201);
+  assert.equal(created.body.username, "zain_h");
+  assert.equal(created.body.email, "zain@example.com");
+  assert.equal(created.body.displayName, "Zain");
+  assert.equal(created.body.name, "Zain");
+  assert.equal(created.body.avatar, photo);
+  const plain = await call(api, "/api/account", post("/api/account", { username: "ada", email: "ada@example.com", password: "longenough" }));
+  assert.equal(plain.status, 201);
+  assert.equal(plain.body.displayName, null);
+  assert.equal(plain.body.avatar, null);
+  assert.equal(plain.body.name, "ada");
+  const duplicate = await call(api, "/api/account", post("/api/account", { username: "Zain_H", email: "other@example.com", password: "anotherone" }));
+  assert.equal(duplicate.status, 409);
+  const signed = await call(api, "/api/account/login", post("/api/account/login", { username: "zain@example.com", password: "longenough" }));
+  assert.equal(signed.status, 200);
+  const auth = { authorization: `Bearer ${signed.body.token}` };
+  const me = await call(api, "/api/account", { headers: auth });
+  assert.equal(me.body.name, "Zain");
+  const together = await call(api, "/api/collaborate", { method: "POST", headers: auth });
+  assert.equal(together.status, 200);
+  assert.equal(together.body.ready, false);
+  const wrong = await call(api, "/api/account/login", post("/api/account/login", { username: "zain_h", password: "nope-nope" }));
+  assert.equal(wrong.status, 401);
+});
+
+test("shared groups and habits keep each person's marks", async () => {
+  const api = app();
+  const ada = (await call(api, "/api/account", post("/api/account", { username: "ada", email: "ada@example.com", password: "longenough" }))).body;
+  const beau = (await call(api, "/api/account", post("/api/account", { username: "beau", email: "beau@example.com", password: "longenough" }))).body;
+  const asUser = (token: string, body: unknown) => ({
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  const closed = await call(api, "/api/habits/missing/share", post("/api/habits/missing/share", { username: "beau" }));
+  assert.equal(closed.status, 401);
+  const group = (await call(api, "/api/projects", asUser(ada.token, { name: "Islam", kind: "habit" }))).body;
+  const habit = (await call(api, "/api/habits", asUser(ada.token, { title: "Fajr", projectId: group.id, repeat: "daily" }))).body;
+  const sharedGroup = await call(api, `/api/projects/${group.id}/share`, asUser(ada.token, { username: "beau" }));
+  assert.equal(sharedGroup.status, 200);
+  assert.equal(sharedGroup.body[0].username, "beau");
+  const sharedHabit = await call(api, `/api/habits/${habit.id}/share`, asUser(ada.token, { username: "beau" }));
+  assert.equal(sharedHabit.status, 200);
+  const today = "2026-12-12";
+  const marked = await call(api, `/api/habits/${habit.id}/toggle`, asUser(beau.token, { day: today }));
+  assert.equal(marked.status, 200);
+  assert.equal(marked.body.doneToday, true);
+  const ownerView = await call(api, `/api/habits?today=${today}`, { headers: { authorization: `Bearer ${ada.token}` } });
+  const fajr = ownerView.body.find((item: { title: string }) => item.title === "Fajr");
+  assert.equal(fajr.doneToday, false);
+  assert.equal(fajr.partners[0].username, "beau");
+  assert.equal(fajr.partners[0].doneToday, true);
+  const stranger = await call(api, "/api/projects");
+  assert.equal(stranger.body.length, 0);
+});

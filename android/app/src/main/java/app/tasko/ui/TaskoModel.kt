@@ -257,6 +257,14 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun shareProject(id: String, username: String): String? = mutate { Api.shareProject(base(), id, username); Unit }
+
+    suspend fun unshareProject(id: String, userId: String): String? = mutate { Api.unshareProject(base(), id, userId) }
+
+    suspend fun shareHabit(id: String, username: String): String? = mutate { Api.shareHabit(base(), id, username); Unit }
+
+    suspend fun unshareHabit(id: String, userId: String): String? = mutate { Api.unshareHabit(base(), id, userId) }
+
     suspend fun deleteProject(id: String) = mutate { Api.deleteProject(base(), id) }
 
     suspend fun deleteGroup(id: String, drop: String): String? {
@@ -540,6 +548,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadInternal() {
         val token = ++loadToken
+        Api.attach(getApplication())
         val base = Prefs.baseUrl(getApplication())
         if (base.isBlank()) {
             if (token == loadToken) state = state.copy(needsServer = true, loading = false, error = null)
@@ -586,7 +595,10 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun base(): String = Prefs.baseUrl(getApplication())
+    private fun base(): String {
+        Api.attach(getApplication())
+        return Prefs.baseUrl(getApplication())
+    }
 
     private fun refreshWidget() {
         TaskoWidgetProvider.refresh(getApplication())

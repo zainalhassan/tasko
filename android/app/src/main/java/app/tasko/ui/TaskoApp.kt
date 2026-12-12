@@ -8,7 +8,11 @@ import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,11 +68,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +86,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.tasko.data.AccountImage
+import app.tasko.data.Api
 import app.tasko.data.Category
 import app.tasko.remind.ReminderScheduler
 import app.tasko.data.HabitItem
@@ -183,6 +193,13 @@ private fun Onboarding(
     val context = LocalContext.current
     var step by remember { mutableStateOf(0) }
     var name by remember { mutableStateOf("") }
+    var making by remember { mutableStateOf(false) }
+    var username by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
+    var avatar by remember { mutableStateOf<String?>(null) }
     var work by remember { mutableStateOf(true) }
     var personal by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf("") }
@@ -191,6 +208,7 @@ private fun Onboarding(
     Column(
         modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(24.dp),
     ) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(36.dp))
         Text("TASKO", color = colors.accent, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
         Spacer(Modifier.height(10.dp))
@@ -212,6 +230,30 @@ private fun Onboarding(
                 Spacer(Modifier.height(22.dp))
                 Field(name, { name = it }, "Your name", colors)
             }
+            2 -> {
+                Text(if (making) "Create an account" else "An account, or just you?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    if (making) "Collaboration needs this account. Skip if you want Tasko only on this phone." else "Skip and Tasko stays on this phone. An account is what collaboration needs.",
+                    color = colors.muted,
+                    fontFamily = Plex,
+                    fontSize = 17.sp,
+                )
+                if (making) {
+                    Spacer(Modifier.height(22.dp))
+                    Field(username, { username = it }, "Username", colors)
+                    Spacer(Modifier.height(10.dp))
+                    Field(email, { email = it }, "Email", colors, KeyboardType.Email)
+                    Spacer(Modifier.height(10.dp))
+                    Field(password, { password = it }, "Password", colors, secret = true)
+                    Spacer(Modifier.height(10.dp))
+                    Field(confirm, { confirm = it }, "Repeat password", colors, secret = true)
+                    Spacer(Modifier.height(10.dp))
+                    Field(displayName, { displayName = it }, "Display name, optional", colors)
+                    Spacer(Modifier.height(14.dp))
+                    AvatarPick(colors, avatar, displayName.ifBlank { username }) { avatar = it }
+                }
+            }
             else -> {
                 Text("Where should things live?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp)
                 Spacer(Modifier.height(12.dp))
@@ -221,18 +263,31 @@ private fun Onboarding(
                 SpacePick("Personal", "The rest of life", personal, colors) { personal = !personal }
             }
         }
-        Spacer(Modifier.weight(1f))
+        }
+        if (step == 2) {
+            Text(
+                "Skip",
+                color = colors.muted,
+                fontFamily = Plex,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth().clickable { message = ""; step = 3 }.padding(vertical = 8.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
         if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex)
         Spacer(Modifier.height(12.dp))
         val canContinue = when (step) {
             1 -> name.isNotBlank()
             2 -> !busy
+            3 -> !busy
             else -> true
         }
         PrimaryButton(
             when {
-                busy -> "Starting…"
-                step == 2 -> "Start"
+                busy && step > 2 -> "Starting…"
+                busy -> "Creating…"
+                step == 2 -> "Create account"
+                step > 2 -> "Start"
                 else -> "Continue"
             },
             colors,
@@ -241,6 +296,23 @@ private fun Onboarding(
             when (step) {
                 0 -> step = 1
                 1 -> step = 2
+                2 -> if (!making) {
+                    making = true
+                    if (displayName.isBlank()) displayName = name
+                } else accountProblem(username, email, password, confirm)?.let { message = it } ?: scope.launch {
+                    busy = true
+                    val saved = runCatching {
+                        Api.register(Prefs.baseUrl(context), username.trim(), email.trim(), password, displayName.trim().ifBlank { null }, avatar)
+                    }
+                    busy = false
+                    saved.onSuccess {
+                        Prefs.setAccountToken(context, it.token)
+                        Prefs.setName(context, it.name)
+                        name = it.name
+                        message = ""
+                        step = 3
+                    }.onFailure { message = it.message ?: "Can't reach Tasko." }
+                }
                 else -> scope.launch {
                     busy = true
                     val picked = listOf("Work" to work, "Personal" to personal).filter { it.second }.map { it.first }
@@ -680,6 +752,169 @@ private fun Empty(sentence: String, action: String, colors: TaskoColors, onClick
     }
 }
 
+private fun accountProblem(username: String, email: String, password: String, confirm: String): String? = when {
+    !username.trim().matches(Regex("^[A-Za-z0-9_]{3,20}$")) -> "Username needs 3 to 20 letters, numbers, or underscores."
+    !email.trim().matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) -> "Email is required."
+    password.length < 8 -> "Use at least 8 characters."
+    password != confirm -> "Passwords do not match."
+    else -> null
+}
+
+@Composable
+internal fun AvatarPick(colors: TaskoColors, photo: String?, letter: String, onChange: (String?) -> Unit) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) AccountImage.jpeg(context, uri)?.let { onChange("data:image/jpeg;base64,$it") }
+    }
+    val bitmap = remember(photo) { AccountImage.bitmap(photo) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(64.dp).clip(CircleShape).background(colors.sunken).clickable {
+                launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bitmap != null) {
+                Image(bitmap.asImageBitmap(), contentDescription = "Profile photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Text(letter.trim().take(1).uppercase().ifBlank { "+" }, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
+            }
+        }
+        Column(Modifier.padding(start = 14.dp)) {
+            Text("Profile photo", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
+            Text("Optional", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+            if (photo != null) {
+                Text("Remove", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { onChange(null) }.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -> Unit) {
+    val context = LocalContext.current
+    var token by remember { mutableStateOf(Prefs.accountToken(context)) }
+    var mode by remember { mutableStateOf("create") }
+    var username by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf(name) }
+    var avatar by remember { mutableStateOf<String?>(null) }
+    var avatarChanged by remember { mutableStateOf(false) }
+    var signedIn by remember { mutableStateOf<app.tasko.data.AccountSession?>(null) }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(token) {
+        if (token.isBlank()) {
+            signedIn = null
+        } else {
+            runCatching { Api.current(Prefs.baseUrl(context), token) }.onSuccess {
+                signedIn = it
+                displayName = it.displayName.orEmpty()
+                avatar = it.avatar
+                avatarChanged = false
+                onNamed(it.name)
+            }
+        }
+    }
+    val profile = signedIn
+    if (token.isNotBlank() && profile != null) {
+        Text("Signed in as ${profile.displayName ?: profile.username}.", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
+        Text("@${profile.username} · ${profile.email}", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        Text("Sharing a list is not available yet. Your account is ready for it.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+        AvatarPick(colors, avatar, profile.displayName ?: profile.username) { avatar = it; avatarChanged = true }
+        Spacer(Modifier.height(10.dp))
+        Field(displayName, { displayName = it }, "Display name, optional", colors)
+        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp))
+        Text(if (busy) "Saving…" else "Save profile", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+            if (busy) return@clickable
+            scope.launch {
+                busy = true
+                val saved = runCatching { Api.updateAccount(Prefs.baseUrl(context), token, displayName.trim().ifBlank { null }, avatar, avatarChanged) }
+                busy = false
+                saved.onSuccess {
+                    signedIn = it
+                    avatar = it.avatar
+                    avatarChanged = false
+                    Prefs.setName(context, it.name)
+                    onNamed(it.name)
+                    message = ""
+                }.onFailure { message = it.message ?: "Can't reach Tasko." }
+            }
+        }.padding(top = 12.dp))
+        Text("Sign out", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+            scope.launch {
+                runCatching { Api.signOut(Prefs.baseUrl(context), token) }
+                Prefs.clearAccount(context)
+                token = ""
+                signedIn = null
+                password = ""
+            }
+        }.padding(top = 8.dp))
+    } else if (token.isBlank()) {
+        Text("Without an account, Tasko stays on this phone. Collaboration needs an account.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("create" to "Create", "signin" to "Sign in").forEach { (value, label) ->
+                val on = mode == value
+                Text(label, color = if (on) colors.onAccent else colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(if (on) colors.ink else Color.Transparent).border(1.dp, if (on) colors.ink else colors.line, CircleShape).clickable { mode = value; message = "" }.padding(horizontal = 14.dp, vertical = 8.dp))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Field(username, { username = it }, if (mode == "create") "Username" else "Username or email", colors)
+        if (mode == "create") {
+            Spacer(Modifier.height(10.dp))
+            Field(email, { email = it }, "Email", colors, KeyboardType.Email)
+        }
+        Spacer(Modifier.height(10.dp))
+        Field(password, { password = it }, "Password", colors, secret = true)
+        if (mode == "create") {
+            Spacer(Modifier.height(10.dp))
+            Field(confirm, { confirm = it }, "Repeat password", colors, secret = true)
+            Spacer(Modifier.height(10.dp))
+            Field(displayName, { displayName = it }, "Display name, optional", colors)
+            Spacer(Modifier.height(14.dp))
+            AvatarPick(colors, avatar, displayName.ifBlank { username }) { avatar = it }
+        }
+        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp))
+        Text(if (busy) "Saving…" else if (mode == "create") "Create account" else "Sign in", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+            if (busy) return@clickable
+            if (mode == "create") {
+                accountProblem(username, email, password, confirm)?.let { message = it; return@clickable }
+            } else if (username.isBlank() || password.isBlank()) {
+                message = "Username and password are required."
+                return@clickable
+            }
+            scope.launch {
+                busy = true
+                val saved = runCatching {
+                    if (mode == "create") Api.register(Prefs.baseUrl(context), username.trim(), email.trim(), password, displayName.trim().ifBlank { null }, avatar)
+                    else Api.login(Prefs.baseUrl(context), username.trim(), password)
+                }
+                busy = false
+                saved.onSuccess {
+                    Prefs.setAccountToken(context, it.token)
+                    Prefs.setName(context, it.name)
+                    token = it.token
+                    signedIn = it
+                    password = ""
+                    confirm = ""
+                    message = ""
+                    onNamed(it.name)
+                }.onFailure { message = it.message ?: "Can't reach Tasko." }
+            }
+        }.padding(top = 12.dp))
+    } else {
+        Text("Couldn't load this account.", color = colors.muted, fontFamily = Plex)
+        Text("Sign out", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+            Prefs.clearAccount(context)
+            token = ""
+        }.padding(top = 8.dp))
+    }
+}
+
 @Composable
 internal fun PrimaryButton(text: String, colors: TaskoColors, onClick: () -> Unit) {
     Box(
@@ -691,14 +926,15 @@ internal fun PrimaryButton(text: String, colors: TaskoColors, onClick: () -> Uni
 }
 
 @Composable
-internal fun Field(value: String, onChange: (String) -> Unit, placeholder: String, colors: TaskoColors, keyboard: KeyboardType = KeyboardType.Text) {
+internal fun Field(value: String, onChange: (String) -> Unit, placeholder: String, colors: TaskoColors, keyboard: KeyboardType = KeyboardType.Text, secret: Boolean = false) {
     BasicTextField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
         textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 18.sp),
         cursorBrush = SolidColor(colors.accent),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard, imeAction = ImeAction.Done),
         modifier = Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(colors.bg).border(1.dp, colors.line, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
         decorationBox = { inner ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {

@@ -616,7 +616,19 @@ private fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean, 
             CheckBox(habit.doneToday, colors.habit, colors.onAccent, onToggle)
             Spacer(Modifier.width(12.dp))
         }
-        Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.3).sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.3).sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (habit.partners.isNotEmpty()) {
+                Text(
+                    habit.partners.joinToString("  ·  ") { "${it.name} ${if (it.doneToday) "done" else "not yet"}" },
+                    color = colors.muted,
+                    fontFamily = Plex,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (showGroup && !nested) {
             Spacer(Modifier.width(8.dp))
             MetaChip(groupName, colors, dot = groupColor)
@@ -785,6 +797,7 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
             Stat("Best", habit.best, colors)
         }
         remindLabel(habit.remindAt, habit.remindEarly)?.let { Text(it, color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp)) }
+        Together(model, habit, colors)
         Spacer(Modifier.height(12.dp))
         val label = LocalDate.parse("$month-01").month.name.lowercase().replaceFirstChar { it.titlecase() } + " " + month.take(4)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -829,6 +842,7 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
         }
         }
         Spacer(Modifier.height(12.dp))
+        if (habit.mine) {
         Text("Edit", color = colors.onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.habit).clickable(onClick = onEdit).padding(vertical = 16.dp), textAlign = TextAlign.Center)
         if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
         Text(if (habit.archived) "Restore" else "Archive", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable {
@@ -843,7 +857,47 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
                 if (error == null) model.closeSheet() else message = error
             }
         }.padding(vertical = 14.dp), textAlign = TextAlign.Center)
+        }
     }
+}
+
+@Composable
+private fun Together(model: TaskoModel, habit: HabitItem, colors: TaskoColors) {
+    val context = LocalContext.current
+    var username by remember(habit.id) { mutableStateOf("") }
+    var note by remember(habit.id) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val signedIn = Prefs.accountToken(context).isNotBlank()
+    if (habit.partners.isEmpty() && !habit.mine) return
+    Spacer(Modifier.height(16.dp))
+    Text("Together", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+    Text("Each person keeps their own streak.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+    habit.partners.forEach { person ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(person.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(if (person.doneToday) "Done" else "Not yet", color = if (person.doneToday) colors.habit else colors.muted, fontFamily = Plex, fontSize = 13.sp)
+            Text("${person.streak}", color = colors.faint, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp))
+            if (habit.mine) Text("Remove", color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.clickable {
+                scope.launch { note = model.unshareHabit(habit.id, person.id).orEmpty() }
+            }.padding(start = 12.dp))
+        }
+    }
+    if (!habit.mine) return
+    if (!signedIn) {
+        Text("Create an account to share this habit.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        return
+    }
+    Spacer(Modifier.height(8.dp))
+    Field(username, { username = it }, "Username", colors)
+    if (note.isNotBlank()) Text(note, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+    Text("Share", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+        val handle = username.trim()
+        if (handle.isBlank()) return@clickable
+        scope.launch {
+            note = model.shareHabit(habit.id, handle).orEmpty()
+            if (note.isBlank()) username = ""
+        }
+    }.padding(top = 8.dp))
 }
 
 @Composable
@@ -1161,6 +1215,12 @@ private fun SettingsPage(
                 if (next.isNotBlank()) { Prefs.setName(context, next); onNamed(next) }
             }.padding(top = 12.dp, bottom = 4.dp))
         }
+        SettingsCard("Account", colors) {
+            AccountPanel(colors, displayName) { next ->
+                onNamed(next)
+                scope.launch { model.load() }
+            }
+        }
         SettingsCard("Appearance", colors) {
             ThemeSwitch(themeMode, colors.copy(accent = colors.ink, onAccent = colors.bg)) {
                 Prefs.setTheme(context, it)
@@ -1229,6 +1289,7 @@ private fun GroupEditor(model: TaskoModel, projects: List<Project>, kind: String
             }.padding(vertical = 6.dp))
             Text("Delete", color = colors.danger, fontFamily = Plex, modifier = Modifier.clickable { onDelete(project) }.padding(vertical = 6.dp))
         }
+        GroupShare(model, project, colors)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { Field(adding, { adding = it }, "New group", colors) }
@@ -1236,6 +1297,50 @@ private fun GroupEditor(model: TaskoModel, projects: List<Project>, kind: String
             scope.launch { if (model.addProject(adding, kind) == null) adding = "" }
         }.padding(horizontal = 14.dp, vertical = 12.dp))
     }
+}
+
+@Composable
+private fun GroupShare(model: TaskoModel, project: Project, colors: TaskoColors) {
+    val context = LocalContext.current
+    var username by remember(project.id) { mutableStateOf("") }
+    var people by remember(project.id) { mutableStateOf<List<app.tasko.data.Partner>>(emptyList()) }
+    var note by remember(project.id) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val signedIn = Prefs.accountToken(context).isNotBlank()
+    if (!project.mine) return
+    if (!signedIn) {
+        Text("Create an account to share this group.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+        return
+    }
+    LaunchedEffect(project.id) {
+        people = runCatching { Api.projectShares(Prefs.baseUrl(context), project.id) }.getOrDefault(emptyList())
+    }
+    people.forEach { person ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(person.name, color = colors.ink, fontFamily = Plex, modifier = Modifier.weight(1f))
+            Text("Remove", color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.clickable {
+                scope.launch {
+                    note = model.unshareProject(project.id, person.id).orEmpty()
+                    people = runCatching { Api.projectShares(Prefs.baseUrl(context), project.id) }.getOrDefault(people)
+                }
+            })
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+        Box(Modifier.weight(1f)) { Field(username, { username = it }, "Username", colors) }
+        Text("Share", color = colors.onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp).clip(CircleShape).background(colors.accent).clickable {
+            val handle = username.trim()
+            if (handle.isBlank()) return@clickable
+            scope.launch {
+                note = model.shareProject(project.id, handle).orEmpty()
+                if (note.isBlank()) {
+                    username = ""
+                    people = runCatching { Api.projectShares(Prefs.baseUrl(context), project.id) }.getOrDefault(people)
+                }
+            }
+        }.padding(horizontal = 14.dp, vertical = 12.dp))
+    }
+    if (note.isNotBlank()) Text(note, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
 }
 
 @Composable

@@ -173,6 +173,7 @@ private fun postpone(context: Context, shot: Shot, minutes: Int) {
 }
 
 private fun finish(context: Context, shot: Shot) {
+    Api.attach(context)
     val base = Prefs.baseUrl(context)
     if (base.isBlank()) {
         synchronized(gate) { show(context, shot, "Add a server in Tasko, then try again.") }

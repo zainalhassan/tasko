@@ -10,6 +10,7 @@ object Prefs {
     private const val KEY_ASKED = "asked_notifications"
     private const val KEY_POSTPONE_A = "postpone_a"
     private const val KEY_POSTPONE_B = "postpone_b"
+    private const val KEY_TOKEN = "account_token"
 
     val POSTPONE_CHOICES = listOf(5, 10, 15, 30, 45, 60, 90, 120)
 
@@ -25,6 +26,17 @@ object Prefs {
 
     fun setName(context: Context, name: String) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_NAME, name).apply()
+    }
+
+    fun accountToken(context: Context): String =
+        prefs(context).getString(KEY_TOKEN, "").orEmpty()
+
+    fun setAccountToken(context: Context, token: String) {
+        prefs(context).edit().putString(KEY_TOKEN, token).apply()
+    }
+
+    fun clearAccount(context: Context) {
+        prefs(context).edit().remove(KEY_TOKEN).apply()
     }
 
     fun theme(context: Context): String =

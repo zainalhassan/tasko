@@ -15,6 +15,7 @@ class WidgetClickReceiver : BroadcastReceiver() {
             val pending = goAsync()
             Thread {
                 try {
+                    Api.attach(context)
                     val base = Prefs.baseUrl(context)
                     if (base.isNotBlank()) Api.markHabitDone(base, id, Api.deviceToday())
                 } catch (_: Exception) {

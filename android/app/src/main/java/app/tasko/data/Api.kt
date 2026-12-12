@@ -9,7 +9,54 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object Api {
+    @Volatile
+    var session: String? = null
+
+    fun attach(context: android.content.Context) {
+        session = Prefs.accountToken(context).ifBlank { null }
+    }
+
     fun deviceToday(): String = LocalDate.now().toString()
+
+    fun register(base: String, username: String, email: String, password: String, displayName: String?, avatarJpeg: String?): AccountSession {
+        val json = JSONObject(request(base, "POST", "/api/account", accountBody(username, email, password, displayName, avatarJpeg)))
+        return session(json, json.getString("token"))
+    }
+
+    fun login(base: String, username: String, password: String): AccountSession {
+        val json = JSONObject(request(base, "POST", "/api/account/login", JSONObject().put("username", username).put("password", password)))
+        return session(json, json.getString("token"))
+    }
+
+    fun current(base: String, token: String): AccountSession =
+        session(JSONObject(request(base, "GET", "/api/account", token = token)), token)
+
+    fun updateAccount(base: String, token: String, displayName: String?, avatarJpeg: String?, changeAvatar: Boolean): AccountSession {
+        val body = JSONObject().put("displayName", displayName?.ifBlank { null } ?: JSONObject.NULL)
+        if (changeAvatar) body.put("avatar", avatarField(avatarJpeg))
+        return session(JSONObject(request(base, "PATCH", "/api/account", body, token)), token)
+    }
+
+    fun signOut(base: String, token: String) {
+        request(base, "DELETE", "/api/account/session", token = token)
+    }
+
+    fun projectShares(base: String, id: String): List<Partner> =
+        array(request(base, "GET", "/api/projects/${encode(id)}/share")).map(::partner)
+
+    fun shareProject(base: String, id: String, username: String): List<Partner> =
+        array(request(base, "POST", "/api/projects/${encode(id)}/share", JSONObject().put("username", username))).map(::partner)
+
+    fun unshareProject(base: String, id: String, userId: String) {
+        request(base, "DELETE", "/api/projects/${encode(id)}/share/${encode(userId)}")
+    }
+
+    fun shareHabit(base: String, id: String, username: String): HabitItem =
+        habit(JSONObject(request(base, "POST", "/api/habits/${encode(id)}/share", JSONObject().put("username", username))))
+
+    fun unshareHabit(base: String, id: String, userId: String) {
+        request(base, "DELETE", "/api/habits/${encode(id)}/share/${encode(userId)}")
+    }
 
     fun projects(base: String): List<Project> = array(request(base, "GET", "/api/projects")).map(::project)
 
@@ -147,13 +194,14 @@ object Api {
             .put("remindAt", remindAt ?: JSONObject.NULL)
             .put("remindEarly", remindEarly ?: JSONObject.NULL)
 
-    private fun request(base: String, method: String, path: String, body: JSONObject? = null): String {
+    private fun request(base: String, method: String, path: String, body: JSONObject? = null, token: String? = session): String {
         val connection = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
             connection.connectTimeout = 8000
             connection.readTimeout = 8000
             connection.setRequestProperty("accept", "application/json")
+            if (!token.isNullOrBlank()) connection.setRequestProperty("authorization", "Bearer $token")
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("content-type", "application/json")
@@ -190,9 +238,35 @@ object Api {
         json.optString("kind", "task"),
         json.optString("color", "#6B6560"),
         json.optInt("position", 0),
+        json.optBoolean("mine", true),
     )
 
     private fun category(json: JSONObject) = Category(json.getString("id"), json.getString("name"), json.getString("color"))
+
+    private fun accountBody(username: String?, email: String?, password: String?, displayName: String?, avatarJpeg: String?): JSONObject {
+        val body = JSONObject()
+        if (username != null) body.put("username", username)
+        if (email != null) body.put("email", email)
+        if (password != null) body.put("password", password)
+        body.put("displayName", displayName?.ifBlank { null } ?: JSONObject.NULL)
+        body.put("avatar", avatarField(avatarJpeg))
+        return body
+    }
+
+    private fun avatarField(value: String?): Any {
+        if (value.isNullOrBlank()) return JSONObject.NULL
+        val payload = value.substringAfter("base64,", value)
+        return if (value.startsWith("data:")) value else "data:image/jpeg;base64,$payload"
+    }
+
+    private fun session(json: JSONObject, token: String) = AccountSession(
+        token = token,
+        username = json.getString("username"),
+        email = json.getString("email"),
+        displayName = json.optStringOrNull("displayName"),
+        avatar = json.optStringOrNull("avatar"),
+        name = json.getString("name"),
+    )
 
     private fun task(json: JSONObject) = TaskItem(
         id = json.getString("id"),
@@ -225,6 +299,16 @@ object Api {
         remindAt = json.optStringOrNull("remindAt"),
         remindEarly = if (json.isNull("remindEarly")) null else json.optInt("remindEarly"),
         position = json.optInt("position", 0),
+        mine = json.optBoolean("mine", true),
+        partners = json.optJSONArray("partners")?.let { list -> List(list.length()) { partner(list.getJSONObject(it)) } } ?: emptyList(),
+    )
+
+    private fun partner(json: JSONObject) = Partner(
+        id = json.getString("id"),
+        username = json.getString("username"),
+        name = json.optString("name", json.getString("username")),
+        doneToday = json.optBoolean("doneToday"),
+        streak = json.optInt("streak", 0),
     )
 
     private fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) null else optString(key)

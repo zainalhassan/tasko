@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 
 export type GroupKind = "task" | "habit";
 export const groupColors = ["#C05638", "#31436F", "#2F6A4E", "#8A4B3C", "#5C4A78", "#8A6A2A", "#3E5C68", "#6E655C"];
-export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number };
+export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; mine?: boolean };
+export type HabitPartner = { id: string; username: string; name: string; doneToday: boolean; streak: number };
 export type Category = { id: string; name: string; color: string };
 export type Task = {
   id: string;
@@ -37,6 +38,8 @@ export type Habit = {
   total: number;
   project: Project | null;
   category: Category | null;
+  mine: boolean;
+  partners: HabitPartner[];
 };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -140,11 +143,48 @@ export function openDatabase(file: string): DatabaseSync {
     CREATE TABLE IF NOT EXISTS habit_marks (
       habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
       day TEXT NOT NULL,
-      PRIMARY KEY (habit_id, day)
+      user_id TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (habit_id, day, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS home (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      user_id TEXT NOT NULL REFERENCES users(id)
+    );
+    CREATE TABLE IF NOT EXISTS group_shares (
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (project_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS habit_shares (
+      habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (habit_id, user_id)
     );
     CREATE INDEX IF NOT EXISTS tasks_due ON tasks (done, due_on);
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      password_hash TEXT NOT NULL,
+      display_name TEXT,
+      avatar BLOB,
+      avatar_type TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL
+    );
   `);
   loosenTasks(db);
+  ensureUsers(db);
+  ensureOwner(db, "projects");
+  ensureOwner(db, "tasks");
+  ensureOwner(db, "habits");
+  ensureMarks(db);
   ensureColumn(db, "tasks", "priority", "priority INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "tasks", "notes", "notes TEXT");
   ensureColumn(db, "tasks", "repeat", "repeat TEXT");
@@ -224,6 +264,57 @@ function seedHabitOrder(db: DatabaseSync) {
     db.exec("ROLLBACK");
     throw error;
   }
+}
+
+function ensureOwner(db: DatabaseSync, table: "projects" | "tasks" | "habits") {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (columns.some((column) => column.name === "owner_id")) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`);
+}
+
+function ensureMarks(db: DatabaseSync) {
+  const columns = db.prepare("PRAGMA table_info(habit_marks)").all() as Array<{ name: string }>;
+  if (columns.some((column) => column.name === "user_id")) return;
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.exec(`
+    CREATE TABLE habit_marks_next (
+      habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+      day TEXT NOT NULL,
+      user_id TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (habit_id, day, user_id)
+    );
+    INSERT INTO habit_marks_next (habit_id, day, user_id)
+      SELECT habit_id, day, '' FROM habit_marks;
+    DROP TABLE habit_marks;
+    ALTER TABLE habit_marks_next RENAME TO habit_marks;
+  `);
+  db.exec("PRAGMA foreign_keys = ON");
+}
+
+function ensureUsers(db: DatabaseSync) {
+  const columns = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
+  if (columns.some((column) => column.name === "username")) return;
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.exec("DROP TABLE IF EXISTS sessions");
+  db.exec("DROP TABLE IF EXISTS users");
+  db.exec(`
+    CREATE TABLE users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      password_hash TEXT NOT NULL,
+      display_name TEXT,
+      avatar BLOB,
+      avatar_type TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL
+    );
+  `);
+  db.exec("PRAGMA foreign_keys = ON");
 }
 
 function ensureColumn(db: DatabaseSync, table: "tasks" | "habits", name: string, definition: string) {

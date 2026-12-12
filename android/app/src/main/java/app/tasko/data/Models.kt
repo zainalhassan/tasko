@@ -1,14 +1,32 @@
 package app.tasko.data
 
+data class Partner(
+    val id: String,
+    val username: String,
+    val name: String,
+    val doneToday: Boolean = false,
+    val streak: Int = 0,
+)
+
 data class Project(
     val id: String,
     val name: String,
     val kind: String = "task",
     val color: String = "#6B6560",
     val position: Int = 0,
+    val mine: Boolean = true,
 )
 
 data class Category(val id: String, val name: String, val color: String)
+
+data class AccountSession(
+    val token: String,
+    val username: String,
+    val email: String,
+    val displayName: String?,
+    val avatar: String?,
+    val name: String,
+)
 
 data class TaskItem(
     val id: String,
@@ -41,6 +59,8 @@ data class HabitItem(
     val remindAt: String? = null,
     val remindEarly: Int? = null,
     val position: Int = 0,
+    val mine: Boolean = true,
+    val partners: List<Partner> = emptyList(),
 )
 
 data class WidgetTask(
