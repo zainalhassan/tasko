@@ -1,0 +1,182 @@
+package app.tasko.ui
+
+import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+
+@Composable
+internal fun Modifier.flick(enabled: Boolean = true, onFlick: (Int) -> Unit): Modifier {
+    if (!enabled) return this
+    val latest = rememberUpdatedState(onFlick)
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val edge = with(density) { 36.dp.toPx() }
+    val distance = with(density) { 56.dp.toPx() }
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.position.x < edge || down.position.x > size.width - edge) return@awaitEachGesture
+            val tracker = VelocityTracker()
+            tracker.addPointerInputChange(down)
+            var totalX = 0f
+            var totalY = 0f
+            var locked = false
+            val slop = viewConfiguration.touchSlop
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                if (!locked && change.isConsumed) return@awaitEachGesture
+                tracker.addPointerInputChange(change)
+                val delta = change.positionChange()
+                totalX += delta.x
+                totalY += delta.y
+                if (!locked) {
+                    if (abs(totalY) > slop && abs(totalY) > abs(totalX)) return@awaitEachGesture
+                    if (abs(totalX) > slop && abs(totalX) > abs(totalY)) locked = true
+                }
+                if (locked) change.consume()
+            }
+            if (!locked) return@awaitEachGesture
+            val velocity = tracker.calculateVelocity().x
+            val shift = when {
+                totalX <= -distance || (velocity <= -900f && totalX < -slop) -> 1
+                totalX >= distance || (velocity >= 900f && totalX > slop) -> -1
+                else -> 0
+            }
+            if (shift != 0) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                latest.value(shift)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.edgeBack(enabled: Boolean = true, onBack: () -> Unit): Modifier {
+    if (!enabled) return this
+    val latest = rememberUpdatedState(onBack)
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val edge = with(density) { 32.dp.toPx() }
+    val trigger = with(density) { 72.dp.toPx() }
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (down.position.x > edge) return@awaitEachGesture
+            var dragged = 0f
+            var across = 0f
+            var locked = false
+            val slop = viewConfiguration.touchSlop
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                if (!locked && change.isConsumed) return@awaitEachGesture
+                val delta = change.positionChange()
+                dragged += delta.x
+                across += delta.y
+                if (!locked) {
+                    if (abs(across) > slop && abs(across) > dragged) return@awaitEachGesture
+                    if (dragged > slop) locked = true
+                }
+                if (locked) change.consume()
+            }
+            if (locked && dragged > trigger) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                latest.value()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SwipeCard(
+    done: Boolean,
+    canComplete: Boolean,
+    tone: Color,
+    onTone: Color,
+    colors: TaskoColors,
+    nested: Boolean,
+    gesturesEnabled: Boolean = true,
+    onComplete: () -> Unit,
+    onOpen: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val complete by rememberUpdatedState(onComplete)
+    val open by rememberUpdatedState(onOpen)
+    val allowComplete by rememberUpdatedState(canComplete)
+    val view = LocalView.current
+    val state = rememberSwipeToDismissBoxState()
+    LaunchedEffect(state.currentValue) {
+        when (state.currentValue) {
+            SwipeToDismissBoxValue.StartToEnd -> {
+                if (allowComplete) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    complete()
+                }
+                state.reset()
+            }
+            SwipeToDismissBoxValue.EndToStart -> {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                open()
+                state.reset()
+            }
+            else -> Unit
+        }
+    }
+    val opening = state.targetValue == SwipeToDismissBoxValue.EndToStart
+    val resting = state.targetValue == SwipeToDismissBoxValue.Settled && state.currentValue == SwipeToDismissBoxValue.Settled
+    val shape = RoundedCornerShape(if (nested) 0.dp else 18.dp)
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = canComplete,
+        enableDismissFromEndToStart = true,
+        gesturesEnabled = gesturesEnabled,
+        backgroundContent = {
+            val label = when {
+                opening -> "Open"
+                done -> "Undo"
+                else -> "Done"
+            }
+            Box(
+                Modifier.fillMaxSize().clip(shape).background(if (resting) Color.Transparent else if (opening) colors.ink else tone).padding(horizontal = 18.dp),
+                contentAlignment = if (opening) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                if (!resting) Text(label, color = if (opening) colors.bg else onTone, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            }
+        },
+        modifier = if (nested) Modifier else Modifier.clip(shape),
+    ) {
+        content()
+    }
+}

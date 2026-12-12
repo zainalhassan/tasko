@@ -308,3 +308,34 @@ test("shared groups and habits keep each person's marks", async () => {
   const stranger = await call(api, "/api/projects");
   assert.equal(stranger.body.length, 0);
 });
+
+test("a task can be assigned and split into subtasks", async () => {
+  const api = app();
+  const ada = (await call(api, "/api/account", post("/api/account", { username: "ada2", email: "ada2@example.com", password: "longenough" }))).body;
+  const beau = (await call(api, "/api/account", post("/api/account", { username: "beau2", email: "beau2@example.com", password: "longenough" }))).body;
+  const asUser = (token: string, body: unknown) => ({
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  const group = (await call(api, "/api/projects", asUser(ada.token, { name: "Home", kind: "task" }))).body;
+  await call(api, `/api/projects/${group.id}/share`, asUser(ada.token, { username: "beau2" }));
+  const task = (await call(api, "/api/tasks", asUser(ada.token, {
+    id: "11111111-1111-4111-8111-111111111111",
+    title: "Pack",
+    projectId: group.id,
+    assigneeId: beau.id,
+  }))).body;
+  assert.equal(task.assignee.username, "beau2");
+  const again = await call(api, "/api/tasks", asUser(ada.token, { id: task.id, title: "Pack", projectId: group.id }));
+  assert.equal(again.body.id, task.id);
+  const child = await call(api, "/api/tasks", asUser(ada.token, { title: "Passport", parentId: task.id }));
+  assert.equal(child.status, 201);
+  assert.equal(child.body.title, "Passport");
+  assert.notEqual(child.body.id, task.id);
+  const listed = await call(api, "/api/tasks?status=open&when=any", { headers: { authorization: `Bearer ${ada.token}` } });
+  assert.equal(listed.body.length, 1);
+  assert.equal(listed.body[0].subtasks[0].title, "Passport");
+  const beauList = await call(api, "/api/tasks?status=open&when=any", { headers: { authorization: `Bearer ${beau.token}` } });
+  assert.equal(beauList.body[0].assignee.username, "beau2");
+});

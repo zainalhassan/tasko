@@ -20,6 +20,8 @@ export type Task = {
   remindEarly: number | null;
   project: Project | null;
   category: Category | null;
+  assignee: { id: string; username: string; name: string } | null;
+  subtasks: Task[];
 };
 export type Habit = {
   id: string;
@@ -70,13 +72,7 @@ export function cleanText(value: unknown, max: number): string | null {
 
 export function cleanNotes(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const text = value
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => line.replace(/[ \t]+/g, " ").trim())
-    .join("\n")
-    .trim()
-    .slice(0, 2000);
+  const text = value.replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim().slice(0, 20000);
   return text || null;
 }
 
@@ -190,6 +186,8 @@ export function openDatabase(file: string): DatabaseSync {
   ensureColumn(db, "tasks", "repeat", "repeat TEXT");
   ensureColumn(db, "tasks", "remind_at", "remind_at TEXT");
   ensureColumn(db, "tasks", "remind_early", "remind_early INTEGER");
+  ensureColumn(db, "tasks", "parent_id", "parent_id TEXT REFERENCES tasks(id) ON DELETE CASCADE");
+  ensureColumn(db, "tasks", "assignee_id", "assignee_id TEXT REFERENCES users(id) ON DELETE SET NULL");
   ensureColumn(db, "habits", "priority", "priority INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "habits", "notes", "notes TEXT");
   ensureColumn(db, "habits", "repeat", "repeat TEXT NOT NULL DEFAULT 'daily'");

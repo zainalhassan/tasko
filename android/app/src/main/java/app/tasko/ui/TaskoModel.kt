@@ -9,9 +9,14 @@ import androidx.lifecycle.viewModelScope
 import app.tasko.data.Api
 import app.tasko.data.Category
 import app.tasko.data.HabitItem
+import app.tasko.data.LocalStore
+import app.tasko.data.Partner
 import app.tasko.data.Prefs
 import app.tasko.data.Project
 import app.tasko.data.TaskItem
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 import app.tasko.remind.ReminderScheduler
 import app.tasko.widget.TaskoWidgetProvider
 import kotlinx.coroutines.CancellationException
@@ -44,6 +49,7 @@ data class UiState(
     val rosterDone: List<TaskItem> = emptyList(),
     val rosterHabits: List<HabitItem> = emptyList(),
     val rosterArchived: List<HabitItem> = emptyList(),
+    val offline: Boolean = false,
 )
 
 class TaskoModel(app: Application) : AndroidViewModel(app) {
@@ -184,17 +190,25 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun toggleTask(id: String): String? {
         val previous = state
+        val next = !((state.rosterOpen + state.rosterDone + state.tasks).find { it.id == id }?.done
+            ?: (state.rosterOpen + state.rosterDone + state.tasks).flatMap { it.subtasks }.find { it.id == id }?.done
+            ?: return null)
         dropInFlight()
         flipTask(id)
         return try {
-            withContext(Dispatchers.IO) { Api.toggleTask(base(), id) }
+            withContext(Dispatchers.IO) { Api.toggleTask(base(), id, next) }
             refresh()
             null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            state = previous
-            syncReminders()
-            error.message ?: "Can't reach Tasko."
+            if (offline(error)) {
+                LocalStore.enqueue(getApplication(), "toggleTask", JSONObject().put("id", id).put("done", next))
+                keepOffline()
+            } else {
+                state = previous
+                syncReminders()
+                error.message ?: "Can't reach Tasko."
+            }
         }
     }
 
@@ -209,7 +223,12 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            error.message ?: "Can't reach Tasko."
+            if (offline(error)) {
+                dropInFlight()
+                dropTask(id)
+                LocalStore.enqueue(getApplication(), "deleteTask", JSONObject().put("id", id))
+                keepOffline()
+            } else error.message ?: "Can't reach Tasko."
         }
     }
 
@@ -222,7 +241,12 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            error.message ?: "Can't reach Tasko."
+            if (offline(error)) {
+                dropInFlight()
+                dropHabit(id)
+                LocalStore.enqueue(getApplication(), "deleteHabit", JSONObject().put("id", id))
+                keepOffline()
+            } else error.message ?: "Can't reach Tasko."
         }
     }
 
@@ -235,7 +259,13 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            error.message ?: "Can't reach Tasko."
+            if (offline(error)) {
+                val current = (state.rosterHabits + state.rosterArchived + state.habits).find { it.id == id } ?: return error.message
+                dropInFlight()
+                upsertHabit(current.copy(archived = archived))
+                LocalStore.enqueue(getApplication(), "archiveHabit", JSONObject().put("id", id).put("archived", archived))
+                keepOffline()
+            } else error.message ?: "Can't reach Tasko."
         }
     }
 
@@ -244,16 +274,24 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     suspend fun toggleHabitOn(id: String, day: String): String? {
         val previous = state
         dropInFlight()
+        val next = if (day == Api.deviceToday()) {
+            !((state.rosterHabits + state.habits).find { it.id == id }?.doneToday ?: return null)
+        } else null
         if (day == Api.deviceToday()) flipHabit(id)
         return try {
-            withContext(Dispatchers.IO) { Api.toggleHabit(base(), id, day) }
+            withContext(Dispatchers.IO) { Api.toggleHabit(base(), id, day, next) }
             refresh()
             null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            state = previous
-            syncReminders()
-            error.message ?: "Can't reach Tasko."
+            if (offline(error) && next != null) {
+                LocalStore.enqueue(getApplication(), "toggleHabit", JSONObject().put("id", id).put("day", day).put("done", next))
+                keepOffline()
+            } else {
+                state = previous
+                syncReminders()
+                error.message ?: "Can't reach Tasko."
+            }
         }
     }
 
@@ -393,34 +431,107 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { Api.orderHabits(base(), merged) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                loadInternal()
+                if (offline(error)) {
+                    LocalStore.enqueue(getApplication(), "orderHabits", JSONObject().put("ids", JSONArray(merged)))
+                    keepOffline()
+                } else loadInternal()
             }
         }
     }
 
     suspend fun addCategory(name: String, color: String): String? = mutate { Api.createCategory(base(), name, color) }
 
-    suspend fun saveTask(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null): String? {
+    suspend fun people(projectId: String): List<Partner> = withContext(Dispatchers.IO) {
+        try {
+            Api.people(base(), projectId)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun saveTask(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assignee: Partner? = null, steps: List<Pair<String?, String>> = emptyList(), removed: List<String> = emptyList()): String? {
         val editing = state.editingTaskId
+        val freshId = editing ?: UUID.randomUUID().toString()
         return try {
-            val saved = withContext(Dispatchers.IO) {
+            val needsServerUpdate = withContext(Dispatchers.IO) {
                 val base = base()
                 val project = if (!newProject.isNullOrBlank()) Api.createProject(base, newProject, "task").id else projectId
                 val category = when {
                     !newCategory.isNullOrBlank() -> Api.createCategory(base, newCategory, color).id
                     else -> categoryId
                 }
-                if (editing == null) Api.createTask(base, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly)
-                else Api.updateTask(base, editing, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly)
+                val saved = if (editing == null) {
+                    Api.createTask(base, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, id = freshId, assigneeId = assignee?.id)
+                } else {
+                    Api.updateTask(base, editing, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = assignee?.id, setAssignee = true)
+                }
+                if ((editing == null && saved.id != freshId) || (assignee != null && saved.assignee?.id != assignee.id)) return@withContext true
+                removed.forEach { Api.deleteTask(base, it) }
+                val known = (saved.subtasks + (state.rosterOpen + state.rosterDone).flatMap { it.subtasks }).associateBy { it.id }
+                for ((stepId, stepTitle) in steps) {
+                    if (stepId == null) {
+                        val childId = UUID.randomUUID().toString()
+                        val child = Api.createTask(base, stepTitle, saved.project?.id ?: project, null, saved.dueOn ?: dueOn, 0, null, null, null, null, id = childId, parentId = saved.id)
+                        if (child.id != childId) {
+                            Api.deleteTask(base, child.id)
+                            return@withContext true
+                        }
+                    } else if (known[stepId]?.title != stepTitle) {
+                        val current = known[stepId] ?: continue
+                        Api.updateTask(base, stepId, stepTitle, current.project?.id, current.category?.id, current.dueOn, current.priority, current.notes, current.repeat, current.remindAt, current.remindEarly)
+                    }
+                }
+                false
             }
             dropInFlight()
-            upsertTask(saved)
             closeSheet()
             refresh()
-            null
+            if (needsServerUpdate) "Update the server before assign and subtasks are kept." else null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            error.message ?: "Can't reach Tasko."
+            if (!offline(error) || !newProject.isNullOrBlank() || !newCategory.isNullOrBlank()) return error.message ?: "Can't reach Tasko."
+            val existing = (state.rosterOpen + state.rosterDone + state.tasks).find { it.id == editing }
+            val project = state.projects.find { it.id == projectId }
+            val category = state.categories.find { it.id == categoryId }
+            val kids = steps.map { (stepId, stepTitle) ->
+                val current = existing?.subtasks?.find { it.id == stepId }
+                TaskItem(
+                    id = stepId ?: UUID.randomUUID().toString(),
+                    title = stepTitle,
+                    dueOn = current?.dueOn ?: dueOn,
+                    done = current?.done ?: false,
+                    project = project,
+                    category = current?.category,
+                )
+            }
+            val item = TaskItem(
+                id = freshId,
+                title = title,
+                dueOn = dueOn,
+                done = existing?.done ?: false,
+                project = project,
+                category = category,
+                priority = priority,
+                notes = notes,
+                repeat = repeat,
+                remindAt = remindAt,
+                remindEarly = remindEarly,
+                assignee = assignee,
+                subtasks = kids,
+            )
+            val op = taskOp(freshId, title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assignee?.id, null, editing != null)
+            LocalStore.enqueue(getApplication(), if (editing == null) "createTask" else "updateTask", op)
+            removed.forEach { LocalStore.enqueue(getApplication(), "deleteTask", JSONObject().put("id", it)) }
+            kids.filter { step -> existing?.subtasks?.none { it.id == step.id } != false }.forEach { step ->
+                LocalStore.enqueue(getApplication(), "createTask", taskOp(step.id, step.title, projectId, null, step.dueOn, 0, null, null, null, null, null, freshId, false))
+            }
+            kids.filter { step -> existing?.subtasks?.find { it.id == step.id }?.title?.let { it != step.title } == true }.forEach { step ->
+                LocalStore.enqueue(getApplication(), "updateTask", taskOp(step.id, step.title, projectId, null, step.dueOn, 0, null, null, null, null, null, null, false))
+            }
+            dropInFlight()
+            upsertTask(item)
+            closeSheet()
+            keepOffline()
         }
     }
 
@@ -437,7 +548,8 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                     !newCategory.isNullOrBlank() -> Api.createCategory(base, newCategory, color).id
                     else -> categoryId
                 }
-                if (editing == null) Api.createHabit(base, title, project, category, priority, notes, repeat, remindAt, remindEarly)
+                val habitId = editing ?: UUID.randomUUID().toString()
+                if (editing == null) Api.createHabit(base, title, project, category, priority, notes, repeat, remindAt, remindEarly, id = habitId)
                 else Api.updateHabit(base, editing, title, project, category, priority, notes, repeat, remindAt, remindEarly)
             }
             dropInFlight()
@@ -447,7 +559,32 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            error.message ?: "Can't reach Tasko."
+            if (!offline(error) || !newProject.isNullOrBlank() || !newCategory.isNullOrBlank()) return error.message ?: "Can't reach Tasko."
+            val existing = (state.rosterHabits + state.rosterArchived + state.habits).find { it.id == editing }
+            val habitId = editing ?: UUID.randomUUID().toString()
+            val item = HabitItem(
+                id = habitId,
+                title = title,
+                doneToday = existing?.doneToday ?: false,
+                project = state.projects.find { it.id == projectId },
+                category = state.categories.find { it.id == categoryId },
+                streak = existing?.streak ?: 0,
+                total = existing?.total ?: 0,
+                best = existing?.best ?: 0,
+                priority = priority,
+                notes = notes,
+                repeat = repeat ?: "daily",
+                remindAt = remindAt,
+                remindEarly = remindEarly,
+                position = existing?.position ?: state.rosterHabits.size,
+                mine = existing?.mine ?: true,
+                partners = existing?.partners ?: emptyList(),
+            )
+            LocalStore.enqueue(getApplication(), if (editing == null) "createHabit" else "updateHabit", habitOp(habitId, title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly))
+            dropInFlight()
+            upsertHabit(item)
+            closeSheet()
+            keepOffline()
         }
     }
 
@@ -476,7 +613,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun dropTask(id: String) {
-        fun List<TaskItem>.without() = filter { it.id != id }
+        fun List<TaskItem>.without() = filter { it.id != id }.map { it.copy(subtasks = it.subtasks.filter { sub -> sub.id != id }) }
         state = state.copy(
             tasks = state.tasks.without(),
             rosterOpen = state.rosterOpen.without(),
@@ -487,8 +624,20 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun flipTask(id: String) {
-        val current = (state.rosterOpen + state.rosterDone + state.tasks).find { it.id == id } ?: return
-        upsertTask(current.copy(done = !current.done))
+        val current = (state.rosterOpen + state.rosterDone + state.tasks).find { it.id == id }
+        if (current != null) {
+            upsertTask(current.copy(done = !current.done))
+            return
+        }
+        fun List<TaskItem>.flipKids() = map { task ->
+            task.copy(subtasks = task.subtasks.map { if (it.id == id) it.copy(done = !it.done) else it })
+        }
+        state = state.copy(
+            tasks = state.tasks.flipKids(),
+            rosterOpen = state.rosterOpen.flipKids(),
+            rosterDone = state.rosterDone.flipKids(),
+            rosterDoneToday = state.rosterDoneToday.flipKids(),
+        )
     }
 
     private fun upsertHabit(item: HabitItem) {
@@ -554,11 +703,31 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             if (token == loadToken) state = state.copy(needsServer = true, loading = false, error = null)
             return
         }
+        if (state.rosterOpen.isEmpty() && state.rosterHabits.isEmpty() && state.rosterDone.isEmpty()) {
+            LocalStore.load(getApplication())?.let { cached ->
+                if (token == loadToken) state = state.copy(
+                    loading = false,
+                    error = null,
+                    needsServer = false,
+                    offline = true,
+                    projects = cached.projects,
+                    categories = cached.categories,
+                    tasks = cached.tasks,
+                    habits = cached.habits,
+                    rosterOpen = cached.rosterOpen,
+                    rosterDoneToday = cached.rosterDoneToday,
+                    rosterDone = cached.rosterDone,
+                    rosterHabits = cached.rosterHabits,
+                    rosterArchived = cached.rosterArchived,
+                )
+            }
+        }
         val showLoading = state.rosterOpen.isEmpty() && state.rosterHabits.isEmpty() && state.tasks.isEmpty() && state.habits.isEmpty()
         if (token == loadToken) state = state.copy(loading = showLoading, error = null, needsServer = false)
         try {
             val snapshot = state
             val loaded = withContext(Dispatchers.IO) {
+                if (!LocalStore.flush(getApplication(), base)) throw java.io.IOException("offline")
                 val projects = Api.projects(base)
                 val categories = Api.categories(base)
                 val tasks = Api.tasks(base, snapshot.projectId, snapshot.categoryId, snapshot.status, snapshot.whenFilter)
@@ -585,15 +754,72 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 rosterDone = loaded.rosterDone,
                 rosterHabits = loaded.rosterHabits,
                 rosterArchived = loaded.rosterArchived,
+                offline = false,
             )
+            remember()
             refreshWidget()
             syncReminders()
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (token != loadToken) return
-            state = state.copy(loading = false, error = "Can't reach Tasko.")
+            val hasCopy = state.rosterOpen.isNotEmpty() || state.rosterHabits.isNotEmpty() || state.rosterDone.isNotEmpty() || state.rosterArchived.isNotEmpty()
+            state = if (hasCopy) state.copy(loading = false, error = null, offline = true) else state.copy(loading = false, error = "Can't reach Tasko.")
         }
     }
+
+    private fun offline(error: Exception) = error is java.io.IOException && error !is Api.ApiException
+
+    private fun keepOffline(): String? {
+        remember()
+        state = state.copy(offline = true, error = null, loading = false)
+        refreshWidget()
+        return null
+    }
+
+    private fun remember() {
+        LocalStore.save(
+            getApplication(),
+            LocalStore.Board(
+                state.projects,
+                state.categories,
+                state.tasks,
+                state.habits,
+                state.rosterOpen,
+                state.rosterDoneToday,
+                state.rosterDone,
+                state.rosterHabits,
+                state.rosterArchived,
+            ),
+        )
+    }
+
+    private fun taskOp(id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, assigneeId: String?, parentId: String?, setAssignee: Boolean) =
+        JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("projectId", projectId ?: JSONObject.NULL)
+            .put("categoryId", categoryId ?: JSONObject.NULL)
+            .put("dueOn", dueOn ?: JSONObject.NULL)
+            .put("priority", priority)
+            .put("notes", notes ?: JSONObject.NULL)
+            .put("repeat", repeat ?: JSONObject.NULL)
+            .put("remindAt", remindAt ?: JSONObject.NULL)
+            .put("remindEarly", remindEarly ?: JSONObject.NULL)
+            .put("assigneeId", assigneeId ?: JSONObject.NULL)
+            .put("parentId", parentId ?: JSONObject.NULL)
+            .put("setAssignee", setAssignee)
+
+    private fun habitOp(id: String, title: String, projectId: String?, categoryId: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?) =
+        JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("projectId", projectId ?: JSONObject.NULL)
+            .put("categoryId", categoryId ?: JSONObject.NULL)
+            .put("priority", priority)
+            .put("notes", notes ?: JSONObject.NULL)
+            .put("repeat", repeat ?: "daily")
+            .put("remindAt", remindAt ?: JSONObject.NULL)
+            .put("remindEarly", remindEarly ?: JSONObject.NULL)
 
     private fun base(): String {
         Api.attach(getApplication())

@@ -17,7 +17,9 @@ import androidx.core.app.NotificationManagerCompat
 import app.tasko.MainActivity
 import app.tasko.data.Api
 import app.tasko.data.HabitItem
+import app.tasko.data.LocalStore
 import app.tasko.data.Prefs
+import java.io.IOException
 import app.tasko.data.REMIND_EARLY
 import app.tasko.data.TaskItem
 import app.tasko.data.clockLabel
@@ -182,9 +184,18 @@ private fun finish(context: Context, shot: Shot) {
     try {
         if (shot.kind == "habit") Api.markHabitDone(base, shot.id, shot.anchor)
         else if (Api.tasks(base, null, null, "open", "any").any { it.id == shot.id }) Api.toggleTask(base, shot.id)
-    } catch (_: Exception) {
-        synchronized(gate) { show(context, shot, "Couldn't reach Tasko.") }
-        return
+    } catch (error: Exception) {
+        if (error !is IOException || error is Api.ApiException) {
+            synchronized(gate) { show(context, shot, "Couldn't reach Tasko.") }
+            return
+        }
+        if (shot.kind == "habit") {
+            LocalStore.enqueue(context, "toggleHabit", JSONObject().put("id", shot.id).put("day", shot.anchor).put("done", true))
+            if (shot.anchor == Api.deviceToday()) LocalStore.markHabit(context, shot.id, true)
+        } else {
+            LocalStore.enqueue(context, "toggleTask", JSONObject().put("id", shot.id).put("done", true))
+            LocalStore.markTask(context, shot.id, true)
+        }
     }
     synchronized(gate) {
         mark(context, shot.key())

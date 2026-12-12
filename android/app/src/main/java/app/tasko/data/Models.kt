@@ -40,6 +40,8 @@ data class TaskItem(
     val repeat: String? = null,
     val remindAt: String? = null,
     val remindEarly: Int? = null,
+    val assignee: Partner? = null,
+    val subtasks: List<TaskItem> = emptyList(),
 )
 
 data class HabitItem(

@@ -5,7 +5,10 @@ import android.content.Context
 import android.content.Intent
 import app.tasko.MainActivity
 import app.tasko.data.Api
+import app.tasko.data.LocalStore
 import app.tasko.data.Prefs
+import java.io.IOException
+import org.json.JSONObject
 
 class WidgetClickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -18,8 +21,12 @@ class WidgetClickReceiver : BroadcastReceiver() {
                     Api.attach(context)
                     val base = Prefs.baseUrl(context)
                     if (base.isNotBlank()) Api.markHabitDone(base, id, Api.deviceToday())
-                } catch (_: Exception) {
-                    // The next refresh shows the previous state if the server was unreachable.
+                } catch (error: Exception) {
+                    if (error is IOException && error !is Api.ApiException) {
+                        val day = Api.deviceToday()
+                        LocalStore.enqueue(context, "toggleHabit", JSONObject().put("id", id).put("day", day).put("done", true))
+                        LocalStore.markHabit(context, id, true)
+                    }
                 } finally {
                     TaskoWidgetProvider.refresh(context)
                     pending.finish()

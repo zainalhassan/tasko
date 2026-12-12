@@ -1,0 +1,195 @@
+package app.tasko.data
+
+import android.content.Context
+import java.time.LocalDate
+import org.json.JSONArray
+import org.json.JSONObject
+
+object LocalStore {
+    private const val BOARD = "tasko-board.json"
+    private const val OUTBOX = "tasko-outbox.json"
+
+    data class Board(
+        val projects: List<Project>,
+        val categories: List<Category>,
+        val tasks: List<TaskItem>,
+        val habits: List<HabitItem>,
+        val rosterOpen: List<TaskItem>,
+        val rosterDoneToday: List<TaskItem>,
+        val rosterDone: List<TaskItem>,
+        val rosterHabits: List<HabitItem>,
+        val rosterArchived: List<HabitItem>,
+    )
+
+    fun load(context: Context): Board? {
+        val raw = read(context, BOARD) ?: return null
+        return try {
+            val json = JSONObject(raw)
+            Board(
+                projects = objects(json.optJSONArray("projects")).map(Api::readProject),
+                categories = objects(json.optJSONArray("categories")).map(Api::readCategory),
+                tasks = objects(json.optJSONArray("tasks")).map(Api::readTask),
+                habits = objects(json.optJSONArray("habits")).map(Api::readHabit),
+                rosterOpen = objects(json.optJSONArray("rosterOpen")).map(Api::readTask),
+                rosterDoneToday = objects(json.optJSONArray("rosterDoneToday")).map(Api::readTask),
+                rosterDone = objects(json.optJSONArray("rosterDone")).map(Api::readTask),
+                rosterHabits = objects(json.optJSONArray("rosterHabits")).map(Api::readHabit),
+                rosterArchived = objects(json.optJSONArray("rosterArchived")).map(Api::readHabit),
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun save(context: Context, board: Board) {
+        val json = JSONObject()
+            .put("projects", JSONArray(board.projects.map(Api::writeProject)))
+            .put("categories", JSONArray(board.categories.map(Api::writeCategory)))
+            .put("tasks", JSONArray(board.tasks.map(Api::writeTask)))
+            .put("habits", JSONArray(board.habits.map(Api::writeHabit)))
+            .put("rosterOpen", JSONArray(board.rosterOpen.map(Api::writeTask)))
+            .put("rosterDoneToday", JSONArray(board.rosterDoneToday.map(Api::writeTask)))
+            .put("rosterDone", JSONArray(board.rosterDone.map(Api::writeTask)))
+            .put("rosterHabits", JSONArray(board.rosterHabits.map(Api::writeHabit)))
+            .put("rosterArchived", JSONArray(board.rosterArchived.map(Api::writeHabit)))
+        write(context, BOARD, json.toString())
+    }
+
+    fun enqueue(context: Context, kind: String, body: JSONObject) {
+        val box = readBox(context)
+        box.put(JSONObject().put("kind", kind).put("body", body))
+        write(context, OUTBOX, box.toString())
+    }
+
+    fun flush(context: Context, base: String): Boolean {
+        val box = readBox(context)
+        var index = 0
+        while (index < box.length()) {
+            val op = box.getJSONObject(index)
+            try {
+                play(base, op.getString("kind"), op.getJSONObject("body"))
+                box.remove(index)
+            } catch (error: Api.ApiException) {
+                box.remove(index)
+            } catch (_: Exception) {
+                write(context, OUTBOX, box.toString())
+                return false
+            }
+        }
+        write(context, OUTBOX, box.toString())
+        return true
+    }
+
+    fun markTask(context: Context, id: String, done: Boolean) {
+        val board = load(context) ?: return
+        fun List<TaskItem>.mark(): List<TaskItem> = map { task ->
+            val self = if (task.id == id) task.copy(done = done) else task
+            self.copy(subtasks = task.subtasks.map { if (it.id == id) it.copy(done = done) else it })
+        }
+        val open = board.rosterOpen.mark().filter { !it.done }
+        val doneRows = board.rosterDone.mark().filter { it.done } + board.rosterOpen.mark().filter { it.id == id && done }
+        save(context, board.copy(tasks = board.tasks.mark(), rosterOpen = open, rosterDone = doneRows.distinctBy { it.id }, rosterDoneToday = board.rosterDoneToday.mark()))
+    }
+
+    fun markHabit(context: Context, id: String, done: Boolean) {
+        val board = load(context) ?: return
+        fun List<HabitItem>.mark() = map { if (it.id == id) it.copy(doneToday = done, total = (it.total + if (done) 1 else -1).coerceAtLeast(0), streak = (it.streak + if (done) 1 else -1).coerceAtLeast(0)) else it }
+        save(context, board.copy(habits = board.habits.mark(), rosterHabits = board.rosterHabits.mark()))
+    }
+
+    fun widget(context: Context, date: String): WidgetPayload {
+        val board = load(context) ?: return WidgetPayload(date, emptyList(), emptyList())
+        val tasks = board.rosterOpen.filter { task -> task.dueOn != null && task.dueOn <= date }.map { task ->
+            WidgetTask(
+                id = task.id,
+                title = task.title,
+                dueOn = task.dueOn,
+                overdue = task.dueOn != null && task.dueOn < date,
+                project = task.project?.name ?: "",
+                category = task.category?.name ?: "",
+                color = task.project?.color ?: "#6B6560",
+            )
+        }
+        val habits = board.rosterHabits.filter { occursOn(it.repeat, date) }.map { habit ->
+            WidgetHabit(
+                id = habit.id,
+                title = habit.title,
+                done = habit.doneToday && date == LocalDate.now().toString(),
+                project = habit.project?.name ?: "",
+                category = habit.category?.name ?: "",
+                color = habit.project?.color ?: "#6B6560",
+            )
+        }
+        return WidgetPayload(date, tasks, habits)
+    }
+
+    private fun play(base: String, kind: String, body: JSONObject) {
+        when (kind) {
+            "createTask" -> {
+                val saved = Api.createTask(
+                    base, body.getString("title"), text(body, "projectId"), text(body, "categoryId"), text(body, "dueOn"),
+                    body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
+                    id = text(body, "id"), parentId = text(body, "parentId"), assigneeId = text(body, "assigneeId"),
+                )
+                if (text(body, "id") != null && saved.id != text(body, "id")) throw java.io.IOException("The server ignored the task id.")
+                if (text(body, "assigneeId") != null && saved.assignee?.id != text(body, "assigneeId")) throw java.io.IOException("The server ignored the assignee.")
+            }
+            "updateTask" -> {
+                val saved = Api.updateTask(
+                    base, body.getString("id"), body.getString("title"), text(body, "projectId"), text(body, "categoryId"), text(body, "dueOn"),
+                    body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
+                    assigneeId = text(body, "assigneeId"), setAssignee = body.optBoolean("setAssignee"),
+                )
+                if (body.optBoolean("setAssignee") && text(body, "assigneeId") != saved.assignee?.id) throw java.io.IOException("The server ignored the assignee.")
+            }
+            "toggleTask" -> Api.toggleTask(base, body.getString("id"), body.getBoolean("done"))
+            "deleteTask" -> Api.deleteTask(base, body.getString("id"))
+            "createHabit" -> {
+                val saved = Api.createHabit(
+                    base, body.getString("title"), text(body, "projectId"), text(body, "categoryId"),
+                    body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
+                    id = text(body, "id"),
+                )
+                if (text(body, "id") != null && saved.id != text(body, "id")) throw java.io.IOException("The server ignored the habit id.")
+            }
+            "updateHabit" -> Api.updateHabit(
+                base, body.getString("id"), body.getString("title"), text(body, "projectId"), text(body, "categoryId"),
+                body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
+            )
+            "toggleHabit" -> Api.toggleHabit(base, body.getString("id"), body.getString("day"), body.getBoolean("done"))
+            "deleteHabit" -> Api.deleteHabit(base, body.getString("id"))
+            "archiveHabit" -> Api.archiveHabit(base, body.getString("id"), body.getBoolean("archived"))
+            "orderHabits" -> {
+                val ids = body.getJSONArray("ids")
+                Api.orderHabits(base, List(ids.length()) { ids.getString(it) })
+            }
+        }
+    }
+
+    private fun text(json: JSONObject, key: String): String? = if (!json.has(key) || json.isNull(key)) null else json.getString(key)
+
+    private fun early(json: JSONObject): Int? = if (!json.has("remindEarly") || json.isNull("remindEarly")) null else json.getInt("remindEarly")
+
+    private fun objects(array: JSONArray?): List<JSONObject> =
+        if (array == null) emptyList() else List(array.length()) { array.getJSONObject(it) }
+
+    private fun readBox(context: Context): JSONArray {
+        val raw = read(context, OUTBOX) ?: return JSONArray()
+        return try {
+            JSONArray(raw)
+        } catch (_: Exception) {
+            JSONArray()
+        }
+    }
+
+    private fun read(context: Context, name: String): String? =
+        try {
+            context.openFileInput(name).bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun write(context: Context, name: String, value: String) {
+        context.openFileOutput(name, Context.MODE_PRIVATE).bufferedWriter().use { it.write(value) }
+    }
+}

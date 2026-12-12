@@ -7,7 +7,9 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import app.tasko.R
 import app.tasko.data.Api
+import app.tasko.data.LocalStore
 import app.tasko.data.Prefs
+import app.tasko.data.WidgetPayload
 import app.tasko.data.WidgetHabit
 import app.tasko.data.WidgetTask
 
@@ -40,21 +42,26 @@ class TaskoWidgetService : RemoteViewsService() {
                 return
             }
             try {
-                val payload = Api.widget(base, Api.deviceToday())
-                if (payload.tasks.isEmpty() && payload.habits.isEmpty()) {
-                    rows.add(Row.Message("Nothing due today."))
-                    return
-                }
-                if (payload.tasks.isNotEmpty()) {
-                    rows.add(Row.Header("Tasks"))
-                    payload.tasks.forEach { rows.add(Row.Task(it)) }
-                }
-                if (payload.habits.isNotEmpty()) {
-                    rows.add(Row.Header("Habits"))
-                    payload.habits.forEach { rows.add(Row.Habit(it)) }
-                }
+                show(Api.widget(base, Api.deviceToday()))
             } catch (_: Exception) {
-                rows.add(Row.Message("Can't reach the server."))
+                val saved = LocalStore.widget(context, Api.deviceToday())
+                if (saved.tasks.isEmpty() && saved.habits.isEmpty()) rows.add(Row.Message("Can't reach the server."))
+                else show(saved)
+            }
+        }
+
+        private fun show(payload: WidgetPayload) {
+            if (payload.tasks.isEmpty() && payload.habits.isEmpty()) {
+                rows.add(Row.Message("Nothing due today."))
+                return
+            }
+            if (payload.tasks.isNotEmpty()) {
+                rows.add(Row.Header("Tasks"))
+                payload.tasks.forEach { rows.add(Row.Task(it)) }
+            }
+            if (payload.habits.isNotEmpty()) {
+                rows.add(Row.Header("Habits"))
+                payload.habits.forEach { rows.add(Row.Habit(it)) }
             }
         }
 

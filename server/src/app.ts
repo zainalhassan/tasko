@@ -69,6 +69,18 @@ function mapTask(row: Row): Task {
             name: String(row.category_name),
             color: String(row.category_color),
           },
+    assignee:
+      row.assignee_id == null
+        ? null
+        : {
+            id: String(row.assignee_id),
+            username: String(row.assignee_username ?? ""),
+            name:
+              row.assignee_display == null || row.assignee_display === ""
+                ? String(row.assignee_username ?? "")
+                : String(row.assignee_display),
+          },
+    subtasks: [],
   };
 }
 
@@ -113,12 +125,14 @@ function mapHabit(row: Row): Habit {
 }
 
 const TASK_SELECT = `
-  SELECT t.id, t.title, t.due_on, t.done, t.priority, t.notes, t.repeat, t.remind_at, t.remind_early,
+  SELECT t.id, t.title, t.due_on, t.done, t.priority, t.notes, t.repeat, t.remind_at, t.remind_early, t.parent_id, t.assignee_id,
          p.id AS project_id, p.name AS project_name, p.kind AS project_kind, p.color AS project_color, p.position AS project_position,
-         c.id AS category_id, c.name AS category_name, c.color AS category_color
+         c.id AS category_id, c.name AS category_name, c.color AS category_color,
+         au.username AS assignee_username, au.display_name AS assignee_display
   FROM tasks t
   LEFT JOIN projects p ON p.id = t.project_id
   LEFT JOIN categories c ON c.id = t.category_id
+  LEFT JOIN users au ON au.id = t.assignee_id
 `;
 
 const HABIT_SELECT = `
@@ -212,8 +226,16 @@ export function createApp(db: DatabaseSync) {
         SELECT 1 FROM projects p WHERE p.id = ${alias}.project_id AND (
           p.owner_id = ? OR EXISTS (SELECT 1 FROM group_shares gs WHERE gs.project_id = p.id AND gs.user_id = ?)
         )
+      ) OR EXISTS (
+        SELECT 1 FROM tasks parent WHERE parent.id = ${alias}.parent_id AND (
+          parent.owner_id = ? OR EXISTS (
+            SELECT 1 FROM projects pp WHERE pp.id = parent.project_id AND (
+              pp.owner_id = ? OR EXISTS (SELECT 1 FROM group_shares gsp WHERE gsp.project_id = pp.id AND gsp.user_id = ?)
+            )
+          )
+        )
       ))`,
-      params: [userId, userId, userId],
+      params: [userId, userId, userId, userId, userId, userId],
     };
   }
 
@@ -568,10 +590,43 @@ export function createApp(db: DatabaseSync) {
     return c.body(null, 204);
   });
 
+  function clientUuid(value: unknown): string | null {
+    if (typeof value !== "string") return null;
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? value : null;
+  }
+
+  function assigneeAllowed(projectId: string | null, actorId: string, assigneeId: string): boolean {
+    if (!db.prepare("SELECT id FROM users WHERE id = ?").get(assigneeId)) return false;
+    if (assigneeId === actorId) return true;
+    if (!projectId) return false;
+    const project = db.prepare("SELECT owner_id FROM projects WHERE id = ?").get(projectId) as Row | undefined;
+    if (!project) return false;
+    if (String(project.owner_id) === assigneeId) return true;
+    return Boolean(db.prepare("SELECT 1 AS ok FROM group_shares WHERE project_id = ? AND user_id = ?").get(projectId, assigneeId));
+  }
+
+  function withSubtasks(tasks: Task[]): Task[] {
+    if (tasks.length === 0) return tasks;
+    const ids = tasks.map((task) => task.id);
+    const rows = db
+      .prepare(`${TASK_SELECT} WHERE t.parent_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.created_at`)
+      .all(...ids) as Row[];
+    const grouped = new Map<string, Task[]>();
+    for (const row of rows) {
+      const parent = String(row.parent_id);
+      const list = grouped.get(parent) ?? [];
+      list.push(mapTask(row));
+      grouped.set(parent, list);
+    }
+    return tasks.map((task) => ({ ...task, subtasks: grouped.get(task.id) ?? [] }));
+  }
+
   function taskById(id: string, userId: string): Task | null {
     const see = seeTask("t", userId);
     const row = db.prepare(`${TASK_SELECT} WHERE t.id = ? AND ${see.sql}`).get(id, ...see.params) as Row | undefined;
-    return row ? mapTask(row) : null;
+    if (!row) return null;
+    const task = mapTask(row);
+    return row.parent_id == null ? withSubtasks([task])[0] : task;
   }
 
   function decorateHabits(rows: Row[], day: string, userId: string): Habit[] {
@@ -677,6 +732,7 @@ export function createApp(db: DatabaseSync) {
       where.push("t.due_on IS NOT NULL AND t.due_on < ?");
       params.push(today);
     }
+    where.push("t.parent_id IS NULL");
     const see = seeTask("t", who.id);
     where.push(see.sql);
     params.push(...see.params);
@@ -688,7 +744,7 @@ export function createApp(db: DatabaseSync) {
                   t.priority DESC, t.due_on, t.title COLLATE NOCASE`,
       )
       .all(...params) as Row[];
-    return c.json(rows.map(mapTask));
+    return c.json(withSubtasks(rows.map(mapTask)));
   });
 
   app.post("/api/tasks", async (c) => {
@@ -723,11 +779,32 @@ export function createApp(db: DatabaseSync) {
     if (repeat === false) return c.json({ error: "Repeat is invalid." }, 400);
     const reminder = readReminder(body, null, null);
     if (reminder === false) return c.json({ error: "Reminder is invalid." }, 400);
-    const id = newId();
+    let parentId: string | null = null;
+    if (body && body.parentId != null) {
+      if (typeof body.parentId !== "string" || !taskById(body.parentId, who.id)) return c.json({ error: "Task was not found." }, 400);
+      const parent = db.prepare("SELECT parent_id, project_id FROM tasks WHERE id = ?").get(body.parentId) as Row;
+      if (parent.parent_id != null) return c.json({ error: "Subtasks stay on one level." }, 400);
+      parentId = body.parentId;
+      projectId = parent.project_id == null ? null : String(parent.project_id);
+    }
+    let assigneeId: string | null = null;
+    if (body && "assigneeId" in body && body.assigneeId != null) {
+      if (typeof body.assigneeId !== "string" || !assigneeAllowed(projectId, who.id, body.assigneeId)) {
+        return c.json({ error: "That person is not on this list." }, 400);
+      }
+      assigneeId = body.assigneeId;
+    }
+    const supplied = clientUuid(body?.id);
+    if (supplied) {
+      const existing = taskById(supplied, who.id);
+      if (existing) return c.json(existing);
+      if (db.prepare("SELECT 1 AS ok FROM tasks WHERE id = ?").get(supplied)) return c.json({ error: "That task already exists." }, 409);
+    }
+    const id = supplied ?? newId();
     const now = Date.now();
     db.prepare(
-      "INSERT INTO tasks (id, project_id, category_id, title, due_on, done, priority, notes, repeat, remind_at, remind_early, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(id, projectId, categoryId, title, dueOn, priority, notes, repeat, reminder.at, reminder.early, who.id, now, now);
+      "INSERT INTO tasks (id, project_id, category_id, title, due_on, done, priority, notes, repeat, remind_at, remind_early, owner_id, parent_id, assignee_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, projectId, categoryId, title, dueOn, priority, notes, repeat, reminder.at, reminder.early, who.id, parentId, assigneeId, now, now);
     return c.json(taskById(id, who.id), 201);
   });
 
@@ -783,9 +860,17 @@ export function createApp(db: DatabaseSync) {
     if (reminder === false) return c.json({ error: "Reminder is invalid." }, 400);
     remindAt = reminder.at;
     remindEarly = reminder.early;
+    let assigneeId = db.prepare("SELECT assignee_id FROM tasks WHERE id = ?").get(current.id) as Row;
+    let nextAssignee = assigneeId.assignee_id == null ? null : String(assigneeId.assignee_id);
+    if (body && "assigneeId" in body) {
+      if (body.assigneeId == null || body.assigneeId === "") nextAssignee = null;
+      else if (typeof body.assigneeId !== "string" || !assigneeAllowed(projectId, who.id, body.assigneeId)) {
+        return c.json({ error: "That person is not on this list." }, 400);
+      } else nextAssignee = body.assigneeId;
+    }
     db.prepare(
-      "UPDATE tasks SET project_id = ?, category_id = ?, title = ?, due_on = ?, done = ?, priority = ?, notes = ?, repeat = ?, remind_at = ?, remind_early = ?, updated_at = ? WHERE id = ?",
-    ).run(projectId, categoryId, title, dueOn, done ? 1 : 0, priority, notes, repeat, remindAt, remindEarly, Date.now(), current.id);
+      "UPDATE tasks SET project_id = ?, category_id = ?, title = ?, due_on = ?, done = ?, priority = ?, notes = ?, repeat = ?, remind_at = ?, remind_early = ?, assignee_id = ?, updated_at = ? WHERE id = ?",
+    ).run(projectId, categoryId, title, dueOn, done ? 1 : 0, priority, notes, repeat, remindAt, remindEarly, nextAssignee, Date.now(), current.id);
     return c.json(taskById(current.id, who.id));
   });
 
@@ -796,11 +881,9 @@ export function createApp(db: DatabaseSync) {
     const body = await readJson(c);
     const day = readDay(typeof body?.today === "string" ? body.today : undefined);
     if (!day) return c.json({ error: "Date is invalid." }, 400);
-    const markingDone = !current.done;
-    db.prepare("UPDATE tasks SET done = CASE done WHEN 1 THEN 0 ELSE 1 END, updated_at = ? WHERE id = ?").run(
-      Date.now(),
-      current.id,
-    );
+    const markingDone = typeof body?.done === "boolean" ? body.done : !current.done;
+    if (markingDone === current.done) return c.json(taskById(current.id, who.id));
+    db.prepare("UPDATE tasks SET done = ?, updated_at = ? WHERE id = ?").run(markingDone ? 1 : 0, Date.now(), current.id);
     if (markingDone && current.repeat) {
       const dueOn = nextAfter(current.repeat, current.dueOn ?? day);
       const existing = db
@@ -899,12 +982,18 @@ export function createApp(db: DatabaseSync) {
     if (repeat === false) return c.json({ error: "Repeat is invalid." }, 400);
     const reminder = readReminder(body, null, null);
     if (reminder === false) return c.json({ error: "Reminder is invalid." }, 400);
-    const id = newId();
+    const supplied = clientUuid(body?.id);
+    const today = readDay(undefined);
+    if (supplied) {
+      const existing = habitById(supplied, today!, who.id);
+      if (existing) return c.json(existing);
+      if (db.prepare("SELECT 1 AS ok FROM habits WHERE id = ?").get(supplied)) return c.json({ error: "That habit already exists." }, 409);
+    }
+    const id = supplied ?? newId();
     const next = db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM habits").get() as Row;
     db.prepare(
       "INSERT INTO habits (id, project_id, category_id, title, priority, notes, repeat, remind_at, remind_early, position, owner_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(id, projectId, categoryId, title, priority, notes, repeat || "daily", reminder.at, reminder.early, Number(next.next) || 0, who.id, Date.now());
-    const today = readDay(undefined);
     return c.json(habitById(id, today!, who.id), 201);
   });
 
@@ -1017,7 +1106,8 @@ export function createApp(db: DatabaseSync) {
     if (!day) return c.json({ error: "Date is invalid." }, 400);
     const current = habitById(c.req.param("id"), day, who.id);
     if (!current) return c.json({ error: "Not found." }, 404);
-    setHabitDone(current.id, day, who.id, !current.doneToday);
+    const done = typeof body?.done === "boolean" ? body.done : !current.doneToday;
+    setHabitDone(current.id, day, who.id, done);
     return c.json(habitById(current.id, day, who.id));
   });
 
@@ -1056,6 +1146,21 @@ export function createApp(db: DatabaseSync) {
     const project = db.prepare("SELECT id FROM projects WHERE id = ? AND owner_id = ?").get(c.req.param("id"), who.id);
     if (!project) return c.json({ error: "Not found." }, 404);
     const rows = db.prepare("SELECT u.id, u.username, u.display_name FROM group_shares s JOIN users u ON u.id = s.user_id WHERE s.project_id = ? ORDER BY u.username COLLATE NOCASE").all(c.req.param("id")) as Row[];
+    return c.json(rows.map(member));
+  });
+
+  app.get("/api/projects/:id/people", (c) => {
+    const who = actor(c);
+    const id = c.req.param("id");
+    const project = db.prepare("SELECT owner_id FROM projects WHERE id = ?").get(id) as Row | undefined;
+    if (!project || !projectVisible(id, "task", who.id) && !projectVisible(id, "habit", who.id)) return c.json({ error: "Not found." }, 404);
+    const ids = new Set<string>();
+    if (project.owner_id) ids.add(String(project.owner_id));
+    for (const row of db.prepare("SELECT user_id FROM group_shares WHERE project_id = ?").all(id) as Row[]) ids.add(String(row.user_id));
+    if (who.account) ids.add(who.id);
+    const list = [...ids].filter(Boolean);
+    if (list.length === 0) return c.json([]);
+    const rows = db.prepare(`SELECT id, username, display_name FROM users WHERE id IN (${list.map(() => "?").join(",")})`).all(...list) as Row[];
     return c.json(rows.map(member));
   });
 
@@ -1115,7 +1220,7 @@ export function createApp(db: DatabaseSync) {
     const tasks = db
       .prepare(
         `${TASK_SELECT}
-         WHERE t.done = 0 AND t.due_on IS NOT NULL AND t.due_on <= ? AND ${taskSee.sql}
+         WHERE t.done = 0 AND t.parent_id IS NULL AND t.due_on IS NOT NULL AND t.due_on <= ? AND ${taskSee.sql}
          ORDER BY t.due_on, t.title COLLATE NOCASE
          LIMIT 24`,
       )
