@@ -95,4 +95,31 @@ test("repeat labels stay short", () => {
   assert.equal(repeatLabel("days:1"), "Every Monday");
   assert.equal(repeatLabel("days:1,3"), "Every Mon and Wed");
   assert.equal(repeatLabel("weekdays"), "Weekdays");
+  assert.equal(repeatLabel("every:2:week:2026-12-12"), "Every 2 weeks");
+  assert.equal(repeatLabel("every:1:year:2026-12-12"), "Every year");
+});
+
+test("a counted interval repeats from its start date", () => {
+  const draft = parse("oil change every 6 months", { today, prefer: "auto" });
+  assert.equal(draft.title, "oil change");
+  assert.equal(draft.kind, "task");
+  assert.equal(draft.repeat, "every:6:month:2026-12-11");
+  const habit = parse("stretch every other day", { today, prefer: "habit" });
+  assert.equal(habit.title, "stretch");
+  assert.equal(habit.kind, "habit");
+  assert.equal(habit.repeat, "every:2:day:2026-12-11");
+  assert.equal(occursOn("every:2:day:2026-12-12", "2026-12-12"), true);
+  assert.equal(occursOn("every:2:day:2026-12-12", "2026-12-13"), false);
+  assert.equal(occursOn("every:2:day:2026-12-12", "2026-12-14"), true);
+  assert.equal(occursOn("every:2:day:2026-12-12", "2026-12-11"), false);
+  assert.equal(nextAfter("every:2:week:2026-12-12", "2026-12-12"), "2026-12-26");
+  assert.equal(occursOn("every:2:week:2026-12-12", "2026-12-19"), false);
+  assert.equal(occursOn("every:2:month:2026-01-31", "2026-01-31"), true);
+  assert.equal(occursOn("every:2:month:2026-01-31", "2026-02-28"), false);
+  assert.equal(occursOn("every:2:month:2026-01-31", "2026-03-31"), true);
+  assert.equal(nextAfter("every:2:month:2026-01-31", "2026-02-10"), "2026-03-31");
+  assert.equal(occursOn("every:1:year:2024-02-29", "2025-02-28"), true);
+  assert.equal(occursOn("every:1:year:2024-02-29", "2028-02-29"), true);
+  assert.equal(nextAfter("every:1:year:2024-02-29", "2024-02-29"), "2025-02-28");
+  assert.equal(parse("gym every 0 days", { today }).repeat, null);
 });

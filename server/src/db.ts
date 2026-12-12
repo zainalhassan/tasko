@@ -22,6 +22,7 @@ export type Task = {
   category: Category | null;
   assignee: { id: string; username: string; name: string } | null;
   subtasks: Task[];
+  position: number;
 };
 export type Habit = {
   id: string;
@@ -188,6 +189,7 @@ export function openDatabase(file: string): DatabaseSync {
   ensureColumn(db, "tasks", "remind_early", "remind_early INTEGER");
   ensureColumn(db, "tasks", "parent_id", "parent_id TEXT REFERENCES tasks(id) ON DELETE CASCADE");
   ensureColumn(db, "tasks", "assignee_id", "assignee_id TEXT REFERENCES users(id) ON DELETE SET NULL");
+  ensureColumn(db, "tasks", "position", "position INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "habits", "priority", "priority INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "habits", "notes", "notes TEXT");
   ensureColumn(db, "habits", "repeat", "repeat TEXT NOT NULL DEFAULT 'daily'");

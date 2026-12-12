@@ -81,6 +81,7 @@ function mapTask(row: Row): Task {
                 : String(row.assignee_display),
           },
     subtasks: [],
+    position: Number(row.position) || 0,
   };
 }
 
@@ -125,7 +126,7 @@ function mapHabit(row: Row): Habit {
 }
 
 const TASK_SELECT = `
-  SELECT t.id, t.title, t.due_on, t.done, t.priority, t.notes, t.repeat, t.remind_at, t.remind_early, t.parent_id, t.assignee_id,
+  SELECT t.id, t.title, t.due_on, t.done, t.priority, t.notes, t.repeat, t.remind_at, t.remind_early, t.parent_id, t.assignee_id, t.position,
          p.id AS project_id, p.name AS project_name, p.kind AS project_kind, p.color AS project_color, p.position AS project_position,
          c.id AS category_id, c.name AS category_name, c.color AS category_color,
          au.username AS assignee_username, au.display_name AS assignee_display
@@ -741,7 +742,7 @@ export function createApp(db: DatabaseSync) {
       .prepare(
         `${TASK_SELECT} WHERE ${where.join(" AND ")}
          ORDER BY CASE WHEN t.due_on IS NULL THEN 2 WHEN t.due_on < ? THEN 0 ELSE 1 END,
-                  t.priority DESC, t.due_on, t.title COLLATE NOCASE`,
+                  t.due_on, t.position, t.priority DESC, t.title COLLATE NOCASE`,
       )
       .all(...params) as Row[];
     return c.json(withSubtasks(rows.map(mapTask)));
@@ -802,10 +803,45 @@ export function createApp(db: DatabaseSync) {
     }
     const id = supplied ?? newId();
     const now = Date.now();
+    const position = parentId
+      ? 0
+      : Number((db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM tasks WHERE parent_id IS NULL").get() as Row).next) || 0;
     db.prepare(
-      "INSERT INTO tasks (id, project_id, category_id, title, due_on, done, priority, notes, repeat, remind_at, remind_early, owner_id, parent_id, assignee_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(id, projectId, categoryId, title, dueOn, priority, notes, repeat, reminder.at, reminder.early, who.id, parentId, assigneeId, now, now);
+      "INSERT INTO tasks (id, project_id, category_id, title, due_on, done, priority, notes, repeat, remind_at, remind_early, owner_id, parent_id, assignee_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, projectId, categoryId, title, dueOn, priority, notes, repeat, reminder.at, reminder.early, who.id, parentId, assigneeId, position, now, now);
     return c.json(taskById(id, who.id), 201);
+  });
+
+  app.put("/api/tasks/order", async (c) => {
+    const body = await readJson(c);
+    const ids = Array.isArray(body?.ids) ? body.ids.filter((id): id is string => typeof id === "string") : null;
+    if (!ids) return c.json({ error: "Task order is invalid." }, 400);
+    const who = actor(c);
+    const see = seeTask("t", who.id);
+    const rows = db
+      .prepare(`SELECT id FROM tasks t WHERE t.done = 0 AND t.parent_id IS NULL AND ${see.sql}`)
+      .all(...see.params) as Row[];
+    const have = new Set(rows.map((row) => String(row.id)));
+    if (ids.length !== have.size || new Set(ids).size !== ids.length || ids.some((id) => !have.has(id))) {
+      return c.json({ error: "Task order is invalid." }, 400);
+    }
+    const update = db.prepare("UPDATE tasks SET position = ? WHERE id = ?");
+    db.exec("BEGIN");
+    try {
+      ids.forEach((id, index) => update.run(index, id));
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    const listedSee = seeTask("t", who.id);
+    const listed = db
+      .prepare(
+        `${TASK_SELECT} WHERE t.done = 0 AND t.parent_id IS NULL AND ${listedSee.sql}
+         ORDER BY t.position, t.title COLLATE NOCASE`,
+      )
+      .all(...listedSee.params) as Row[];
+    return c.json(withSubtasks(listed.map(mapTask)));
   });
 
   app.patch("/api/tasks/:id", async (c) => {
@@ -895,7 +931,7 @@ export function createApp(db: DatabaseSync) {
         const now = Date.now();
         const owner = db.prepare("SELECT owner_id FROM tasks WHERE id = ?").get(current.id) as Row;
         db.prepare(
-          "INSERT INTO tasks (id, project_id, category_id, title, due_on, done, priority, notes, repeat, remind_at, remind_early, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO tasks (id, project_id, category_id, title, due_on, done, priority, notes, repeat, remind_at, remind_early, owner_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(
           newId(),
           current.project?.id ?? null,
@@ -908,6 +944,7 @@ export function createApp(db: DatabaseSync) {
           current.remindAt,
           current.remindEarly,
           String(owner.owner_id ?? who.id),
+          current.position,
           now,
           now,
         );
@@ -1221,7 +1258,7 @@ export function createApp(db: DatabaseSync) {
       .prepare(
         `${TASK_SELECT}
          WHERE t.done = 0 AND t.parent_id IS NULL AND t.due_on IS NOT NULL AND t.due_on <= ? AND ${taskSee.sql}
-         ORDER BY t.due_on, t.title COLLATE NOCASE
+         ORDER BY t.due_on, t.position, t.title COLLATE NOCASE
          LIMIT 24`,
       )
       .all(date, ...taskSee.params) as Row[];

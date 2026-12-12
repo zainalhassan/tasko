@@ -206,6 +206,39 @@ test("habits keep a streak, a calendar, an archive, and a reminder", async () =>
   assert.equal(task.remindEarly, 0);
 });
 
+test("tasks keep the order they were given", async () => {
+  const api = app();
+  const today = "2026-12-11";
+  const first = (await call(api, "/api/tasks", post("/api/tasks", { title: "Alpha", dueOn: today }))).body;
+  const second = (await call(api, "/api/tasks", post("/api/tasks", { title: "Beta", dueOn: today }))).body;
+  const listed = await call(api, `/api/tasks?today=${today}&status=open`);
+  assert.deepEqual(
+    listed.body.map((task: { title: string }) => task.title),
+    ["Alpha", "Beta"],
+  );
+  const moved = await call(api, "/api/tasks/order", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ids: [second.id, first.id] }),
+  });
+  assert.equal(moved.status, 200);
+  assert.deepEqual(
+    moved.body.map((task: { title: string }) => task.title),
+    ["Beta", "Alpha"],
+  );
+  const again = await call(api, `/api/tasks?today=${today}&status=open`);
+  assert.deepEqual(
+    again.body.map((task: { id: string }) => task.id),
+    [second.id, first.id],
+  );
+  const bad = await call(api, "/api/tasks/order", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ids: [first.id] }),
+  });
+  assert.equal(bad.status, 400);
+});
+
 test("habits keep the order they were given", async () => {
   const api = app();
   const today = "2026-12-11";

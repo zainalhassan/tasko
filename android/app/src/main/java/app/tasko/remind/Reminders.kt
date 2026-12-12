@@ -25,6 +25,7 @@ import app.tasko.data.TaskItem
 import app.tasko.data.clockLabel
 import app.tasko.data.dayName
 import app.tasko.data.fireAt
+import app.tasko.data.nextAfter
 import app.tasko.data.normalizeClock
 import app.tasko.data.occursOn
 import app.tasko.data.remindLabel
@@ -258,16 +259,21 @@ private fun plan(cache: Cache, snoozes: List<Snooze>, zone: ZoneId, today: Strin
         val early = if (habit.early in REMIND_EARLY) habit.early else 0
         val created = if (habit.created > 0) Instant.ofEpochMilli(habit.created).atZone(zone).toLocalDate() else null
         val doneToday = habit.done && cache.asOf == today
-        var cursor = todayDate.minusDays(1)
-        repeat(40) {
-            val iso = cursor.toString()
-            val afterCreate = created == null || !cursor.isBefore(created)
+        var cursor = todayDate.minusDays(1).toString()
+        var left = 6
+        while (left > 0) {
+            left -= 1
+            val iso = if (occursOn(habit.repeat, cursor)) cursor else nextAfter(habit.repeat ?: "daily", cursor)
+            val date = runCatching { LocalDate.parse(iso) }.getOrNull() ?: break
+            val afterCreate = created == null || !date.isBefore(created)
             if (afterCreate && !(iso == today && doneToday) && occursOn(habit.repeat, iso)) {
                 val (day, time) = fireAt(iso, clock, early)
                 val at = atMillis(day, time, zone)
                 if (at != null) shots += Shot("habit", habit.id, habit.title, iso, at, false, clock, early)
             }
-            cursor = cursor.plusDays(1)
+            val following = nextAfter(habit.repeat ?: "daily", iso)
+            if (following <= iso) break
+            cursor = following
         }
     }
     for (snooze in snoozes) {

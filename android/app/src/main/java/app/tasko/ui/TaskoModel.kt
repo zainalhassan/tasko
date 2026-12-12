@@ -214,6 +214,31 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun toggleHabit(id: String) = toggleHabitOn(id, Api.deviceToday())
 
+    suspend fun rescheduleTask(id: String, dueOn: String): String? {
+        val existing = (state.rosterOpen + state.rosterDone + state.tasks).find { it.id == id } ?: return null
+        val previous = state
+        val next = existing.copy(dueOn = dueOn)
+        dropInFlight()
+        upsertTask(next)
+        return try {
+            withContext(Dispatchers.IO) {
+                Api.updateTask(base(), id, existing.title, existing.project?.id, existing.category?.id, dueOn, existing.priority, existing.notes, existing.repeat, existing.remindAt, existing.remindEarly)
+            }
+            refresh()
+            null
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (offline(error)) {
+                LocalStore.enqueue(getApplication(), "updateTask", taskOp(id, existing.title, existing.project?.id, existing.category?.id, dueOn, existing.priority, existing.notes, existing.repeat, existing.remindAt, existing.remindEarly, existing.assignee?.id, null, false))
+                keepOffline()
+            } else {
+                state = previous
+                syncReminders()
+                error.message ?: "Can't reach Tasko."
+            }
+        }
+    }
+
     suspend fun deleteTask(id: String): String? {
         return try {
             withContext(Dispatchers.IO) { Api.deleteTask(base(), id) }
@@ -416,6 +441,38 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun reorderTasks(visibleIds: List<String>) {
+        val active = state.rosterOpen
+        val ordered = active.sortedWith(compareBy<TaskItem> { it.position }.thenBy { it.title.lowercase() }.thenBy { it.id })
+        val visible = visibleIds.toSet()
+        if (visibleIds.size != visible.size || visibleIds.any { id -> ordered.none { it.id == id } }) return
+        val queue = ArrayDeque(visibleIds)
+        val merged = ordered.map { task -> if (task.id in visible) queue.removeFirst() else task.id }
+        val place = merged.withIndex().associate { it.value to it.index }
+        dropInFlight()
+        state = state.copy(rosterOpen = active.map { it.copy(position = place[it.id] ?: it.position) })
+        LocalStore.saveTaskOrder(getApplication(), merged)
+        remember()
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { Api.orderTasks(base(), merged) }
+                refresh()
+                LocalStore.clearTaskOrder(getApplication())
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (offline(error)) {
+                    LocalStore.enqueue(getApplication(), "orderTasks", JSONObject().put("ids", JSONArray(merged)))
+                    keepOffline()
+                } else if (error is Api.ApiException && error.code == 404) {
+                    Unit
+                } else {
+                    LocalStore.clearTaskOrder(getApplication())
+                    loadInternal()
+                }
+            }
+        }
+    }
+
     fun reorderHabits(visibleIds: List<String>) {
         val active = state.rosterHabits
         val ordered = active.sortedWith(compareBy<HabitItem> { it.position }.thenBy { it.title.lowercase() }.thenBy { it.id })
@@ -518,7 +575,12 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 remindEarly = remindEarly,
                 assignee = assignee,
                 subtasks = kids,
+                position = existing?.position ?: ((state.rosterOpen.maxOfOrNull { it.position } ?: -1) + 1),
             )
+            if (editing == null) {
+                val saved = LocalStore.taskOrder(getApplication())
+                if (saved.isNotEmpty() && freshId !in saved) LocalStore.saveTaskOrder(getApplication(), saved + freshId)
+            }
             val op = taskOp(freshId, title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assignee?.id, null, editing != null)
             LocalStore.enqueue(getApplication(), if (editing == null) "createTask" else "updateTask", op)
             removed.forEach { LocalStore.enqueue(getApplication(), "deleteTask", JSONObject().put("id", it)) }
@@ -714,7 +776,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                     categories = cached.categories,
                     tasks = cached.tasks,
                     habits = cached.habits,
-                    rosterOpen = cached.rosterOpen,
+                    rosterOpen = orderedOpen(cached.rosterOpen),
                     rosterDoneToday = cached.rosterDoneToday,
                     rosterDone = cached.rosterDone,
                     rosterHabits = cached.rosterHabits,
@@ -749,7 +811,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 categories = loaded.categories,
                 tasks = loaded.tasks,
                 habits = loaded.habits,
-                rosterOpen = loaded.rosterOpen,
+                rosterOpen = orderedOpen(loaded.rosterOpen),
                 rosterDoneToday = loaded.rosterDoneToday,
                 rosterDone = loaded.rosterDone,
                 rosterHabits = loaded.rosterHabits,
@@ -765,6 +827,15 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             val hasCopy = state.rosterOpen.isNotEmpty() || state.rosterHabits.isNotEmpty() || state.rosterDone.isNotEmpty() || state.rosterArchived.isNotEmpty()
             state = if (hasCopy) state.copy(loading = false, error = null, offline = true) else state.copy(loading = false, error = "Can't reach Tasko.")
         }
+    }
+
+    private fun orderedOpen(tasks: List<TaskItem>): List<TaskItem> {
+        val saved = LocalStore.taskOrder(getApplication())
+        if (saved.isEmpty() || tasks.any { it.position != 0 }) return tasks
+        val index = saved.withIndex().associate { it.value to it.index }
+        val extra = tasks.filter { it.id !in index }.sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
+        val extraIndex = extra.withIndex().associate { it.value.id to saved.size + it.index }
+        return tasks.map { task -> task.copy(position = index[task.id] ?: extraIndex[task.id] ?: task.position) }
     }
 
     private fun offline(error: Exception) = error is java.io.IOException && error !is Api.ApiException

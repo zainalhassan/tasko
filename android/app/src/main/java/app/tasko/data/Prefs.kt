@@ -11,6 +11,7 @@ object Prefs {
     private const val KEY_POSTPONE_A = "postpone_a"
     private const val KEY_POSTPONE_B = "postpone_b"
     private const val KEY_TOKEN = "account_token"
+    private const val KEY_WIDGET_TAB = "widget_tab"
 
     val POSTPONE_CHOICES = listOf(5, 10, 15, 30, 45, 60, 90, 120)
 
@@ -37,6 +38,13 @@ object Prefs {
 
     fun clearAccount(context: Context) {
         prefs(context).edit().remove(KEY_TOKEN).apply()
+    }
+
+    fun widgetTab(context: Context): String =
+        if (prefs(context).getString(KEY_WIDGET_TAB, "task") == "habit") "habit" else "task"
+
+    fun setWidgetTab(context: Context, tab: String) {
+        prefs(context).edit().putString(KEY_WIDGET_TAB, if (tab == "habit") "habit" else "task").commit()
     }
 
     fun theme(context: Context): String =

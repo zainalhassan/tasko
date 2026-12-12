@@ -115,6 +115,8 @@ private fun collect(head: String, today: String, groups: List<String>): List<Hit
     val patterns = listOf(
         Regex("\\b(?:every\\s+single\\s+day|every\\s+day|each\\s+day|everyday|every\\s+morning|every\\s+evening|every\\s+night|daily)\\b", RegexOption.IGNORE_CASE) to Pair("repeat", 4),
         Regex("\\b(?:every\\s+weekday|each\\s+weekday|weekdays|on\\s+weekdays)\\b", RegexOption.IGNORE_CASE) to Pair("repeat", 4),
+        Regex("\\bevery\\s+(\\d+)\\s+(day|week|month|year)s?\\b", RegexOption.IGNORE_CASE) to Pair("repeat", 5),
+        Regex("\\bevery\\s+other\\s+(day|week|month|year)\\b", RegexOption.IGNORE_CASE) to Pair("repeat", 5),
         Regex("\\bevery\\s+($DAY(?:\\s*(?:,|and|&)\\s*$DAY)*)\\b", RegexOption.IGNORE_CASE) to Pair("repeat", 5),
         Regex("\\b(?:today|tonight)\\b", RegexOption.IGNORE_CASE) to Pair("date", 3),
         Regex("\\b(?:tomorrow|tmrw|tmr)\\b", RegexOption.IGNORE_CASE) to Pair("date", 3),
@@ -131,12 +133,25 @@ private fun collect(head: String, today: String, groups: List<String>): List<Hit
             add(match.range.first, match.range.last + 1, field, meta.second) { draft ->
                 when (field) {
                     "repeat" -> {
-                        val rule = when {
-                            match.value.contains("weekday", true) -> "weekdays"
-                            match.groupValues.getOrNull(1)?.isNotBlank() == true && DAY_INDEX.keys.any { match.value.contains(it, true) } -> daysRule(match.groupValues[1])
-                            else -> "daily"
+                        val unit = match.groupValues.getOrNull(1)?.lowercase()
+                        val counted = match.groupValues.getOrNull(1)?.toIntOrNull()
+                        val countedUnit = match.groupValues.getOrNull(2)?.lowercase()
+                        val interval = when {
+                            match.value.contains("other", true) && unit in setOf("day", "week", "month", "year") ->
+                                "every:2:$unit:${draft.dueOn ?: today}"
+                            counted != null && countedUnit in setOf("day", "week", "month", "year") ->
+                                "every:$counted:$countedUnit:${draft.dueOn ?: today}"
+                            else -> null
                         }
-                        setRepeat(draft, rule, true)
+                        if (interval != null) setRepeat(draft, interval, false)
+                        else {
+                            val rule = when {
+                                match.value.contains("weekday", true) -> "weekdays"
+                                match.groupValues.getOrNull(1)?.isNotBlank() == true && DAY_INDEX.keys.any { match.value.contains(it, true) } -> daysRule(match.groupValues[1])
+                                else -> "daily"
+                            }
+                            setRepeat(draft, rule, true)
+                        }
                     }
                     "date" -> {
                         val due = when {

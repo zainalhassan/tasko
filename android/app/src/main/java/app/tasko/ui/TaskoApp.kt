@@ -740,7 +740,7 @@ private fun Choice(label: String, selected: Boolean, colors: TaskoColors, dot: S
 @Composable
 internal fun Dot(hex: String) {
     val color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Gray)
-    Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+    Box(Modifier.width(4.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(color))
 }
 
 @Composable

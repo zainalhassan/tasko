@@ -156,7 +156,7 @@ internal fun SwipeCard(
     }
     val opening = state.targetValue == SwipeToDismissBoxValue.EndToStart
     val resting = state.targetValue == SwipeToDismissBoxValue.Settled && state.currentValue == SwipeToDismissBoxValue.Settled
-    val shape = RoundedCornerShape(if (nested) 0.dp else 18.dp)
+    val shape = RoundedCornerShape(if (nested) 0.dp else 12.dp)
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = canComplete,

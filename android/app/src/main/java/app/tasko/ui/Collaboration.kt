@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +35,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.zIndex
+import android.view.HapticFeedbackConstants
+import sh.calvin.reorderable.ReorderableColumn
+import sh.calvin.reorderable.ReorderableItem
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,7 +84,7 @@ internal fun CollaborationPage(model: TaskoModel, colors: TaskoColors, notice: S
     }
     Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(onBack = onBack).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
         Text("Back", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 14.dp))
-        Text("Collaboration", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, letterSpacing = (-1).sp)
+        Text("Collaboration", color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 42.sp, letterSpacing = (-0.8).sp)
         Text("People on a task group can see and finish its tasks. A shared habit keeps a separate streak for each person.", color = colors.muted, fontFamily = Plex, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 8.dp))
         if (!signedIn) Text("Create an account before sharing. Groups still work on this phone.", color = colors.ink, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
         if (notice.isNotBlank()) Text(notice, color = colors.danger, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
@@ -112,7 +120,7 @@ internal fun CollaborationPage(model: TaskoModel, colors: TaskoColors, notice: S
 
 @Composable
 private fun Nest(title: String, colors: TaskoColors, content: @Composable () -> Unit) {
-    Text(title.uppercase(), color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.1.sp, modifier = Modifier.padding(top = 26.dp, bottom = 8.dp))
+    SectionLabel(title, colors)
     Column(Modifier.fillMaxWidth().paper(colors).padding(horizontal = 14.dp, vertical = 6.dp)) { content() }
 }
 
@@ -159,14 +167,12 @@ private fun GroupSection(
             Text(if (open) "▾" else "›", color = colors.faint, fontFamily = Plex, fontSize = 18.sp)
         }
         AnimatedVisibility(visible = open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            Column(Modifier.padding(bottom = 12.dp).fillMaxWidth().background(colors.sunken, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(12.dp)) {
+            Column(Modifier.padding(bottom = 12.dp).fillMaxWidth().background(colors.sunken, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(12.dp)) {
                 if (project.mine) {
                     var renaming by remember(project.id) { mutableStateOf(false) }
                     var name by remember(project.id, project.name) { mutableStateOf(project.name) }
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(if (renaming) "Close" else "Rename", color = colors.ink, fontFamily = Plex, modifier = Modifier.clickable { renaming = !renaming }.padding(vertical = 4.dp))
-                        if (index > 0) Text("Up", color = colors.ink, fontFamily = Plex, modifier = Modifier.clickable { scope.launch { model.orderProjects(project.kind, move(projects, index, -1)) } }.padding(vertical = 4.dp))
-                        if (index < projects.lastIndex) Text("Down", color = colors.ink, fontFamily = Plex, modifier = Modifier.clickable { scope.launch { model.orderProjects(project.kind, move(projects, index, 1)) } }.padding(vertical = 4.dp))
                         Text("Delete", color = colors.danger, fontFamily = Plex, modifier = Modifier.clickable { onDelete(project) }.padding(vertical = 4.dp))
                     }
                     if (renaming) {
@@ -266,9 +272,55 @@ private fun ShareRow(colors: TaskoColors, placeholder: String, share: suspend (S
     if (note.isNotBlank()) Text(note, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
 }
 
-private fun move(projects: List<Project>, index: Int, delta: Int): List<String> {
-    val ids = projects.map { it.id }.toMutableList()
-    val item = ids.removeAt(index)
-    ids.add(index + delta, item)
-    return ids
+@Composable
+internal fun GroupOrderList(model: TaskoModel, kind: String, title: String, colors: TaskoColors, onError: (String) -> Unit) {
+    val projects = model.state.projects.filter { if (kind == "habit") it.kind == "habit" else it.kind != "habit" }.sortedBy { it.position }
+    var rows by remember { mutableStateOf(projects) }
+    LaunchedEffect(projects) { rows = projects }
+    val canDrag = rows.count { it.mine } > 1
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    Text(title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    if (rows.isEmpty()) {
+        Text("None yet.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
+        return
+    }
+    ReorderableColumn(
+        list = rows,
+        onSettle = { from, to ->
+            if (from == to) return@ReorderableColumn
+            val next = rows.toMutableList().apply { add(to, removeAt(from)) }
+            rows = next
+            scope.launch { onError(model.orderProjects(kind, next.map { it.id }).orEmpty()) }
+        },
+        onMove = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+        modifier = Modifier.fillMaxWidth(),
+    ) { index, project, dragging ->
+        key(project.id) {
+            ReorderableItem {
+                if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+                Row(
+                    Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(if (dragging) colors.sunken else androidx.compose.ui.graphics.Color.Transparent).padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (project.mine && canDrag) {
+                        Icon(
+                            GripMark,
+                            "Reorder",
+                            tint = colors.faint,
+                            modifier = Modifier.padding(end = 8.dp).size(22.dp).longPressDraggableHandle(
+                                onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
+                                onDragStopped = {},
+                            ),
+                        )
+                    } else if (canDrag) {
+                        Spacer(Modifier.width(30.dp))
+                    }
+                    Dot(project.color)
+                    Spacer(Modifier.width(10.dp))
+                    Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }

@@ -49,5 +49,6 @@ class TaskoWidgetProvider : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(ComponentName(context, TaskoWidgetProvider::class.java))
             for (id in ids) updateWidget(context, manager, id)
         }
+
     }
 }

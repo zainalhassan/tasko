@@ -99,6 +99,18 @@ object Api {
         request(base, "PUT", "/api/habits/order", JSONObject().put("ids", JSONArray(ids)))
     }
 
+    fun orderTasks(base: String, ids: List<String>) {
+        request(base, "PUT", "/api/tasks/order", JSONObject().put("ids", JSONArray(ids)))
+    }
+
+    fun reachable(base: String): Boolean = try {
+        JSONObject(request(base, "GET", "/api/health", token = null)).optBoolean("ok", true)
+    } catch (error: ApiException) {
+        error.code in 200..499
+    } catch (_: Exception) {
+        false
+    }
+
     fun deleteProject(base: String, id: String) {
         request(base, "DELETE", "/api/projects/${encode(id)}")
     }
@@ -302,6 +314,7 @@ object Api {
         remindEarly = if (json.isNull("remindEarly")) null else json.optInt("remindEarly"),
         assignee = json.optJSONObject("assignee")?.let(::partner),
         subtasks = json.optJSONArray("subtasks")?.let { list -> List(list.length()) { task(list.getJSONObject(it)) } } ?: emptyList(),
+        position = json.optInt("position", 0),
     )
 
     private fun habit(json: JSONObject) = HabitItem(
@@ -354,6 +367,7 @@ object Api {
         .put("remindEarly", task.remindEarly ?: JSONObject.NULL)
         .put("assignee", task.assignee?.let(::writePartner) ?: JSONObject.NULL)
         .put("subtasks", org.json.JSONArray(task.subtasks.map { writeTask(it) }))
+        .put("position", task.position)
 
     fun writeHabit(habit: HabitItem): JSONObject = JSONObject()
         .put("id", habit.id)

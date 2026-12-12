@@ -42,6 +42,7 @@ data class TaskItem(
     val remindEarly: Int? = null,
     val assignee: Partner? = null,
     val subtasks: List<TaskItem> = emptyList(),
+    val position: Int = 0,
 )
 
 data class HabitItem(

@@ -8,6 +8,7 @@ import org.json.JSONObject
 object LocalStore {
     private const val BOARD = "tasko-board.json"
     private const val OUTBOX = "tasko-outbox.json"
+    private const val TASK_ORDER = "tasko-task-order.json"
 
     data class Board(
         val projects: List<Project>,
@@ -55,6 +56,24 @@ object LocalStore {
         write(context, BOARD, json.toString())
     }
 
+    fun taskOrder(context: Context): List<String> {
+        val raw = read(context, TASK_ORDER) ?: return emptyList()
+        return try {
+            val ids = JSONArray(raw)
+            List(ids.length()) { ids.getString(it) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveTaskOrder(context: Context, ids: List<String>) {
+        write(context, TASK_ORDER, JSONArray(ids).toString())
+    }
+
+    fun clearTaskOrder(context: Context) {
+        context.deleteFile(TASK_ORDER)
+    }
+
     fun enqueue(context: Context, kind: String, body: JSONObject) {
         val box = readBox(context)
         box.put(JSONObject().put("kind", kind).put("body", body))
@@ -91,6 +110,18 @@ object LocalStore {
         save(context, board.copy(tasks = board.tasks.mark(), rosterOpen = open, rosterDone = doneRows.distinctBy { it.id }, rosterDoneToday = board.rosterDoneToday.mark()))
     }
 
+    fun rememberTask(context: Context, item: TaskItem) {
+        val board = load(context) ?: return
+        fun List<TaskItem>.put() = listOf(item) + filter { it.id != item.id }
+        save(context, board.copy(tasks = board.tasks.put(), rosterOpen = board.rosterOpen.put()))
+    }
+
+    fun rememberHabit(context: Context, item: HabitItem) {
+        val board = load(context) ?: return
+        fun List<HabitItem>.put() = listOf(item) + filter { it.id != item.id }
+        save(context, board.copy(habits = board.habits.put(), rosterHabits = board.rosterHabits.put()))
+    }
+
     fun markHabit(context: Context, id: String, done: Boolean) {
         val board = load(context) ?: return
         fun List<HabitItem>.mark() = map { if (it.id == id) it.copy(doneToday = done, total = (it.total + if (done) 1 else -1).coerceAtLeast(0), streak = (it.streak + if (done) 1 else -1).coerceAtLeast(0)) else it }
@@ -99,7 +130,7 @@ object LocalStore {
 
     fun widget(context: Context, date: String): WidgetPayload {
         val board = load(context) ?: return WidgetPayload(date, emptyList(), emptyList())
-        val tasks = board.rosterOpen.filter { task -> task.dueOn != null && task.dueOn <= date }.map { task ->
+        val tasks = board.rosterOpen.filter { task -> task.dueOn != null && task.dueOn <= date }.sortedWith(compareBy<TaskItem> { it.dueOn }.thenBy { it.position }.thenBy { it.title.lowercase() }).map { task ->
             WidgetTask(
                 id = task.id,
                 title = task.title,
@@ -162,6 +193,10 @@ object LocalStore {
             "orderHabits" -> {
                 val ids = body.getJSONArray("ids")
                 Api.orderHabits(base, List(ids.length()) { ids.getString(it) })
+            }
+            "orderTasks" -> {
+                val ids = body.getJSONArray("ids")
+                Api.orderTasks(base, List(ids.length()) { ids.getString(it) })
             }
         }
     }

@@ -140,6 +140,8 @@ function collect(head: string, hits: Hit[], today: string, groups: string[]) {
     { re: /\b(?:every\s+single\s+day|every\s+day|each\s+day|everyday|every\s+morning|every\s+evening|every\s+night|daily)\b/gi, field: "repeat", rank: 4, apply: (_match, draft) => setRepeat(draft, "daily", true) },
     { re: /\b(?:every\s+weekday|each\s+weekday|weekdays|every\s+workday|on\s+weekdays)\b/gi, field: "repeat", rank: 4, apply: (_match, draft) => setRepeat(draft, "weekdays", true) },
     { re: new RegExp(`\\bevery\\s+(${DAY}(?:\\s*(?:,|and|&)\\s*${DAY})*)\\b`, "gi"), field: "repeat", rank: 5, apply: (match, draft) => setRepeat(draft, daysRule(match[1]), true) },
+    { re: /\bevery\s+(\d+)\s+(day|week|month|year)s?\b/gi, field: "repeat", rank: 5, apply: (match, draft) => setRepeat(draft, `every:${Number(match[1])}:${match[2].toLowerCase()}:${draft.dueOn ?? today}`, false) },
+    { re: /\bevery\s+other\s+(day|week|month|year)\b/gi, field: "repeat", rank: 5, apply: (match, draft) => setRepeat(draft, `every:2:${match[1].toLowerCase()}:${draft.dueOn ?? today}`, false) },
     { re: /\b(?:every\s+week|each\s+week|weekly)\b/gi, field: "repeat", rank: 3, apply: (_match, draft) => setRepeat(draft, `days:${weekday(draft.dueOn ?? today)}`, false) },
     { re: /\b(?:every\s+month|each\s+month|monthly)\b/gi, field: "repeat", rank: 3, apply: (_match, draft) => setRepeat(draft, `monthly:${Number((draft.dueOn ?? today).slice(8))}`, false) },
     { re: /\b(?:today|tonight)\b/gi, field: "date", rank: 3, apply: (_match, draft) => setDate(draft, today) },

@@ -28,6 +28,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".widget.WidgetAddActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/Theme.Tasko.Add"
+            android:windowSoftInputMode="adjustResize" />
+
         <receiver
             android:name=".widget.TaskoWidgetProvider"
             android:exported="true"

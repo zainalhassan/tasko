@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Tasko</string>
     <string name="widget_name">Today</string>
-    <string name="widget_description">Today\'s open tasks and today\'s habits.</string>
+    <string name="widget_description">Finish and add today\'s tasks and habits.</string>
 </resources>
