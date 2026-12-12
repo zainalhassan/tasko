@@ -9,15 +9,35 @@
     android:paddingEnd="14dp"
     android:paddingBottom="8dp">
 
-    <TextView
-        android:id="@+id/widget_title"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:fontFamily="@font/fraunces"
-        android:text="Today"
-        android:textColor="@color/widget_ink"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fontFamily="@font/dm_sans_bold"
+            android:text="Today"
+            android:textColor="@color/widget_ink"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_plus"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/widget_plus_task"
+            android:fontFamily="@font/dm_sans_bold"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="+"
+            android:textColor="@color/widget_on_task"
+            android:textSize="22sp" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/widget_date"

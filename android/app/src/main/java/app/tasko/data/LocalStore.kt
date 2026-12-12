@@ -130,15 +130,18 @@ object LocalStore {
 
     fun widget(context: Context, date: String): WidgetPayload {
         val board = load(context) ?: return WidgetPayload(date, emptyList(), emptyList())
-        val tasks = board.rosterOpen.filter { task -> task.dueOn != null && task.dueOn <= date }.sortedWith(compareBy<TaskItem> { it.dueOn }.thenBy { it.position }.thenBy { it.title.lowercase() }).map { task ->
+        val open = board.rosterOpen.filter { task -> task.dueOn != null && task.dueOn <= date }
+        val finished = board.rosterDone.filter { task -> task.dueOn == date }
+        val tasks = (open + finished).distinctBy { it.id }.sortedWith(compareBy<TaskItem> { it.done }.thenBy { it.dueOn }.thenBy { it.position }.thenBy { it.title.lowercase() }).map { task ->
             WidgetTask(
                 id = task.id,
                 title = task.title,
                 dueOn = task.dueOn,
-                overdue = task.dueOn != null && task.dueOn < date,
+                overdue = !task.done && task.dueOn != null && task.dueOn < date,
                 project = task.project?.name ?: "",
                 category = task.category?.name ?: "",
                 color = task.project?.color ?: "#6B6560",
+                done = task.done,
             )
         }
         val habits = board.rosterHabits.filter { occursOn(it.repeat, date) }.map { habit ->

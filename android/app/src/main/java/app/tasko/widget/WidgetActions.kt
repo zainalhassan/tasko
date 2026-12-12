@@ -11,12 +11,12 @@ import java.util.UUID
 import org.json.JSONObject
 
 object WidgetActions {
-    fun completeTask(context: Context, id: String) {
+    fun setTaskDone(context: Context, id: String, done: Boolean) {
         run(context, {
-            Api.toggleTask(Prefs.baseUrl(context), id, true)
+            Api.toggleTask(Prefs.baseUrl(context), id, done)
         }, {
-            LocalStore.enqueue(context, "toggleTask", JSONObject().put("id", id).put("done", true))
-            LocalStore.markTask(context, id, true)
+            LocalStore.enqueue(context, "toggleTask", JSONObject().put("id", id).put("done", done))
+            LocalStore.markTask(context, id, done)
         })
     }
 

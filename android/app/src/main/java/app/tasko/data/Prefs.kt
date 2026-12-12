@@ -12,6 +12,7 @@ object Prefs {
     private const val KEY_POSTPONE_B = "postpone_b"
     private const val KEY_TOKEN = "account_token"
     private const val KEY_WIDGET_TAB = "widget_tab"
+    private const val KEY_ANYTIME = "show_anytime"
 
     val POSTPONE_CHOICES = listOf(5, 10, 15, 30, 45, 60, 90, 120)
 
@@ -45,6 +46,12 @@ object Prefs {
 
     fun setWidgetTab(context: Context, tab: String) {
         prefs(context).edit().putString(KEY_WIDGET_TAB, if (tab == "habit") "habit" else "task").commit()
+    }
+
+    fun showAnytime(context: Context): Boolean = prefs(context).getBoolean(KEY_ANYTIME, true)
+
+    fun setShowAnytime(context: Context, show: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ANYTIME, show).apply()
     }
 
     fun theme(context: Context): String =

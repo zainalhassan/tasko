@@ -40,6 +40,23 @@ class TaskoWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
             )
             views.setPendingIntentTemplate(R.id.widget_list, pending)
+            val add = Intent(context, WidgetClickReceiver::class.java).apply {
+                action = WidgetClickReceiver.ACTION
+                putExtra(WidgetClickReceiver.EXTRA_KIND, "add")
+                data = Uri.parse("tasko://widget/add/$id")
+            }
+            views.setOnClickPendingIntent(
+                R.id.widget_plus,
+                PendingIntent.getBroadcast(
+                    context,
+                    id + 1000,
+                    add,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            val habit = app.tasko.data.Prefs.widgetTab(context) == "habit"
+            views.setInt(R.id.widget_plus, "setBackgroundResource", if (habit) R.drawable.widget_plus_habit else R.drawable.widget_plus_task)
+            views.setTextColor(R.id.widget_plus, context.getColor(if (habit) R.color.widget_on_habit else R.color.widget_on_task))
             manager.updateAppWidget(id, views)
             manager.notifyAppWidgetViewDataChanged(id, R.id.widget_list)
         }

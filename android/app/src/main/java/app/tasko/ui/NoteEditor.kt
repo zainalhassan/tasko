@@ -1,5 +1,11 @@
 package app.tasko.ui
 
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -24,10 +30,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -46,6 +57,74 @@ internal fun NoteEditor(
     colors: TaskoColors,
     tone: Color,
     onTone: Color,
+    rich: Boolean,
+) {
+    val glance = noteGlance(text)
+    var open by remember { mutableStateOf(glance != null) }
+    var focused by remember { mutableStateOf(false) }
+    var seen by remember { mutableStateOf(false) }
+    var wantFocus by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(glance) { if (glance != null) open = true }
+    LaunchedEffect(open, wantFocus) {
+        if (open && wantFocus) {
+            try {
+                focus.requestFocus()
+            } catch (_: IllegalStateException) {
+            }
+            wantFocus = false
+        }
+    }
+    fun focusChanged(now: Boolean) {
+        focused = now
+        if (now) seen = true
+        else if (seen && noteGlance(text) == null) {
+            seen = false
+            open = false
+        }
+    }
+    if (!open) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp).paper(colors).clickable { open = true; wantFocus = true }.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Add a note", color = colors.faint, fontFamily = Plex, fontSize = 16.sp)
+        }
+        return
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp).paper(colors).padding(vertical = 4.dp)) {
+        if (rich) {
+            RichNote(text, onChange, colors, tone, onTone, focus, focused) { focusChanged(it) }
+        } else {
+            BasicTextField(
+                text,
+                onChange,
+                textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp),
+                cursorBrush = SolidColor(tone),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                minLines = 3,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focusChanged(it.isFocused) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                decorationBox = { inner ->
+                    Box {
+                        if (text.isEmpty()) Text("Add a note", color = colors.faint, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp)
+                        inner()
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RichNote(
+    text: String,
+    onChange: (String) -> Unit,
+    colors: TaskoColors,
+    tone: Color,
+    onTone: Color,
+    focus: FocusRequester,
+    focused: Boolean,
+    onFocus: (Boolean) -> Unit,
 ) {
     val state = rememberRichTextState()
     var lastEmitted by remember { mutableStateOf<String?>(null) }
@@ -65,47 +144,54 @@ internal fun NoteEditor(
         onChange(html)
     }
     val span = state.currentSpanStyle
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.sunken),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Mark(BoldMark, span.fontWeight == FontWeight.Bold, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(fontWeight = FontWeight.Bold)) }
-            Mark(ItalicMark, span.fontStyle == FontStyle.Italic, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(fontStyle = FontStyle.Italic)) }
-            Mark(UnderlineMark, span.textDecoration?.contains(TextDecoration.Underline) == true, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(textDecoration = TextDecoration.Underline)) }
-            Mark(StrikeMark, span.textDecoration?.contains(TextDecoration.LineThrough) == true, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) }
-            Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 16.dp).background(colors.line))
-            Mark(BulletMark, state.isUnorderedList, colors, tone, onTone) { state.toggleUnorderedList() }
-            Mark(NumberMark, state.isOrderedList, colors, tone, onTone) { state.toggleOrderedList() }
-            Mark(HeadingMark, span.fontSize == 22.sp, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold)) }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-        BasicRichTextEditor(
-            state = state,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp),
-            minLines = 2,
-            cursorBrush = SolidColor(tone),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            decorationBox = { inner ->
-                if (state.annotatedString.text.isEmpty()) Text("Note", color = colors.faint, fontFamily = Plex, fontSize = 16.sp)
+    BasicRichTextEditor(
+        state = state,
+        modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { onFocus(it.isFocused) }.padding(horizontal = 14.dp, vertical = 10.dp),
+        textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp),
+        minLines = 3,
+        cursorBrush = SolidColor(tone),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        decorationBox = { inner ->
+            Box {
+                if (state.annotatedString.text.isEmpty()) Text("Add a note", color = colors.faint, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp)
                 inner()
-            },
-        )
+            }
+        },
+    )
+    AnimatedVisibility(visible = focused, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Mark(BoldMark, span.fontWeight == FontWeight.Bold, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(fontWeight = FontWeight.Bold)) }
+                Mark(ItalicMark, span.fontStyle == FontStyle.Italic, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(fontStyle = FontStyle.Italic)) }
+                Mark(UnderlineMark, span.textDecoration?.contains(TextDecoration.Underline) == true, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(textDecoration = TextDecoration.Underline)) }
+                Mark(StrikeMark, span.textDecoration?.contains(TextDecoration.LineThrough) == true, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) }
+                Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 16.dp).background(colors.line))
+                Mark(BulletMark, state.isUnorderedList, colors, tone, onTone) { state.toggleUnorderedList() }
+                Mark(NumberMark, state.isOrderedList, colors, tone, onTone) { state.toggleOrderedList() }
+                Mark(HeadingMark, span.fontSize == 22.sp, colors, tone, onTone) { state.toggleSpanStyle(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold)) }
+            }
+        }
     }
 }
 
 @Composable
 private fun Mark(icon: ImageVector, on: Boolean, colors: TaskoColors, tone: Color, onTone: Color, click: () -> Unit) {
+    val view = LocalView.current
     Box(
-        Modifier.size(32.dp).clip(CircleShape).background(if (on) tone else Color.Transparent).clickable(onClick = click),
+        Modifier
+            .size(34.dp)
+            .focusProperties { canFocus = false }
+            .clip(CircleShape)
+            .background(if (on) tone else Color.Transparent)
+            .clickable {
+                view.pulse(HapticFeedbackConstants.CLOCK_TICK)
+                click()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, null, tint = if (on) onTone else colors.muted, modifier = Modifier.size(18.dp))

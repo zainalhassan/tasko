@@ -74,6 +74,7 @@ data class WidgetTask(
     val project: String,
     val category: String,
     val color: String,
+    val done: Boolean = false,
 )
 
 data class WidgetHabit(

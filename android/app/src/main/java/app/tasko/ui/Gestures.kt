@@ -1,6 +1,8 @@
 package app.tasko.ui
 
+import android.os.Build
 import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -31,6 +33,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+
+internal fun View.pulse(kind: Int = HapticFeedbackConstants.CONTEXT_CLICK) {
+    isHapticFeedbackEnabled = true
+    val resolved = if (Build.VERSION.SDK_INT < 30 && (kind == HapticFeedbackConstants.CONFIRM || kind == HapticFeedbackConstants.REJECT)) {
+        HapticFeedbackConstants.LONG_PRESS
+    } else {
+        kind
+    }
+    performHapticFeedback(resolved)
+}
 
 @Composable
 internal fun Modifier.flick(enabled: Boolean = true, onFlick: (Int) -> Unit): Modifier {
@@ -73,7 +85,7 @@ internal fun Modifier.flick(enabled: Boolean = true, onFlick: (Int) -> Unit): Mo
                 else -> 0
             }
             if (shift != 0) {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                view.pulse()
                 latest.value(shift)
             }
         }
@@ -111,7 +123,7 @@ internal fun Modifier.edgeBack(enabled: Boolean = true, onBack: () -> Unit): Mod
                 if (locked) change.consume()
             }
             if (locked && dragged > trigger) {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                view.pulse()
                 latest.value()
             }
         }
@@ -141,13 +153,13 @@ internal fun SwipeCard(
         when (state.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
                 if (allowComplete) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    view.pulse(HapticFeedbackConstants.CONFIRM)
                     complete()
                 }
                 state.reset()
             }
             SwipeToDismissBoxValue.EndToStart -> {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                view.pulse()
                 open()
                 state.reset()
             }
@@ -156,7 +168,7 @@ internal fun SwipeCard(
     }
     val opening = state.targetValue == SwipeToDismissBoxValue.EndToStart
     val resting = state.targetValue == SwipeToDismissBoxValue.Settled && state.currentValue == SwipeToDismissBoxValue.Settled
-    val shape = RoundedCornerShape(if (nested) 0.dp else 12.dp)
+    val shape = RoundedCornerShape(if (nested) 0.dp else 16.dp)
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = canComplete,

@@ -1257,11 +1257,13 @@ export function createApp(db: DatabaseSync) {
     const tasks = db
       .prepare(
         `${TASK_SELECT}
-         WHERE t.done = 0 AND t.parent_id IS NULL AND t.due_on IS NOT NULL AND t.due_on <= ? AND ${taskSee.sql}
-         ORDER BY t.due_on, t.position, t.title COLLATE NOCASE
+         WHERE t.parent_id IS NULL AND t.due_on IS NOT NULL
+           AND ((t.done = 0 AND t.due_on <= ?) OR (t.done = 1 AND t.due_on = ?))
+           AND ${taskSee.sql}
+         ORDER BY t.done, t.due_on, t.position, t.title COLLATE NOCASE
          LIMIT 24`,
       )
-      .all(date, ...taskSee.params) as Row[];
+      .all(date, date, ...taskSee.params) as Row[];
     const habitSee = seeHabit("habits", who.id);
     const habits = db
       .prepare(
@@ -1281,6 +1283,7 @@ export function createApp(db: DatabaseSync) {
           project: task.project?.name ?? "",
           category: task.category?.name ?? "",
           color: task.category?.color ?? "",
+          done: task.done,
         };
       }),
       habits: scheduled.map((row) => {

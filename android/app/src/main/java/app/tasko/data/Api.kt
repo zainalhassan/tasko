@@ -181,6 +181,7 @@ object Api {
                 project = it.optString("project"),
                 category = it.optString("category"),
                 color = it.optString("color"),
+                done = it.optBoolean("done"),
             )
         }
         val habits = array(json.getJSONArray("habits").toString()).map {

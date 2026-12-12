@@ -1,6 +1,7 @@
 package app.tasko.ui
 
 import android.app.Application
+import app.tasko.MainActivity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -56,6 +57,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,6 +108,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TaskoApp() {
     val context = LocalContext.current
+    val activity = context as? MainActivity
     val model: TaskoModel = viewModel(
         factory = ViewModelProvider.AndroidViewModelFactory.getInstance(context.applicationContext as Application),
     )
@@ -128,6 +131,13 @@ fun TaskoApp() {
     }
     var themeMode by remember { mutableStateOf(Prefs.theme(context)) }
     var displayName by remember { mutableStateOf(Prefs.name(context)) }
+    LaunchedEffect(activity?.composeRequest, displayName, model.state.needsServer) {
+        val kind = activity?.composeRequest ?: return@LaunchedEffect
+        if (model.state.needsServer || displayName.isBlank()) return@LaunchedEffect
+        activity.composeRequest = null
+        model.setScreen(if (kind == "habit") "habits" else "tasks")
+        model.openNew()
+    }
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val dark = when (themeMode) {
         "light" -> false

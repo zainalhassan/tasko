@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_bg">#F3EEE6</color>
-    <color name="widget_bg">#F7F1E7</color>
-    <color name="widget_ink">#16110E</color>
-    <color name="widget_muted">#5C534A</color>
-    <color name="widget_faint">#8A7E72</color>
-    <color name="widget_line">#3316110E</color>
-    <color name="widget_sunken">#DDD3C4</color>
-    <color name="widget_task">#1A2C78</color>
-    <color name="widget_on_task">#F4F6FF</color>
-    <color name="widget_habit">#1E7A46</color>
-    <color name="widget_on_habit">#F3FFF6</color>
-    <color name="widget_today">#D63A22</color>
-    <color name="widget_accent">#1E7A46</color>
-    <color name="icon_bg">#243056</color>
+    <color name="window_bg">#E7EBF3</color>
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="widget_ink">#0C1222</color>
+    <color name="widget_muted">#5A6478</color>
+    <color name="widget_faint">#8E98AB</color>
+    <color name="widget_line">#E1E6F0</color>
+    <color name="widget_sunken">#EEF2F8</color>
+    <color name="widget_task">#3A5BFF</color>
+    <color name="widget_on_task">#F5F7FF</color>
+    <color name="widget_habit">#0E9F8A</color>
+    <color name="widget_on_habit">#F3FFFC</color>
+    <color name="widget_today">#FF3D6E</color>
+    <color name="widget_accent">#0E9F8A</color>
+    <color name="icon_bg">#1B2444</color>
 </resources>
