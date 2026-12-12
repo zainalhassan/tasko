@@ -8,15 +8,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
@@ -26,7 +27,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import sh.calvin.reorderable.ReorderableColumn
+import sh.calvin.reorderable.ReorderableItem
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +62,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -75,9 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -89,12 +90,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -143,8 +144,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
-import kotlin.math.abs
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -175,10 +174,6 @@ internal fun DayHome(
     val taskListState = rememberLazyListState()
     val habitListState = rememberLazyListState()
     val listState = if (habitsMode) habitListState else taskListState
-    val view = LocalView.current
-    var dragId by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    var swallowTap by remember { mutableStateOf(false) }
     val openTasks = state.rosterOpen
     val doneTasks = state.rosterDone
     val habits = state.rosterHabits
@@ -198,29 +193,25 @@ internal fun DayHome(
     val habitSource = if (archive) archived else habits
     val habitDay = habitSource.filter { matches(it.project, habitGroup) && (archive || occursOn(it.repeat, focus)) }
         .sortedWith(compareBy<HabitItem> { it.position }.thenBy { it.title.lowercase() })
-    val habitOrder = remember { mutableStateOf(habitDay) }
-    val latestHabits = rememberUpdatedState(habitDay)
-    LaunchedEffect(habitDay, dragId) {
-        if (dragId == null) habitOrder.value = habitDay
-    }
-    val shownHabits = if (dragId == null) habitDay else habitOrder.value
-    val dueDone = dueTasks.count { it.done }
+    val taskShown = overdue.size + dueTasks.size + anytime.size
+    val taskDone = dueTasks.count { it.done }
     val habitChecked = habits.count { matches(it.project, habitGroup) && occursOn(it.repeat, focus) && it.doneToday }
     val habitScheduled = habits.count { matches(it.project, habitGroup) && occursOn(it.repeat, focus) }
+    val archivedShown = archived.count { matches(it.project, habitGroup) }
     val summary = when {
-        habitsMode && archive -> if (archived.isEmpty()) "No archived habits" else "${archived.size} archived"
+        habitsMode && archive -> if (archivedShown == 0) "No archived habits" else "$archivedShown archived"
         habitsMode && focus == day -> if (habitScheduled == 0) "No habits" else "$habitChecked of $habitScheduled"
         habitsMode -> if (habitDay.isEmpty()) "Nothing scheduled" else "${habitDay.size} scheduled"
         completed -> if (finished.isEmpty()) "Nothing finished" else "${finished.size} finished"
-        dueTasks.isEmpty() -> "Nothing due"
-        else -> "$dueDone of ${dueTasks.size}"
+        taskShown == 0 -> "Nothing due"
+        else -> "$taskDone of $taskShown"
     }
     val fraction = when {
         habitsMode && focus == day && habitScheduled > 0 -> habitChecked.toFloat() / habitScheduled
-        !habitsMode && !completed && dueTasks.isNotEmpty() -> dueDone.toFloat() / dueTasks.size
+        !habitsMode && !completed && taskShown > 0 -> taskDone.toFloat() / taskShown
         else -> 0f
     }
-    val showMeter = !archive && !completed && ((habitsMode && focus == day && habitScheduled > 0) || (!habitsMode && dueTasks.isNotEmpty()))
+    val showMeter = !archive && !completed && ((habitsMode && focus == day && habitScheduled > 0) || (!habitsMode && taskShown > 0))
     val title = when {
         archive -> "Archived"
         completed -> "Completed"
@@ -260,7 +251,27 @@ internal fun DayHome(
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(displayName, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("Settings", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.clickable { menu = false; settings = true }.padding(vertical = 14.dp))
+                Icon(
+                    Cog,
+                    contentDescription = "Settings",
+                    tint = colors.muted,
+                    modifier = Modifier.clip(CircleShape).clickable { menu = false; settings = true }.padding(10.dp).size(22.dp),
+                )
+                Icon(
+                    Archive,
+                    contentDescription = if (archive) "Show active" else "Archived",
+                    tint = if (archive) colors.ink else colors.muted,
+                    modifier = Modifier.clip(CircleShape).clickable {
+                        menu = false
+                        if (archive) {
+                            archive = false
+                        } else {
+                            archive = true
+                            completed = false
+                            model.setScreen("habits")
+                        }
+                    }.padding(10.dp).size(22.dp),
+                )
             }
             HomeChrome(
                 colors = colors,
@@ -283,11 +294,9 @@ internal fun DayHome(
                 archived = archived,
                 onFocus = { focus = it },
                 onToday = { focus = day },
-                onArchive = { archive = !archive },
                 onMenu = { menu = !menu },
                 onDismissMenu = { menu = false },
                 onGroup = { id -> if (habitsMode) habitGroup = id else taskGroup = id },
-                onAdd = { model.openNew() },
                 onTasks = {
                     completed = false
                     archive = false
@@ -300,6 +309,7 @@ internal fun DayHome(
             )
             if (state.error != null && openTasks.isEmpty() && habits.isEmpty()) {
                 Text("Can't reach Tasko.", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(22.dp).clickable { model.load() })
+                Spacer(Modifier.weight(1f))
             } else {
                 val nothing = if (habitsMode) habitDay.isEmpty() else if (completed) finished.isEmpty() else overdue.isEmpty() && dueTasks.isEmpty() && anytime.isEmpty()
                 LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 2.dp, bottom = 4.dp)) {
@@ -307,10 +317,12 @@ internal fun DayHome(
                         Column(settle(reduceMotion).padding(horizontal = 8.dp, vertical = 28.dp)) {
                             Text(
                                 when {
-                                    habitsMode && archive -> "No archived habits."
-                                    habitsMode -> "Nothing scheduled."
-                                    completed -> "Nothing finished yet."
-                                    else -> "The day is clear."
+                                    habitsMode && archive -> if (group == "all") "No archived habits." else "None archived in this group."
+                                    habitsMode -> if (group == "all") "Nothing scheduled." else "Nothing scheduled in this group."
+                                    completed -> if (group == "all") "Nothing finished yet." else "Nothing finished in this group."
+                                    group == "all" -> "The day is clear."
+                                    group == "inbox" -> "Inbox is clear."
+                                    else -> "Nothing in this group."
                                 },
                                 color = colors.ink,
                                 fontFamily = Plex,
@@ -328,7 +340,7 @@ internal fun DayHome(
                         }
                     }
                     if (habitsMode && group == "all") {
-                        val bands = stackBands(shownHabits, state.projects, true) { it.project }
+                        val bands = stackBands(habitDay, state.projects, true) { it.project }
                         if (!archive && bands.any { it.items.size > 1 }) {
                             item(key = "reorder-hint") {
                                 Text("Hold to reorder", color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = settle(reduceMotion).padding(start = 8.dp, top = 2.dp))
@@ -346,91 +358,23 @@ internal fun DayHome(
                             ) { habit -> model.showHabit(habit.id) }
                         }
                     } else if (habitsMode) {
-                        if (!archive && shownHabits.size > 1) {
+                        if (!archive && habitDay.size > 1) {
                             item(key = "reorder-hint") {
                                 Text("Hold to reorder", color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = settle(reduceMotion).padding(start = 8.dp, top = 2.dp))
                             }
                         }
-                        items(shownHabits, key = { it.id }) { habit ->
-                            val dragging = dragId == habit.id
-                            HabitCard(
-                                habit,
+                        item(key = "habit-rows") {
+                            HabitReorder(
+                                habitDay,
                                 colors,
                                 focus == day && !archive,
-                                group == "all",
-                                { scope.launch { model.toggleHabit(habit.id) } },
-                                modifier = (if (dragging) Modifier else settle(reduceMotion))
-                                    .zIndex(if (dragging) 1f else 0f)
-                                    .graphicsLayer {
-                                        translationY = if (dragging) dragOffset else 0f
-                                        val lift = if (dragging) 1.035f else 1f
-                                        scaleX = lift
-                                        scaleY = lift
-                                    }
-                                    .pointerInput(habit.id, archive) {
-                                        if (archive) return@pointerInput
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                if (habitOrder.value.size < 2) return@detectDragGesturesAfterLongPress
-                                                dragId = habit.id
-                                                dragOffset = 0f
-                                                swallowTap = true
-                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                            },
-                                            onDragEnd = {
-                                                val ids = habitOrder.value.map { it.id }
-                                                val changed = ids != latestHabits.value.map { it.id }
-                                                dragId = null
-                                                dragOffset = 0f
-                                                swallowTap = true
-                                                if (changed) model.reorderHabits(ids)
-                                                scope.launch {
-                                                    delay(140)
-                                                    swallowTap = false
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                dragId = null
-                                                dragOffset = 0f
-                                                habitOrder.value = latestHabits.value
-                                                swallowTap = true
-                                                scope.launch {
-                                                    delay(140)
-                                                    swallowTap = false
-                                                }
-                                            },
-                                            onDrag = { change, amount ->
-                                                change.consume()
-                                                dragOffset += amount.y
-                                                val current = habitOrder.value
-                                                val from = current.indexOfFirst { it.id == habit.id }
-                                                if (from < 0) return@detectDragGesturesAfterLongPress
-                                                val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == habit.id } ?: return@detectDragGesturesAfterLongPress
-                                                val center = info.offset + info.size / 2f + dragOffset
-                                                val target = listState.layoutInfo.visibleItemsInfo
-                                                    .filter { item ->
-                                                        val key = item.key as? String ?: return@filter false
-                                                        key != habit.id && current.any { it.id == key }
-                                                    }
-                                                    .minByOrNull { item -> abs(item.offset + item.size / 2f - center) }
-                                                    ?: return@detectDragGesturesAfterLongPress
-                                                val to = current.indexOfFirst { it.id == target.key }
-                                                if (to < 0 || to == from) return@detectDragGesturesAfterLongPress
-                                                val targetCenter = target.offset + target.size / 2f
-                                                val crossed = if (to > from) center > targetCenter else center < targetCenter
-                                                if (!crossed) return@detectDragGesturesAfterLongPress
-                                                val next = current.toMutableList()
-                                                next.add(to, next.removeAt(from))
-                                                habitOrder.value = next
-                                                dragOffset -= (target.offset - info.offset).toFloat()
-                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                            },
-                                        )
-                                    },
-                                raised = dragging,
-                            ) {
-                                if (swallowTap) swallowTap = false else model.showHabit(habit.id)
-                            }
+                                !archive && habitDay.size > 1,
+                                nested = false,
+                                spaced = true,
+                                onToggle = { scope.launch { model.toggleHabit(it.id) } },
+                                onReorder = { model.reorderHabits(it) },
+                                onOpen = { model.showHabit(it.id) },
+                            )
                         }
                     } else if (group == "all") {
                         val faces = buildList {
@@ -470,9 +414,12 @@ internal fun DayHome(
                             }
                         }
                     }
-                    item(key = "pad") { Spacer(Modifier.navigationBarsPadding().height(12.dp)) }
+                    item(key = "pad") {
+                        if (archive) Spacer(Modifier.navigationBarsPadding().height(12.dp)) else Spacer(Modifier.height(8.dp))
+                    }
                 }
             }
+            if (!archive) AddBar(habitsMode, colors) { menu = false; model.openNew() }
         }
     }
         }
@@ -633,7 +580,8 @@ private fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, la
     ) {
         CheckBox(task.done, colors.task, colors.onTask, onToggle)
         Spacer(Modifier.width(12.dp))
-        Text(task.title, color = if (task.done) colors.muted else colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.3).sp, lineHeight = 20.sp, textDecoration = if (task.done) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        val titleColor by animateColorAsState(if (task.done) colors.muted else colors.ink, tween(if (prefersReducedMotion()) 0 else 180), label = "title")
+        Text(task.title, color = titleColor, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.3).sp, lineHeight = 20.sp, textDecoration = if (task.done) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (late || anytime || showGroup || priority != null || reminder != null) {
             Spacer(Modifier.width(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -655,14 +603,13 @@ private fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, la
 }
 
 @Composable
-private fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean, showGroup: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, raised: Boolean = false, nested: Boolean = false, onOpen: () -> Unit) {
+private fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean, showGroup: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, gesture: Modifier = Modifier, raised: Boolean = false, nested: Boolean = false, onOpen: () -> Unit) {
     val reminder = remindLabel(habit.remindAt, habit.remindEarly)
     val groupName = habit.project?.name ?: "Inbox"
     val groupColor = habit.project?.color?.let(::parseHex) ?: colors.habit
-    val alive = habit.streak > 0
-    val surface = if (nested) modifier.fillMaxWidth() else modifier.fillMaxWidth().paper(colors, raised, radius = 18.dp)
+    val frame = if (nested) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().paper(colors, raised, radius = 18.dp)
     Row(
-        surface.clickable(onClick = onOpen).padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        modifier.then(frame).clickable(onClick = onOpen).then(gesture).padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canCheck) {
@@ -678,15 +625,58 @@ private fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean, 
             Spacer(Modifier.width(8.dp))
             Text(reminder, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
         }
-        Text(
-            habit.streak.toString(),
-            color = if (alive) colors.habit else colors.faint,
-            fontFamily = Plex,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-            letterSpacing = (-0.3).sp,
-            modifier = Modifier.padding(start = 10.dp).clip(RoundedCornerShape(8.dp)).background(if (alive) colors.habit.copy(alpha = 0.14f) else colors.sunken).padding(horizontal = 8.dp, vertical = 2.dp),
-        )
+        StreakPill(habit.streak, habit.doneToday, colors)
+    }
+}
+
+@Composable
+private fun StreakPill(streak: Int, done: Boolean, colors: TaskoColors) {
+    val reduce = prefersReducedMotion()
+    val shine = remember { Animatable(1f) }
+    val scale = remember { Animatable(1f) }
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(done) {
+        if (armed && done && !reduce) {
+            shine.snapTo(0f)
+            scale.snapTo(0.84f)
+            launch { scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) }
+            shine.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+        }
+        armed = true
+    }
+    val gold = done && streak > 0
+    val fill = when {
+        gold -> Color(0xFFF0C14B)
+        streak > 0 -> colors.habit.copy(alpha = 0.14f)
+        else -> colors.sunken
+    }
+    val ink = when {
+        gold -> Color(0xFF4A3008)
+        streak > 0 -> colors.habit
+        else -> colors.faint
+    }
+    Box(
+        Modifier.padding(start = 10.dp).graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+        }.then(if (gold && shine.value < 1f) Modifier.shadow(10.dp, RoundedCornerShape(8.dp), ambientColor = Color(0x66F0C14B), spotColor = Color(0xAAF0C14B)) else Modifier)
+            .clip(RoundedCornerShape(8.dp))
+            .background(fill),
+    ) {
+        Text(streak.toString(), color = ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = (-0.3).sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+        if (shine.value < 1f) {
+            Box(
+                Modifier.matchParentSize().graphicsLayer { translationX = (shine.value * 2.2f - 1.1f) * size.width }.background(
+                    Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.35f to Color.Transparent,
+                        0.5f to Color(0xFFFFF6D0),
+                        0.65f to Color.Transparent,
+                        1f to Color.Transparent,
+                    ),
+                ),
+            )
+        }
     }
 }
 
@@ -707,14 +697,57 @@ private fun MetaChip(text: String, colors: TaskoColors, modifier: Modifier = Mod
 @Composable
 private fun CheckBox(done: Boolean, fill: Color, onFill: Color, onClick: () -> Unit) {
     val reduce = prefersReducedMotion()
+    val view = LocalView.current
     val bg by animateColorAsState(if (done) fill else Color.Transparent, tween(if (reduce) 0 else 180), label = "check")
     val line by animateColorAsState(if (done) fill else fill.copy(alpha = 0.55f), tween(if (reduce) 0 else 180), label = "check-line")
-    Box(
-        Modifier.size(22.dp).clip(CircleShape).background(bg).border(1.5.dp, line, CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        AnimatedVisibility(done, enter = scaleIn(tween(if (reduce) 0 else 160), initialScale = 0.6f) + fadeIn(tween(if (reduce) 0 else 120)), exit = scaleOut(tween(if (reduce) 0 else 120)) + fadeOut(tween(if (reduce) 0 else 80))) {
-            Text("✓", color = onFill, fontSize = 12.sp, fontFamily = Plex, fontWeight = FontWeight.Bold)
+    val pop by animateFloatAsState(
+        targetValue = if (done) 1f else 0f,
+        animationSpec = when {
+            reduce -> snap()
+            done -> spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+            else -> tween(140)
+        },
+        label = "check-pop",
+    )
+    val ring = remember { Animatable(1f) }
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(done) {
+        if (armed && done) {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (!reduce) {
+                ring.snapTo(0f)
+                ring.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+            }
+        }
+        armed = true
+    }
+    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.matchParentSize().graphicsLayer {
+                val spread = 0.85f + ring.value * 1.25f
+                scaleX = spread
+                scaleY = spread
+                alpha = (1f - ring.value) * 0.5f
+            }.border(1.5.dp, fill, CircleShape),
+        )
+        Box(
+            Modifier.fillMaxSize().clip(CircleShape).background(bg).border(1.5.dp, line, CircleShape).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (pop > 0.01f) {
+                Text(
+                    "✓",
+                    color = onFill,
+                    fontSize = 12.sp,
+                    fontFamily = Plex,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = pop
+                        scaleY = pop
+                        alpha = if (done) 1f else pop
+                    },
+                )
+            }
         }
     }
 }
@@ -723,10 +756,13 @@ private fun countFor(id: String, habitsMode: Boolean, archive: Boolean, complete
     fun matches(project: Project?) = id == "all" || (id == "inbox" && project == null) || project?.id == id
     if (habitsMode) {
         val source = if (archive) archived else habits
-        return source.count { matches(it.project) && (archive || occursOn(it.repeat, focus)) && (archive || focus != day || !it.doneToday) }
+        return source.count { matches(it.project) && (archive || occursOn(it.repeat, focus)) }
     }
     if (completed) return doneTasks.count { matches(it.project) }
-    return openTasks.count { matches(it.project) && (it.dueOn == focus || (focus == day && (it.dueOn == null || it.dueOn < day))) }
+    val due = (openTasks + doneTasks).filter { matches(it.project) && it.dueOn == focus }.distinctBy { it.id }.size
+    if (focus != day) return due
+    val extra = openTasks.count { matches(it.project) && (it.dueOn == null || it.dueOn < day) }
+    return due + extra
 }
 
 @Composable
@@ -734,6 +770,8 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
     val day = Api.deviceToday()
     var month by remember(habit.id) { mutableStateOf(day.take(7)) }
     var marks by remember(habit.id) { mutableStateOf(emptyList<String>()) }
+    var confirmDelete by remember(habit.id) { mutableStateOf(false) }
+    var message by remember(habit.id) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     LaunchedEffect(habit.id, habit.total, habit.doneToday) { marks = runCatching { model.habitMarks(habit.id) }.getOrDefault(emptyList()) }
     val marked = marks.toSet()
@@ -792,7 +830,19 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
         }
         Spacer(Modifier.height(12.dp))
         Text("Edit", color = colors.onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.habit).clickable(onClick = onEdit).padding(vertical = 16.dp), textAlign = TextAlign.Center)
-        Text(if (habit.archived) "Restore" else "Archive", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { scope.launch { model.archiveHabit(habit.id, !habit.archived) } }.padding(vertical = 14.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
+        Text(if (habit.archived) "Restore" else "Archive", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable {
+            confirmDelete = false
+            scope.launch { model.archiveHabit(habit.id, !habit.archived) }
+        }.padding(vertical = 14.dp), textAlign = TextAlign.Center)
+        if (confirmDelete) Text("This removes the habit and its history.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        Text(if (confirmDelete) "Delete this habit" else "Delete", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable {
+            if (!confirmDelete) confirmDelete = true
+            else scope.launch {
+                val error = model.deleteHabit(habit.id)
+                if (error == null) model.closeSheet() else message = error
+            }
+        }.padding(vertical = 14.dp), textAlign = TextAlign.Center)
     }
 }
 
@@ -828,8 +878,6 @@ private fun ComposerSheet(
     var holdPriority by remember(task?.id, habit?.id) { mutableStateOf(0) }
     var heldGroup by remember(task?.id, habit?.id) { mutableStateOf(false) }
     var holdGroup by remember(task?.id, habit?.id) { mutableStateOf<String?>(null) }
-    var heldKind by remember(task?.id, habit?.id) { mutableStateOf(false) }
-    var holdKind by remember(task?.id, habit?.id) { mutableStateOf(prefer) }
     var heldNotes by remember(task?.id, habit?.id) { mutableStateOf(false) }
     var holdNotes by remember(task?.id, habit?.id) { mutableStateOf(task?.notes ?: habit?.notes ?: "") }
     var heldRemind by remember(task?.id, habit?.id) { mutableStateOf(false) }
@@ -840,8 +888,11 @@ private fun ComposerSheet(
     var pickingDate by remember { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val leaning = parseSentence(text, day, emptyList(), if (task != null) "task" else if (habit != null) "habit" else prefer)
-    val kind = if (heldKind) holdKind else leaning.kind
+    val kind = when {
+        task != null -> "task"
+        habit != null -> "habit"
+        else -> prefer
+    }
     val names = projects.filter { it.kind == kind }.map { it.name }
     val draft = parseSentence(text, day, names, if (task != null) "task" else if (habit != null) "habit" else prefer)
     val repeat = when {
@@ -892,21 +943,7 @@ private fun ComposerSheet(
     val dateText = dateSummary(kind, dueOn, schedule, day)
     val tone = if (kind == "habit") colors.habit else colors.task
     val onTone = if (kind == "habit") colors.onAccent else colors.onTask
-    Column(Modifier.heightIn(max = 680.dp).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 22.dp).padding(top = 4.dp)) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.sunken).padding(4.dp)) {
-            listOf("task" to "Task", "habit" to "Habit").forEach { (value, label) ->
-                val selected = kind == value
-                val bg by animateColorAsState(if (selected) tone else Color.Transparent, tween(220), label = "kind")
-                val fg by animateColorAsState(if (selected) onTone else colors.muted, tween(220), label = "kind-ink")
-                Text(label, color = fg, fontFamily = Plex, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(bg).clickable {
-                    heldKind = true
-                    holdKind = value
-                    if (value == "habit" && repeat == null) { heldRepeat = true; holdRepeat = "daily" }
-                    drop(setOf("kind"))
-                }.padding(vertical = 10.dp))
-            }
-        }
-        Spacer(Modifier.height(16.dp))
+    Column(Modifier.heightIn(max = 680.dp).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 22.dp).padding(top = 8.dp)) {
         SentenceField(text, draft, colors, tone) { text = it }
         BasicTextField(notes, { heldNotes = true; holdNotes = it }, textStyle = TextStyle(color = colors.muted, fontFamily = Plex, fontSize = 15.sp), cursorBrush = SolidColor(colors.ink), modifier = Modifier.fillMaxWidth().padding(top = 8.dp), decorationBox = { inner ->
             if (notes.isEmpty()) Text("Add a note", color = colors.faint, fontFamily = Plex, fontSize = 15.sp)
@@ -925,12 +962,11 @@ private fun ComposerSheet(
                 }, tone, onTone, colors) { label ->
                     heldDate = true
                     heldRepeat = true
-                    heldKind = true
                     when (label) {
-                        "Today" -> { holdDate = day; holdRepeat = null; holdKind = "task" }
-                        "Tomorrow" -> { holdDate = addDays(day, 1); holdRepeat = null; holdKind = "task" }
-                        "Next week" -> { holdDate = addDays(day, 7); holdRepeat = null; holdKind = "task" }
-                        else -> { holdDate = null; holdRepeat = null; holdKind = "task" }
+                        "Today" -> { holdDate = day; holdRepeat = null }
+                        "Tomorrow" -> { holdDate = addDays(day, 1); holdRepeat = null }
+                        "Next week" -> { holdDate = addDays(day, 7); holdRepeat = null }
+                        else -> { holdDate = null; holdRepeat = null }
                     }
                     drop(setOf("date", "repeat"))
                 }
@@ -942,12 +978,11 @@ private fun ComposerSheet(
                     else -> if (schedule?.startsWith("monthly:") == true) "Every month" else if (schedule == null) "Once" else ""
                 }, tone, onTone, colors) { label ->
                     heldRepeat = true
-                    heldKind = true
                     when (label) {
-                        "Every day" -> { holdRepeat = "daily"; holdKind = "habit"; heldDate = true; holdDate = null }
-                        "Weekdays" -> { holdRepeat = "weekdays"; holdKind = "habit"; heldDate = true; holdDate = null }
+                        "Every day" -> { holdRepeat = "daily"; heldDate = true; holdDate = null }
+                        "Weekdays" -> { holdRepeat = "weekdays"; heldDate = true; holdDate = null }
                         "Every month" -> holdRepeat = "monthly:${(dueOn ?: day).takeLast(2).toInt()}"
-                        else -> { holdRepeat = null; holdKind = "task" }
+                        else -> holdRepeat = null
                     }
                     drop(setOf("repeat", "date"))
                 }
@@ -959,7 +994,6 @@ private fun ComposerSheet(
                             val next = if (base.contains(index)) base.filter { it != index } else base + index
                             heldRepeat = true
                             holdRepeat = repeatFromDays(next)
-                            if (holdRepeat == null) { heldKind = true; holdKind = "task" }
                             drop(setOf("repeat"))
                         }, contentAlignment = Alignment.Center) {
                             Text(letter, color = if (on) onTone else colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
@@ -1027,8 +1061,6 @@ private fun ComposerSheet(
                 picker.selectedDateMillis?.let {
                     heldDate = true
                     holdDate = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()
-                    heldKind = true
-                    holdKind = "task"
                     drop(setOf("date"))
                 }
                 pickingDate = false
@@ -1207,6 +1239,22 @@ private fun GroupEditor(model: TaskoModel, projects: List<Project>, kind: String
 }
 
 @Composable
+private fun AddBar(habitsMode: Boolean, colors: TaskoColors, onAdd: () -> Unit) {
+    val reduce = prefersReducedMotion()
+    val fill by animateColorAsState(if (habitsMode) colors.habit else colors.task, tween(if (reduce) 0 else 160), label = "add")
+    val ink by animateColorAsState(if (habitsMode) colors.onAccent else colors.onTask, tween(if (reduce) 0 else 160), label = "add-ink")
+    Row(
+        Modifier.padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 10.dp).navigationBarsPadding().fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(fill).clickable(onClick = onAdd).padding(vertical = 16.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("+", color = ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
+        Spacer(Modifier.width(8.dp))
+        Text(if (habitsMode) "Add habit" else "Add task", color = ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.2).sp)
+    }
+}
+
+@Composable
 private fun HomeChrome(
     colors: TaskoColors,
     reduceMotion: Boolean,
@@ -1228,11 +1276,9 @@ private fun HomeChrome(
     archived: List<HabitItem>,
     onFocus: (String) -> Unit,
     onToday: () -> Unit,
-    onArchive: () -> Unit,
     onMenu: () -> Unit,
     onDismissMenu: () -> Unit,
     onGroup: (String) -> Unit,
-    onAdd: () -> Unit,
     onTasks: () -> Unit,
     onHabits: () -> Unit,
 ) {
@@ -1241,8 +1287,7 @@ private fun HomeChrome(
     if (!completed && !archive) {
         WeekRail(focus, day, accent, onAccent, colors, openTasks, doneTasks, habits, onFocus)
     }
-    Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 4.dp)) {
             AnimatedContent(
                 targetState = title,
                 transitionSpec = {
@@ -1261,15 +1306,7 @@ private fun HomeChrome(
                     Spacer(Modifier.width(14.dp))
                     Text("Today", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onToday).padding(vertical = 4.dp))
                 }
-                if (habitsMode && !completed) {
-                    Spacer(Modifier.width(14.dp))
-                    Text(if (archive) "Show active" else "Archived", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onArchive).padding(vertical = 4.dp))
-                }
             }
-        }
-        if (!archive) {
-            Text("Add", color = onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.clip(CircleShape).background(accent).clickable(onClick = onAdd).padding(horizontal = 18.dp, vertical = 11.dp))
-        }
     }
     AnimatedVisibility(
         visible = showMeter,
@@ -1412,109 +1449,58 @@ private fun HabitBand(
     modifier: Modifier = Modifier,
     onOpen: (HabitItem) -> Unit,
 ) {
-    val rowState = remember { mutableStateOf(band.items) }
-    val latest = rememberUpdatedState(band.items)
-    var dragId by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    var swallow by remember { mutableStateOf(false) }
-    val tops = remember { mutableStateMapOf<String, Float>() }
-    val heights = remember { mutableStateMapOf<String, Int>() }
-    val view = LocalView.current
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(band.items) {
-        if (dragId == null) rowState.value = band.items
+    GroupShell(band.name, band.color, band.items.size, colors, modifier) {
+        HabitReorder(band.items, colors, canCheck, canDrag && band.items.size > 1, nested = true, spaced = false, onToggle = onToggle, onReorder = onReorder, onOpen = onOpen)
     }
-    val rows = if (dragId == null) band.items else rowState.value
-    GroupShell(band.name, band.color, rows.size, colors, modifier) {
-        rows.forEachIndexed { index, habit ->
-            key(habit.id) {
-            val dragging = dragId == habit.id
-            if (index > 0) Box(Modifier.padding(start = if (canCheck) 48.dp else 14.dp).fillMaxWidth().height(1.dp).background(colors.line))
-            HabitCard(
-                habit,
-                colors,
-                canCheck,
-                false,
-                { onToggle(habit) },
-                modifier = Modifier
-                    .zIndex(if (dragging) 1f else 0f)
-                    .onGloballyPositioned {
-                        tops[habit.id] = it.positionInParent().y
-                        heights[habit.id] = it.size.height
-                    }
-                    .graphicsLayer {
-                        translationY = if (dragging) dragOffset else 0f
-                        val lift = if (dragging) 1.02f else 1f
-                        scaleX = lift
-                        scaleY = lift
-                    }
-                    .pointerInput(habit.id, canDrag) {
-                        if (!canDrag) return@pointerInput
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = {
-                                val source = latest.value
-                                if (source.size < 2) return@detectDragGesturesAfterLongPress
-                                rowState.value = source
-                                dragId = habit.id
-                                dragOffset = 0f
-                                swallow = true
-                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            },
-                            onDragEnd = {
-                                val ids = rowState.value.map { it.id }
-                                val changed = ids != latest.value.map { it.id }
-                                dragId = null
-                                dragOffset = 0f
-                                swallow = true
-                                if (changed) onReorder(ids)
-                                scope.launch {
-                                    delay(140)
-                                    swallow = false
-                                }
-                            },
-                            onDragCancel = {
-                                dragId = null
-                                dragOffset = 0f
-                                rowState.value = latest.value
-                                swallow = true
-                                scope.launch {
-                                    delay(140)
-                                    swallow = false
-                                }
-                            },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                dragOffset += amount.y
-                                val current = rowState.value
-                                val from = current.indexOfFirst { it.id == habit.id }
-                                if (from < 0) return@detectDragGesturesAfterLongPress
-                                val fromTop = tops[habit.id] ?: return@detectDragGesturesAfterLongPress
-                                val fromHeight = heights[habit.id] ?: return@detectDragGesturesAfterLongPress
-                                val center = fromTop + fromHeight / 2f + dragOffset
-                                val target = current.indices.filter { it != from }.minByOrNull { index ->
-                                    val other = current[index].id
-                                    val top = tops[other] ?: return@minByOrNull Float.MAX_VALUE
-                                    val height = heights[other] ?: 0
-                                    abs(top + height / 2f - center)
-                                } ?: return@detectDragGesturesAfterLongPress
-                                if (target == from) return@detectDragGesturesAfterLongPress
-                                val targetId = current[target].id
-                                val targetTop = tops[targetId] ?: return@detectDragGesturesAfterLongPress
-                                val targetCenter = targetTop + (heights[targetId] ?: 0) / 2f
-                                val crossed = if (target > from) center > targetCenter else center < targetCenter
-                                if (!crossed) return@detectDragGesturesAfterLongPress
-                                val next = current.toMutableList()
-                                next.add(target, next.removeAt(from))
-                                rowState.value = next
-                                dragOffset -= targetTop - fromTop
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            },
-                        )
-                    },
-                nested = true,
-            ) {
-                if (swallow) swallow = false else onOpen(habit)
-            }
+}
+
+@Composable
+private fun HabitReorder(
+    habits: List<HabitItem>,
+    colors: TaskoColors,
+    canCheck: Boolean,
+    canDrag: Boolean,
+    nested: Boolean,
+    spaced: Boolean,
+    onToggle: (HabitItem) -> Unit,
+    onReorder: (List<String>) -> Unit,
+    onOpen: (HabitItem) -> Unit,
+) {
+    var rows by remember { mutableStateOf(habits) }
+    LaunchedEffect(habits) { rows = habits }
+    val view = LocalView.current
+    ReorderableColumn(
+        list = rows,
+        onSettle = { from, to ->
+            if (from == to) return@ReorderableColumn
+            val next = rows.toMutableList().apply { add(to, removeAt(from)) }
+            rows = next
+            onReorder(next.map { it.id })
+        },
+        onMove = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+        verticalArrangement = if (spaced) Arrangement.spacedBy(8.dp) else Arrangement.Top,
+        modifier = Modifier.fillMaxWidth(),
+    ) { index, habit, isDragging ->
+        key(habit.id) {
+            ReorderableItem {
+                if (nested && index > 0) {
+                    Box(Modifier.padding(start = if (canCheck) 48.dp else 14.dp).fillMaxWidth().height(1.dp).background(colors.line))
+                }
+                HabitCard(
+                    habit,
+                    colors,
+                    canCheck,
+                    false,
+                    { onToggle(habit) },
+                    modifier = Modifier.zIndex(if (isDragging) 1f else 0f),
+                    gesture = Modifier.longPressDraggableHandle(
+                        enabled = canDrag,
+                        onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
+                        onDragStopped = {},
+                    ),
+                    raised = isDragging,
+                    nested = nested,
+                ) { onOpen(habit) }
             }
         }
     }
@@ -1623,14 +1609,16 @@ private fun SettingsCard(title: String, colors: TaskoColors, content: @Composabl
 private fun Modifier.paper(colors: TaskoColors, raised: Boolean = false, radius: Dp = 20.dp): Modifier {
     val light = colors.ink.red < 0.5f
     val elevation = when {
-        raised && light -> 22.dp
-        raised -> 8.dp
-        light -> 10.dp
-        else -> 0.dp
+        raised && light -> 16.dp
+        raised -> 12.dp
+        light -> 4.dp
+        else -> 8.dp
     }
     val shape = RoundedCornerShape(radius)
+    val ambient = if (light) Color(0x14281C10) else Color(0x66040A16)
+    val spot = if (light) Color(0x33281C10) else Color(0x99040A16)
     return this
-        .shadow(elevation, shape, ambientColor = Color(0x12000000), spotColor = Color(0x221C1812))
+        .shadow(elevation, shape, ambientColor = ambient, spotColor = spot)
         .clip(shape)
         .background(colors.surface)
         .border(1.dp, colors.line, shape)
@@ -1661,6 +1649,20 @@ private fun monthCells(month: String): List<String?> {
 }
 
 private fun shiftMonth(month: String, delta: Int): String = LocalDate.parse("$month-01").plusMonths(delta.toLong()).toString().take(7)
+
+private val Cog: ImageVector = ImageVector.Builder("Cog", 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(
+        PathParser().parsePathString("M19.14,12.94c0.04,-0.31 0.06,-0.63 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z").toNodes(),
+        fill = SolidColor(Color.Black),
+    )
+}.build()
+
+private val Archive: ImageVector = ImageVector.Builder("Archive", 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(
+        PathParser().parsePathString("M20.54,5.23l-1.39,-1.68C18.88,3.21 18.47,3 18,3H6C5.53,3 5.12,3.21 4.85,3.55L3.46,5.23C3.17,5.57 3,6.02 3,6.5V19c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V6.5C21,6.02 20.83,5.57 20.54,5.23zM12,17.5L6.5,12H10v-2h4v2h3.5L12,17.5zM5.12,5l0.81,-1h12l0.94,1H5.12z").toNodes(),
+        fill = SolidColor(Color.Black),
+    )
+}.build()
 
 @Composable
 private fun prefersReducedMotion(): Boolean {

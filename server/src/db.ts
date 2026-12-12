@@ -4,7 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 export type GroupKind = "task" | "habit";
-export const groupColors = ["#C4552A", "#2F5D9F", "#6B4C9A", "#A33B62", "#8A6A1F", "#3D6B45", "#2F6F78", "#6B6560"];
+export const groupColors = ["#C05638", "#31436F", "#2F6A4E", "#8A4B3C", "#5C4A78", "#8A6A2A", "#3E5C68", "#6E655C"];
 export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number };
 export type Category = { id: string; name: string; color: string };
 export type Task = {

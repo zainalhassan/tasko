@@ -1,60 +1,64 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #161615;
-  --canvas: #0e0e0d;
-  --surface: #1e1e1c;
-  --sunken: #242422;
-  --thumb: #2e2e2b;
-  --ink: #f3f1eb;
-  --muted: #9c978e;
-  --faint: #7c776e;
-  --line: rgba(243, 241, 235, 0.1);
-  --accent: #8fceb4;
-  --accent-ink: #10261c;
-  --today: #e4b15a;
-  --today-ink: #2a2112;
-  --task: #8eb6ef;
-  --task-ink: #101a28;
-  --habit: #8fceb4;
-  --habit-ink: #10261c;
-  --high: #ef9a8f;
+  --bg: #121622;
+  --canvas: #0c101a;
+  --surface: #1b2133;
+  --sunken: #262d42;
+  --thumb: #323a52;
+  --ink: #f4efe6;
+  --muted: #c4bcc8;
+  --faint: #9a94a8;
+  --line: rgba(244, 239, 230, 0.1);
+  --accent: #9dcfb4;
+  --accent-ink: #102018;
+  --today: #f0a892;
+  --today-ink: #2a1410;
+  --task: #c5d0f2;
+  --task-ink: #141824;
+  --habit: #9dcfb4;
+  --habit-ink: #102018;
+  --high: #f0a8a0;
   --high-ink: #2a1210;
-  --mid: #e4b15a;
-  --low: #8eb6ef;
-  --danger: #ef9a8f;
-  --late: #e4b15a;
-  --check: rgba(243, 241, 235, 0.28);
-  --shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  --mid: #f0a892;
+  --low: #c5d0f2;
+  --danger: #f0a8a0;
+  --late: #f0a892;
+  --check: rgba(244, 239, 230, 0.28);
+  --shadow: 0 1px 0 rgba(0, 0, 0, 0.3), 0 18px 40px rgba(4, 6, 16, 0.5);
+  --card: 0 1px 0 rgba(0, 0, 0, 0.25), 0 10px 24px rgba(4, 6, 16, 0.38);
+  --veil: rgba(6, 8, 16, 0.62);
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f7f6f3;
-  --canvas: #e7e4de;
-  --surface: #fffcf8;
-  --sunken: #eeece7;
-  --thumb: #fffcf8;
-  --ink: #1c1b19;
-  --muted: #6f6b64;
-  --faint: #8a857c;
-  --line: rgba(28, 27, 25, 0.1);
-  --accent: #1b7a4e;
-  --accent-ink: #f3fff8;
-  --today: #c56a12;
-  --today-ink: #fff8ef;
-  --task: #2f62c4;
-  --task-ink: #f5f8ff;
-  --habit: #1b7a4e;
-  --habit-ink: #f3fff8;
-  --high: #c4453c;
+  --bg: #f3eee6;
+  --canvas: #e4d9c8;
+  --surface: #fffcf7;
+  --sunken: #e8e0d4;
+  --thumb: #fffcf7;
+  --ink: #1e1a16;
+  --muted: #6e655c;
+  --faint: #74685e;
+  --line: rgba(30, 26, 22, 0.1);
+  --accent: #2a6248;
+  --accent-ink: #f4fbf7;
+  --today: #b14a30;
+  --today-ink: #fff6f1;
+  --task: #2c3e6e;
+  --task-ink: #f4f6fb;
+  --habit: #2a6248;
+  --habit-ink: #f4fbf7;
+  --high: #9e2f2a;
   --high-ink: #fff6f5;
-  --mid: #c56a12;
-  --low: #2f62c4;
-  --danger: #c4453c;
-  --late: #c56a12;
-  --check: rgba(28, 27, 25, 0.28);
-  --shadow: 0 18px 40px rgba(28, 24, 18, 0.12);
+  --mid: #b14a30;
+  --low: #2c3e6e;
+  --danger: #9e2f2a;
+  --late: #b14a30;
+  --check: rgba(30, 26, 22, 0.28);
+  --shadow: 0 1px 1px rgba(40, 28, 16, 0.05), 0 16px 40px rgba(40, 28, 16, 0.1);
+  --card: 0 1px 1px rgba(40, 28, 16, 0.04), 0 8px 20px rgba(40, 28, 16, 0.06);
+  --veil: rgba(30, 26, 22, 0.42);
 }
 
 * { box-sizing: border-box; }
@@ -63,9 +67,10 @@ body {
   margin: 0;
   background: var(--canvas);
   color: var(--ink);
-  font-family: "Plus Jakarta Sans", sans-serif;
+  font-family: "DM Sans", sans-serif;
   font-size: 16px;
   line-height: 1.45;
+  letter-spacing: -0.011em;
 }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -475,7 +480,7 @@ button { cursor: pointer; }
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 18px;
-  box-shadow: 0 8px 24px rgba(28, 24, 18, 0.04);
+  box-shadow: var(--card);
 }
 .list li > .row:first-child { padding-left: 12px; }
 .check {
@@ -488,7 +493,18 @@ button { cursor: pointer; }
   place-items: center;
   padding: 0;
   color: var(--task-ink);
+  position: relative;
 }
+.complete-ring {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--task);
+  opacity: 0;
+  pointer-events: none;
+}
+li.habit .complete-ring { border-color: var(--habit); }
 li.habit .check { color: var(--habit-ink); }
 .box {
   width: 20px;
@@ -504,6 +520,11 @@ li.habit .check { color: var(--habit-ink); }
   transform: scale(0.6);
   transition: opacity 140ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.box svg path {
+  stroke-dasharray: 18;
+  stroke-dashoffset: 18;
+}
+.check[aria-pressed="true"] .box svg path { stroke-dashoffset: 0; }
 li.habit .box { border-color: var(--habit); }
 .check[aria-pressed="true"] .box {
   background: var(--task);
@@ -524,7 +545,7 @@ li.habit .check[aria-pressed="true"] .box {
   padding: 8px 6px 8px 2px;
   border-radius: 12px;
 }
-.title { display: block; font-weight: 500; font-size: 16px; letter-spacing: -0.011em; }
+.title { display: block; font-weight: 500; font-size: 16px; letter-spacing: -0.011em; transition: color 180ms ease; }
 .title.done { color: var(--muted); text-decoration: line-through; font-weight: 400; }
 .meta {
   display: flex;
@@ -600,7 +621,7 @@ dialog.sheet {
   box-shadow: var(--shadow);
 }
 dialog.sheet::backdrop, dialog.confirm::backdrop {
-  background: rgba(14, 14, 13, 0.46);
+  background: var(--veil);
 }
 dialog.confirm {
   width: min(100% - 48px, 340px);
@@ -887,7 +908,16 @@ dialog.confirm p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
 .swatch-btn[aria-pressed="true"] { border-color: var(--ink); }
 .swatch { width: 14px; height: 14px; border-radius: 50%; display: block; }
 .note { color: var(--muted); margin: 8px 0 0; font-size: 14px; }
-.streak { color: var(--habit); font-weight: 600; }
+.streak {
+  color: var(--habit);
+  font-weight: 600;
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+.streak.gold { color: #4a3008; background: #f0c14b; }
 .notice {
   display: flex;
   align-items: center;
@@ -930,7 +960,7 @@ dialog.confirm p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
 .month-grid button.today { box-shadow: inset 0 0 0 1.5px var(--habit); }
 .month-grid button.marked.today { box-shadow: none; }
 .month-grid button:disabled { cursor: default; }
-.detail-actions { display: flex; align-items: center; gap: 16px; margin-top: 16px; }
+.detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; }
 .manage-row {
   display: flex;
   align-items: center;
@@ -1021,6 +1051,17 @@ dialog.confirm p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
 .onboard-foot { margin-top: 28px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
 
 @media (prefers-reduced-motion: no-preference) {
+  li.burst .complete-ring { animation: complete-ring 460ms cubic-bezier(0.16, 1, 0.3, 1); }
+  li.burst .box { animation: complete-pop 340ms cubic-bezier(0.16, 1, 0.3, 1); }
+  li.burst .box svg path { animation: draw-check 280ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+  li.habit.burst .streak.gold { animation: complete-pop 420ms cubic-bezier(0.16, 1, 0.3, 1); }
+  li.habit.burst .streak.gold::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 28%, #fff6d0 50%, transparent 72%);
+    animation: gold-shine 760ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
   .stage { animation: settle 280ms cubic-bezier(0.16, 1, 0.3, 1); }
   .list li { animation: settle 320ms cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(min(var(--i, 0), 8) * 24ms); }
   dialog.sheet[open] { animation: rise 320ms cubic-bezier(0.16, 1, 0.3, 1); }
@@ -1041,7 +1082,25 @@ dialog.confirm p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
   to { opacity: 1; transform: none; }
 }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes complete-ring {
+  from { transform: scale(0.85); opacity: 0.5; }
+  to { transform: scale(2.1); opacity: 0; }
+}
+@keyframes complete-pop {
+  0% { transform: scale(0.82); }
+  55% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+@keyframes draw-check {
+  from { stroke-dashoffset: 18; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes gold-shine {
+  from { transform: translateX(-130%); }
+  to { transform: translateX(130%); }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .groups-bar, .meter span, .box, .box svg, .fab, .group, .rail .num { transition: none; }
+  .groups-bar, .meter span, .box, .box svg, .title, .fab, .group, .rail .num { transition: none; }
+  .check[aria-pressed="true"] .box svg path { stroke-dashoffset: 0; }
 }

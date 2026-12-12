@@ -43,7 +43,7 @@ function useTheme() {
       const root = document.documentElement;
       root.dataset.theme = dark ? "dark" : "light";
       root.style.colorScheme = dark ? "dark" : "light";
-      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#161615" : "#f7f6f3");
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#121622" : "#f3eee6");
     };
     apply();
     media.addEventListener("change", apply);
@@ -255,7 +255,10 @@ function Home({
   useEffect(() => {
     if (sheet?.kind !== "habit") return;
     const next = [...habits, ...archivedHabits].find((item) => item.id === sheet.habit.id);
-    if (!next) return;
+    if (!next) {
+      setSheet(null);
+      return;
+    }
     const same =
       next.streak === sheet.habit.streak &&
       next.best === sheet.habit.best &&
@@ -362,7 +365,9 @@ function Home({
   }
 
   async function toggleHabit(habit: Habit) {
-    const flip = (item: Habit) => (item.id === habit.id ? { ...item, doneToday: !item.doneToday } : item);
+    const flip = (item: Habit) => item.id === habit.id
+      ? { ...item, doneToday: !item.doneToday, streak: Math.max(0, item.streak + (item.doneToday ? -1 : 1)), total: Math.max(0, item.total + (item.doneToday ? -1 : 1)) }
+      : item;
     if (habit.archived) setArchivedHabits((current) => current.map(flip));
     else setHabits((current) => current.map(flip));
     try {
@@ -880,9 +885,11 @@ function TaskBoard({
 }
 
 function TaskRow({ task, day, index, onToggle, onOpen }: { task: Task; day: string; index: number; onToggle: (task: Task) => void; onOpen: (task: Task) => void }) {
+  const burst = useJustCompleted(task.done);
   return (
-    <li className="task" style={{ ["--i" as string]: index }}>
+    <li className={burst ? "task burst" : "task"} style={{ ["--i" as string]: index }}>
       <button type="button" className="check" aria-pressed={task.done} aria-label={task.done ? "Mark not done" : "Mark done"} onClick={() => onToggle(task)}>
+        <span className="complete-ring" />
         <span className="box"><CheckIcon /></span>
       </button>
       <button type="button" className="row" onClick={() => onOpen(task)}>
@@ -965,17 +972,19 @@ function HabitBoard({
 }
 
 function HabitRow({ habit, index, canCheck, onToggle, onOpen }: { habit: Habit; index: number; canCheck: boolean; onToggle: (habit: Habit) => void; onOpen: (habit: Habit) => void }) {
+  const burst = useJustCompleted(habit.doneToday, 760);
   return (
-    <li className="habit" style={{ ["--i" as string]: index }}>
+    <li className={burst ? "habit burst" : "habit"} style={{ ["--i" as string]: index }}>
       {canCheck && (
         <button type="button" className="check" aria-pressed={habit.doneToday} aria-label={habit.doneToday ? "Mark not done" : "Mark done"} onClick={() => onToggle(habit)}>
+          <span className="complete-ring" />
           <span className="box"><CheckIcon /></span>
         </button>
       )}
       <button type="button" className="row" onClick={() => onOpen(habit)}>
         <span className={habit.doneToday ? "title done" : "title"}>{habit.title}</span>
         <span className="meta">
-            <span className="streak">{habit.streak === 1 ? "1 day" : `${habit.streak} days`}</span>
+            <span className={habit.doneToday && habit.streak > 0 ? "streak gold" : "streak"}>{habit.streak === 1 ? "1 day" : `${habit.streak} days`}</span>
             <span>{habit.total} total</span>
             {habit.remindAt && habit.remindEarly != null && <span>{remindLabel(habit.remindAt, habit.remindEarly)}</span>}
             {habit.priority > 0 && <span className={`pri p${habit.priority}`}>{priorityLabel(habit.priority)}</span>}
@@ -1290,6 +1299,22 @@ function PlusIcon() {
     </svg>
   );
 }
+function useJustCompleted(done: boolean, ms = 480) {
+  const [burst, setBurst] = useState(false);
+  const ready = useRef(false);
+  useEffect(() => {
+    if (!ready.current) {
+      ready.current = true;
+      return;
+    }
+    if (!done || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    setBurst(true);
+    const id = window.setTimeout(() => setBurst(false), ms);
+    return () => window.clearTimeout(id);
+  }, [done, ms]);
+  return burst;
+}
+
 function CheckIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">

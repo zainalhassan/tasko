@@ -64,4 +64,4 @@ data class WidgetHabit(
 
 data class WidgetPayload(val date: String, val tasks: List<WidgetTask>, val habits: List<WidgetHabit>)
 
-val categoryColors = listOf("#C4552A", "#2F5D9F", "#6B4C9A", "#A33B62", "#8A6A1F", "#3D6B45", "#2F6F78", "#6B6560")
+val categoryColors = listOf("#C05638", "#31436F", "#2F6A4E", "#8A4B3C", "#5C4A78", "#8A6A2A", "#3E5C68", "#6E655C")

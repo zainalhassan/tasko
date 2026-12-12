@@ -17,7 +17,12 @@ export function HabitDetail({
   const [month, setMonth] = useState(day.slice(0, 7));
   const [marks, setMarks] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const marked = new Set(marks);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [habit.id]);
 
   useEffect(() => {
     let cancel = false;
@@ -45,8 +50,22 @@ export function HabitDetail({
   }
 
   async function archive() {
+    setConfirmDelete(false);
     try {
       await api.archiveHabit(habit.id, !habit.archived);
+      onChanged();
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Can't reach Tasko.");
+    }
+  }
+
+  async function remove() {
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    try {
+      await api.deleteHabit(habit.id);
       onChanged();
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : "Can't reach Tasko.");
@@ -99,7 +118,9 @@ export function HabitDetail({
       <div className="detail-actions">
         <button className="add-pill" type="button" onClick={onEdit}>Edit</button>
         <button className="text-btn" type="button" onClick={() => void archive()}>{habit.archived ? "Restore" : "Archive"}</button>
+        <button className="text-btn" type="button" onClick={() => void remove()}>{confirmDelete ? "Delete this habit" : "Delete"}</button>
       </div>
+      {confirmDelete && <p className="note">This removes the habit and its history.</p>}
     </div>
   );
 }
