@@ -18,6 +18,7 @@ object LocalStore {
         val rosterOpen: List<TaskItem>,
         val rosterDoneToday: List<TaskItem>,
         val rosterDone: List<TaskItem>,
+        val rosterWontDo: List<TaskItem>,
         val rosterHabits: List<HabitItem>,
         val rosterArchived: List<HabitItem>,
     )
@@ -34,6 +35,7 @@ object LocalStore {
                 rosterOpen = objects(json.optJSONArray("rosterOpen")).map(Api::readTask),
                 rosterDoneToday = objects(json.optJSONArray("rosterDoneToday")).map(Api::readTask),
                 rosterDone = objects(json.optJSONArray("rosterDone")).map(Api::readTask),
+                rosterWontDo = objects(json.optJSONArray("rosterWontDo")).map(Api::readTask),
                 rosterHabits = objects(json.optJSONArray("rosterHabits")).map(Api::readHabit),
                 rosterArchived = objects(json.optJSONArray("rosterArchived")).map(Api::readHabit),
             )
@@ -51,6 +53,7 @@ object LocalStore {
             .put("rosterOpen", JSONArray(board.rosterOpen.map(Api::writeTask)))
             .put("rosterDoneToday", JSONArray(board.rosterDoneToday.map(Api::writeTask)))
             .put("rosterDone", JSONArray(board.rosterDone.map(Api::writeTask)))
+            .put("rosterWontDo", JSONArray(board.rosterWontDo.map(Api::writeTask)))
             .put("rosterHabits", JSONArray(board.rosterHabits.map(Api::writeHabit)))
             .put("rosterArchived", JSONArray(board.rosterArchived.map(Api::writeHabit)))
         write(context, BOARD, json.toString())
@@ -177,6 +180,7 @@ object LocalStore {
                 if (body.optBoolean("setAssignee") && text(body, "assigneeId") != saved.assignee?.id) throw java.io.IOException("The server ignored the assignee.")
             }
             "toggleTask" -> Api.toggleTask(base, body.getString("id"), body.getBoolean("done"))
+            "wontTask" -> Api.wontDoTask(base, body.getString("id"), body.getBoolean("wontDo"))
             "deleteTask" -> Api.deleteTask(base, body.getString("id"))
             "createHabit" -> {
                 val saved = Api.createHabit(

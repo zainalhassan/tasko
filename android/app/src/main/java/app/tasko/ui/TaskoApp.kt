@@ -61,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -146,16 +147,47 @@ fun TaskoApp() {
     }
     val colors = if (dark) DarkColors else LightColors
     val scheme = if (dark) {
-        darkColorScheme(primary = colors.accent, onPrimary = colors.onAccent, background = colors.bg, surface = colors.surface)
+        darkColorScheme(
+            primary = colors.accent,
+            onPrimary = colors.onAccent,
+            background = colors.bg,
+            onBackground = colors.ink,
+            surface = colors.surface,
+            onSurface = colors.ink,
+            surfaceVariant = colors.sunken,
+            onSurfaceVariant = colors.muted,
+            outline = colors.line,
+            error = colors.danger,
+            onError = colors.onAccent,
+        )
     } else {
-        lightColorScheme(primary = colors.accent, onPrimary = colors.onAccent, background = colors.bg, surface = colors.surface)
+        lightColorScheme(
+            primary = colors.accent,
+            onPrimary = colors.onAccent,
+            background = colors.bg,
+            onBackground = colors.ink,
+            surface = colors.surface,
+            onSurface = colors.ink,
+            surfaceVariant = colors.sunken,
+            onSurfaceVariant = colors.muted,
+            outline = colors.line,
+            error = colors.danger,
+            onError = colors.onAccent,
+        )
     }
     MaterialTheme(colorScheme = scheme) {
         Surface(modifier = Modifier.fillMaxSize(), color = colors.bg) {
-            when {
-                model.state.needsServer -> ServerScreen(model, colors)
-                displayName.isBlank() -> Onboarding(model, colors, themeMode, { themeMode = it }, { displayName = it })
-                else -> DayHome(model, colors, displayName, themeMode, { themeMode = it }, { displayName = it })
+            val swipeScope = rememberCoroutineScope()
+            CompositionLocalProvider(
+                LocalSwipes provides SwipeConfig(model.state.swipeStart, model.state.swipeEnd) { id ->
+                    swipeScope.launch { model.setTaskWontDo(id, true) }
+                },
+            ) {
+                when {
+                    model.state.needsServer -> ServerScreen(model, colors)
+                    displayName.isBlank() -> Onboarding(model, colors, themeMode, { themeMode = it }, { displayName = it })
+                    else -> DayHome(model, colors, displayName, themeMode, { themeMode = it }, { displayName = it })
+                }
             }
         }
     }

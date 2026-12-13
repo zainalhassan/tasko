@@ -13,6 +13,8 @@ object Prefs {
     private const val KEY_TOKEN = "account_token"
     private const val KEY_WIDGET_TAB = "widget_tab"
     private const val KEY_ANYTIME = "show_anytime"
+    private const val KEY_SWIPE_START = "swipe_start"
+    private const val KEY_SWIPE_END = "swipe_end"
 
     val POSTPONE_CHOICES = listOf(5, 10, 15, 30, 45, 60, 90, 120)
 
@@ -46,6 +48,32 @@ object Prefs {
 
     fun setWidgetTab(context: Context, tab: String) {
         prefs(context).edit().putString(KEY_WIDGET_TAB, if (tab == "habit") "habit" else "task").commit()
+    }
+
+    val SWIPE_ACTIONS = listOf("done", "wontdo", "open", "off")
+
+    fun swipeStart(context: Context): String = swipeAction(context, KEY_SWIPE_START, "done")
+
+    fun swipeEnd(context: Context): String = swipeAction(context, KEY_SWIPE_END, "open")
+
+    fun setSwipeStart(context: Context, action: String) {
+        if (action in SWIPE_ACTIONS) prefs(context).edit().putString(KEY_SWIPE_START, action).apply()
+    }
+
+    fun setSwipeEnd(context: Context, action: String) {
+        if (action in SWIPE_ACTIONS) prefs(context).edit().putString(KEY_SWIPE_END, action).apply()
+    }
+
+    fun swipeLabel(action: String): String = when (action) {
+        "wontdo" -> "Won't do"
+        "open" -> "Open"
+        "off" -> "Off"
+        else -> "Done"
+    }
+
+    private fun swipeAction(context: Context, key: String, fallback: String): String {
+        val value = prefs(context).getString(key, fallback)
+        return if (value in SWIPE_ACTIONS) value!! else fallback
     }
 
     fun showAnytime(context: Context): Boolean = prefs(context).getBoolean(KEY_ANYTIME, true)

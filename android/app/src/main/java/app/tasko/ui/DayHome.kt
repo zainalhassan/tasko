@@ -124,6 +124,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -212,6 +213,7 @@ internal fun DayHome(
     val onTone = if (habitsMode) colors.onAccent else colors.onTask
     val group = if (habitsMode) habitGroup else taskGroup
     val scope = rememberCoroutineScope()
+    val wontDo: (TaskItem) -> Unit = { task -> scope.launch { model.setTaskWontDo(task.id, true) } }
     val openTasks = state.rosterOpen
     val doneTasks = state.rosterDone
     val habits = state.rosterHabits
@@ -227,6 +229,7 @@ internal fun DayHome(
         .distinctBy { it.id }
         .sortedWith(compareBy<TaskItem> { it.done }.thenBy { it.title.lowercase() })
     val anytime = if (!habitsMode && !completed && !archive && showAnytime) openTasks.filter { it.dueOn == null && matches(it.project, taskGroup) }.sortedBy { it.title.lowercase() } else emptyList()
+    val wontRows = if (!habitsMode && !completed && !archive) state.rosterWontDo.filter { it.dueOn == focus && matches(it.project, taskGroup) } else emptyList()
     val finished = doneTasks.filter { matches(it.project, taskGroup) }.sortedBy { it.title.lowercase() }
     val habitSource = if (archive) archived else habits
     val habitDay = habitSource.filter { matches(it.project, habitGroup) && (archive || occursOn(it.repeat, focus)) }
@@ -493,6 +496,7 @@ internal fun DayHome(
                                 { scope.launch { model.toggleTask(it.id) } },
                                 { model.reorderTasks(it) },
                                 settle(reduceMotion),
+                                onWontDo = wontDo,
                             ) { model.openTask(it.id) }
                         }
                     } else if (showCompleted) {
@@ -509,7 +513,7 @@ internal fun DayHome(
                         }
                         if (dueOpen.isNotEmpty()) {
                             item(key = "due-rows") {
-                                TaskReorder(dueOpen, colors, dueOpen.size > 1, nested = false, spaced = true, anytime = false, { scope.launch { model.toggleTask(it.id) } }, { model.reorderTasks(it) }, settle(reduceMotion)) { model.openTask(it.id) }
+                                TaskReorder(dueOpen, colors, dueOpen.size > 1, nested = false, spaced = true, anytime = false, { scope.launch { model.toggleTask(it.id) } }, { model.reorderTasks(it) }, settle(reduceMotion), onWontDo = wontDo) { model.openTask(it.id) }
                             }
                         }
                         items(dueDone, key = { "done-${it.id}" }) { task ->
@@ -518,7 +522,13 @@ internal fun DayHome(
                         if (anyTime.isNotEmpty()) {
                             item(key = "anytime") { SectionMark("Anytime", colors.muted) }
                             item(key = "any-rows") {
-                                TaskReorder(anyTime, colors, anyTime.size > 1, nested = false, spaced = true, anytime = true, { scope.launch { model.toggleTask(it.id) } }, { model.reorderTasks(it) }, settle(reduceMotion)) { model.openTask(it.id) }
+                                TaskReorder(anyTime, colors, anyTime.size > 1, nested = false, spaced = true, anytime = true, { scope.launch { model.toggleTask(it.id) } }, { model.reorderTasks(it) }, settle(reduceMotion), onWontDo = wontDo) { model.openTask(it.id) }
+                            }
+                        }
+                        if (wontRows.isNotEmpty()) {
+                            item(key = "wontdo") { SectionMark("Won't do", colors.muted) }
+                            items(wontRows, key = { "wont-${it.id}" }) { task ->
+                                WontDoRow(task, colors) { scope.launch { model.setTaskWontDo(task.id, false) } }
                             }
                         }
                     }
@@ -741,13 +751,13 @@ private fun StrikeTitle(text: String, done: Boolean, color: Color) {
 }
 
 @Composable
-private fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, late: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, gesture: Modifier = Modifier, raised: Boolean = false, nested: Boolean = false, anytime: Boolean = false, onOpen: () -> Unit) {
+private fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, late: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, gesture: Modifier = Modifier, raised: Boolean = false, nested: Boolean = false, anytime: Boolean = false, onWontDo: (() -> Unit)? = null, onOpen: () -> Unit) {
     val reminder = remindLabel(task.remindAt, task.remindEarly)
     val priority = priorityLabel(task.priority)
     val groupName = task.project?.name ?: "Inbox"
     val groupColor = task.project?.color?.let(::parseHex) ?: colors.faint
     val frame = if (nested) Modifier.fillMaxWidth().background(colors.surface) else Modifier.fillMaxWidth().paper(colors, raised)
-    SwipeCard(task.done, true, colors.task, colors.onTask, colors, nested, gesturesEnabled = !raised, onComplete = onToggle, onOpen = onOpen) {
+    SwipeCard(task.done, true, colors.task, colors.onTask, colors, nested, gesturesEnabled = !raised, onComplete = onToggle, onOpen = onOpen, onWontDo = onWontDo) {
     Row(
         modifier.then(frame).clickable(onClick = onOpen).then(gesture).padding(horizontal = 14.dp, vertical = if (nested) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -782,6 +792,18 @@ private fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, la
             }
         }
     }
+    }
+}
+
+@Composable
+private fun WontDoRow(task: TaskItem, colors: TaskoColors, onRestore: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onRestore).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(task.title, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = TextDecoration.LineThrough, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(10.dp))
+        Text("Restore", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     }
 }
 
@@ -1831,6 +1853,17 @@ private fun SettingsPage(
                 onTheme(it)
             }
         }
+        SettingsCard("Swipes", colors) {
+            Text("Swipe right", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+            ChipRow(Prefs.SWIPE_ACTIONS.map { Prefs.swipeLabel(it) }, Prefs.swipeLabel(model.state.swipeStart), colors.ink, colors.bg, colors) { label ->
+                model.setSwipe(start = Prefs.SWIPE_ACTIONS.first { Prefs.swipeLabel(it) == label })
+            }
+            Text("Swipe left", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            ChipRow(Prefs.SWIPE_ACTIONS.map { Prefs.swipeLabel(it) }, Prefs.swipeLabel(model.state.swipeEnd), colors.ink, colors.bg, colors) { label ->
+                model.setSwipe(end = Prefs.SWIPE_ACTIONS.first { Prefs.swipeLabel(it) == label })
+            }
+            Text("Swipes work on tasks in the day list. Habits keep Done and Open.", color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        }
         SettingsCard("Reminders", colors) { ReminderSettings(colors) }
         SettingsCard("Groups", colors) {
             Text("Hold a grip to reorder.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
@@ -2446,17 +2479,18 @@ private fun TaskBand(
     onToggle: (TaskItem) -> Unit,
     onReorder: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
+    onWontDo: ((TaskItem) -> Unit)? = null,
     onOpen: (TaskItem) -> Unit,
 ) {
     val open = band.items.filter { !it.task.done }.sortedBy { it.task.position }
     val finished = band.items.filter { it.task.done }
     GroupShell(band.name, band.color, band.items.size, colors, modifier) {
         if (open.isNotEmpty()) {
-            TaskReorder(open.map { it.task }, colors, canDrag && open.size > 1, nested = true, spaced = false, anytime = false, onToggle, onReorder, Modifier) { onOpen(it) }
+            TaskReorder(open.map { it.task }, colors, canDrag && open.size > 1, nested = true, spaced = false, anytime = false, onToggle, onReorder, Modifier, onWontDo) { onOpen(it) }
         }
         finished.forEachIndexed { index, face ->
             if (open.isNotEmpty() || index > 0) Box(Modifier.padding(start = 48.dp).fillMaxWidth().height(1.dp).background(colors.line))
-            TaskCard(face.task, colors, false, face.late, { onToggle(face.task) }, nested = true, anytime = face.anytime) { onOpen(face.task) }
+            TaskCard(face.task, colors, false, face.late, { onToggle(face.task) }, nested = true, anytime = face.anytime, onWontDo = onWontDo?.let { fn -> { fn(face.task) } }) { onOpen(face.task) }
         }
     }
 }
@@ -2472,6 +2506,7 @@ private fun TaskReorder(
     onToggle: (TaskItem) -> Unit,
     onReorder: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
+    onWontDo: ((TaskItem) -> Unit)? = null,
     onOpen: (TaskItem) -> Unit,
 ) {
     var rows by remember { mutableStateOf(tasks) }
@@ -2507,6 +2542,7 @@ private fun TaskReorder(
                     raised = isDragging,
                     nested = nested,
                     anytime = anytime || task.dueOn == null,
+                    onWontDo = onWontDo?.let { fn -> { fn(task) } },
                 ) { onOpen(task) }
             }
         }

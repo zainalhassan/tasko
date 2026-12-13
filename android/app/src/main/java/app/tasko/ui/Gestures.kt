@@ -6,7 +6,9 @@ import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -130,6 +133,14 @@ internal fun Modifier.edgeBack(enabled: Boolean = true, onBack: () -> Unit): Mod
     }
 }
 
+internal data class SwipeConfig(
+    val start: String = "done",
+    val end: String = "open",
+    val onWontDo: (String) -> Unit = {},
+)
+
+internal val LocalSwipes = staticCompositionLocalOf { SwipeConfig() }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SwipeCard(
@@ -142,49 +153,65 @@ internal fun SwipeCard(
     gesturesEnabled: Boolean = true,
     onComplete: () -> Unit,
     onOpen: () -> Unit,
+    onWontDo: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val config = LocalSwipes.current
+    val startAction = if (onWontDo == null && config.start == "wontdo") "done" else config.start
+    val endAction = if (onWontDo == null && config.end == "wontdo") "open" else config.end
     val complete by rememberUpdatedState(onComplete)
     val open by rememberUpdatedState(onOpen)
+    val wont by rememberUpdatedState(onWontDo ?: {})
     val allowComplete by rememberUpdatedState(canComplete)
     val view = LocalView.current
     val state = rememberSwipeToDismissBoxState()
+    fun act(action: String) {
+        when (action) {
+            "done" -> if (allowComplete) complete()
+            "wontdo" -> wont()
+            "open" -> open()
+        }
+    }
     LaunchedEffect(state.currentValue) {
         when (state.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
-                if (allowComplete) {
+                if (startAction != "off") {
                     view.pulse(HapticFeedbackConstants.CONFIRM)
-                    complete()
+                    act(startAction)
                 }
                 state.reset()
             }
             SwipeToDismissBoxValue.EndToStart -> {
-                view.pulse()
-                open()
+                if (endAction != "off") {
+                    view.pulse()
+                    act(endAction)
+                }
                 state.reset()
             }
             else -> Unit
         }
     }
-    val opening = state.targetValue == SwipeToDismissBoxValue.EndToStart
+    fun label(action: String): String = when (action) {
+        "wontdo" -> "Won't do"
+        "open" -> "Open"
+        "done" -> if (done) "Undo" else "Done"
+        else -> ""
+    }
     val resting = state.targetValue == SwipeToDismissBoxValue.Settled && state.currentValue == SwipeToDismissBoxValue.Settled
     val shape = RoundedCornerShape(if (nested) 0.dp else 16.dp)
     SwipeToDismissBox(
         state = state,
-        enableDismissFromStartToEnd = canComplete,
-        enableDismissFromEndToStart = true,
+        enableDismissFromStartToEnd = gesturesEnabled && startAction != "off" && (startAction != "done" || canComplete),
+        enableDismissFromEndToStart = gesturesEnabled && endAction != "off",
         gesturesEnabled = gesturesEnabled,
         backgroundContent = {
-            val label = when {
-                opening -> "Open"
-                done -> "Undo"
-                else -> "Done"
-            }
-            Box(
-                Modifier.fillMaxSize().clip(shape).background(if (resting) Color.Transparent else if (opening) colors.ink else tone).padding(horizontal = 18.dp),
-                contentAlignment = if (opening) Alignment.CenterEnd else Alignment.CenterStart,
+            Row(
+                Modifier.fillMaxSize().clip(shape).background(if (resting) Color.Transparent else colors.sunken).padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!resting) Text(label, color = if (opening) colors.bg else onTone, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                if (!resting && startAction != "off") Text(label(startAction), color = tone, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                if (!resting && endAction != "off") Text(label(endAction), color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             }
         },
         modifier = if (nested) Modifier else Modifier.clip(shape),

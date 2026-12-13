@@ -45,11 +45,21 @@ Install Android SDK platform 35 and build-tools, set `ANDROID_HOME`, then:
 
 The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r` that file.
 
-This machine did not have an Android SDK, so the debug APK was not built here. The script above is the build.
+### Update the phone
+
+Build and install in place without losing anything on the phone:
+
+```bash
+./scripts/update-phone.sh [host:port]
+```
+
+It backs up the app's files and preferences to `backups/`, then runs `adb install -r`. An in-place install keeps the saved server address, the account token, and any queued offline changes as long as the package name and the debug signing key stay the same, which they do for every local build. Never run `adb uninstall` or clear the app's data to install a build; that is what erases it. Raise `versionCode` in `android/app/build.gradle.kts` for each new build, because Android refuses to install an older code over a newer one.
 
 ### Home-screen widget
 
 Add the **Today** widget. It is a real App Widget (`TaskoWidgetProvider`, a list service, and `WidgetClickReceiver`), medium by default (4×2) and resizable.
+
+Swiping a task right marks it done, and swiping left opens it. Both directions can be changed under Settings → Swipes to Done, Won't do, Open, or Off. A task swiped to Won't do leaves the open list and waits under a "Won't do" section on its day, where a tap restores it.
 
 It shows open tasks due today, then overdue open tasks, then today's habits. A habit row calls `POST /api/habits/:id/done` for the phone's local date and then refreshes. Tapping a task opens Tasko. If the server address is missing, the widget says to set it in the app. The system also refreshes it about every 30 minutes, and the app refreshes it after you change data.
 

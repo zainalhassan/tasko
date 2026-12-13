@@ -33,6 +33,7 @@ data class TaskItem(
     val title: String,
     val dueOn: String?,
     val done: Boolean,
+    val wontDo: Boolean = false,
     val project: Project?,
     val category: Category?,
     val priority: Int = 0,

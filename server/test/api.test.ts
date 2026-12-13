@@ -206,6 +206,26 @@ test("habits keep a streak, a calendar, an archive, and a reminder", async () =>
   assert.equal(task.remindEarly, 0);
 });
 
+test("a task can be set aside as won't do and restored", async () => {
+  const api = app();
+  const today = "2026-12-11";
+  const task = (await call(api, "/api/tasks", post("/api/tasks", { title: "Renew the lease", dueOn: today }))).body;
+  const setAside = await call(api, `/api/tasks/${task.id}/wont`, post("/api/tasks", { wontDo: true }));
+  assert.equal(setAside.status, 200);
+  assert.equal(setAside.body.wontDo, true);
+  assert.equal(setAside.body.done, false);
+  const open = await call(api, `/api/tasks?today=${today}&status=open`);
+  assert.deepEqual(open.body.map((row: { id: string }) => row.id), []);
+  const setAsideList = await call(api, `/api/tasks?today=${today}&status=wontdo`);
+  assert.deepEqual(setAsideList.body.map((row: { id: string }) => row.id), [task.id]);
+  const widget = await call(api, `/api/widget?date=${today}`);
+  assert.deepEqual(widget.body.tasks.map((row: { id: string }) => row.id), []);
+  const restored = await call(api, `/api/tasks/${task.id}/wont`, post("/api/tasks", { wontDo: false }));
+  assert.equal(restored.body.wontDo, false);
+  const back = await call(api, `/api/tasks?today=${today}&status=open`);
+  assert.deepEqual(back.body.map((row: { id: string }) => row.id), [task.id]);
+});
+
 test("tasks keep the order they were given", async () => {
   const api = app();
   const today = "2026-12-11";

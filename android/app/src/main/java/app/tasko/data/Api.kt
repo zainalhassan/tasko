@@ -131,6 +131,12 @@ object Api {
         return task(JSONObject(request(base, "PATCH", "/api/tasks/${encode(id)}", body)))
     }
 
+    fun wontDoTask(base: String, id: String, wontDo: Boolean? = null) {
+        val body = JSONObject()
+        if (wontDo != null) body.put("wontDo", wontDo)
+        request(base, "POST", "/api/tasks/${encode(id)}/wont", body)
+    }
+
     fun toggleTask(base: String, id: String, done: Boolean? = null) {
         val body = JSONObject()
         if (done != null) body.put("done", done)
@@ -306,6 +312,7 @@ object Api {
         title = json.getString("title"),
         dueOn = json.optStringOrNull("dueOn"),
         done = json.optBoolean("done"),
+        wontDo = json.optBoolean("wontDo"),
         project = json.optJSONObject("project")?.let(::project),
         category = json.optJSONObject("category")?.let(::category),
         priority = json.optInt("priority", 0),
@@ -359,6 +366,7 @@ object Api {
         .put("title", task.title)
         .put("dueOn", task.dueOn ?: JSONObject.NULL)
         .put("done", task.done)
+        .put("wontDo", task.wontDo)
         .put("project", task.project?.let(::writeProject) ?: JSONObject.NULL)
         .put("category", task.category?.let(::writeCategory) ?: JSONObject.NULL)
         .put("priority", task.priority)

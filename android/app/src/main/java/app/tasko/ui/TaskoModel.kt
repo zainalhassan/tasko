@@ -47,14 +47,32 @@ data class UiState(
     val rosterOpen: List<TaskItem> = emptyList(),
     val rosterDoneToday: List<TaskItem> = emptyList(),
     val rosterDone: List<TaskItem> = emptyList(),
+    val rosterWontDo: List<TaskItem> = emptyList(),
     val rosterHabits: List<HabitItem> = emptyList(),
     val rosterArchived: List<HabitItem> = emptyList(),
     val offline: Boolean = false,
+    val swipeStart: String = "done",
+    val swipeEnd: String = "open",
 )
 
 class TaskoModel(app: Application) : AndroidViewModel(app) {
     var state by mutableStateOf(UiState())
         private set
+
+    init {
+        val app = getApplication<Application>()
+        state = state.copy(swipeStart = Prefs.swipeStart(app), swipeEnd = Prefs.swipeEnd(app))
+    }
+
+    fun setSwipe(start: String? = null, end: String? = null) {
+        val app = getApplication<Application>()
+        start?.let { Prefs.setSwipeStart(app, it) }
+        end?.let { Prefs.setSwipeEnd(app, it) }
+        state = state.copy(
+            swipeStart = start ?: state.swipeStart,
+            swipeEnd = end ?: state.swipeEnd,
+        )
+    }
 
     private var loadJob: Job? = null
     private var loadToken = 0
@@ -203,6 +221,35 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             if (error is CancellationException) throw error
             if (offline(error)) {
                 LocalStore.enqueue(getApplication(), "toggleTask", JSONObject().put("id", id).put("done", next))
+                keepOffline()
+            } else {
+                state = previous
+                syncReminders()
+                error.message ?: "Can't reach Tasko."
+            }
+        }
+    }
+
+    suspend fun setTaskWontDo(id: String, wontDo: Boolean): String? {
+        val previous = state
+        val current = (state.rosterOpen + state.rosterWontDo + state.rosterDone + state.tasks)
+            .find { it.id == id }
+            ?: (state.rosterOpen + state.tasks).flatMap { it.subtasks }.find { it.id == id }
+        dropInFlight()
+        val marked = current?.copy(wontDo = wontDo, done = if (wontDo) false else current.done)
+        state = state.copy(
+            tasks = state.tasks.map { if (it.id == id) marked ?: it else it },
+            rosterOpen = if (wontDo) state.rosterOpen.filter { it.id != id } else state.rosterOpen,
+            rosterWontDo = if (wontDo) (listOfNotNull(marked) + state.rosterWontDo.filter { it.id != id }) else state.rosterWontDo.filter { it.id != id },
+        )
+        return try {
+            withContext(Dispatchers.IO) { Api.wontDoTask(base(), id, wontDo) }
+            refresh()
+            null
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (offline(error)) {
+                LocalStore.enqueue(getApplication(), "wontTask", JSONObject().put("id", id).put("wontDo", wontDo))
                 keepOffline()
             } else {
                 state = previous
@@ -667,8 +714,9 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         fun List<TaskItem>.without() = filter { it.id != item.id }
         state = state.copy(
             tasks = listOf(item) + state.tasks.without(),
-            rosterOpen = if (item.done) state.rosterOpen.without() else listOf(item) + state.rosterOpen.without(),
+            rosterOpen = if (item.done || item.wontDo) state.rosterOpen.without() else listOf(item) + state.rosterOpen.without(),
             rosterDone = if (item.done) listOf(item) + state.rosterDone.without() else state.rosterDone.without(),
+            rosterWontDo = if (item.wontDo) listOf(item) + state.rosterWontDo.without() else state.rosterWontDo.without(),
             rosterDoneToday = if (item.done && item.dueOn == today) listOf(item) + state.rosterDoneToday.without() else state.rosterDoneToday.without(),
         )
         syncReminders()
@@ -680,6 +728,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             tasks = state.tasks.without(),
             rosterOpen = state.rosterOpen.without(),
             rosterDone = state.rosterDone.without(),
+            rosterWontDo = state.rosterWontDo.filter { it.id != id },
             rosterDoneToday = state.rosterDoneToday.without(),
         )
         syncReminders()
@@ -779,6 +828,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                     rosterOpen = orderedOpen(cached.rosterOpen),
                     rosterDoneToday = cached.rosterDoneToday,
                     rosterDone = cached.rosterDone,
+                    rosterWontDo = cached.rosterWontDo,
                     rosterHabits = cached.rosterHabits,
                     rosterArchived = cached.rosterArchived,
                 )
@@ -797,10 +847,15 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 val rosterOpen = Api.tasks(base, null, null, "open", "any")
                 val rosterDoneToday = Api.tasks(base, null, null, "done", "today")
                 val rosterDone = Api.tasks(base, null, null, "done", "any")
+                val rosterWontDo = try {
+                    Api.tasks(base, null, null, "wontdo", "any")
+                } catch (_: Exception) {
+                    emptyList()
+                }
                 val habitOpen = Api.habits(base, null, null, "open")
                 val habitDone = Api.habits(base, null, null, "done")
                 val archived = Api.archivedHabits(base)
-                Loaded(projects, categories, tasks, habits, rosterOpen, rosterDoneToday, rosterDone, habitOpen + habitDone, archived)
+                Loaded(projects, categories, tasks, habits, rosterOpen, rosterDoneToday, rosterDone, rosterWontDo, habitOpen + habitDone, archived)
             }
             if (token != loadToken) return
             state = state.copy(
@@ -814,6 +869,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 rosterOpen = orderedOpen(loaded.rosterOpen),
                 rosterDoneToday = loaded.rosterDoneToday,
                 rosterDone = loaded.rosterDone,
+                rosterWontDo = loaded.rosterWontDo,
                 rosterHabits = loaded.rosterHabits,
                 rosterArchived = loaded.rosterArchived,
                 offline = false,
@@ -858,6 +914,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 state.rosterOpen,
                 state.rosterDoneToday,
                 state.rosterDone,
+                state.rosterWontDo,
                 state.rosterHabits,
                 state.rosterArchived,
             ),
@@ -916,6 +973,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         val rosterOpen: List<TaskItem>,
         val rosterDoneToday: List<TaskItem>,
         val rosterDone: List<TaskItem>,
+        val rosterWontDo: List<TaskItem>,
         val rosterHabits: List<HabitItem>,
         val rosterArchived: List<HabitItem>,
     )
