@@ -74,6 +74,10 @@ import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -142,6 +146,7 @@ import app.tasko.data.Mark
 import app.tasko.data.Partner
 import app.tasko.data.Prefs
 import app.tasko.data.Project
+import app.tasko.data.SearchHit
 import app.tasko.data.REMIND_EARLY
 import app.tasko.data.TaskItem
 import app.tasko.data.addDays
@@ -213,7 +218,44 @@ internal fun DayHome(
     val onTone = if (habitsMode) colors.onAccent else colors.onTask
     val group = if (habitsMode) habitGroup else taskGroup
     val scope = rememberCoroutineScope()
-    val wontDo: (TaskItem) -> Unit = { task -> scope.launch { model.setTaskWontDo(task.id, true) } }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchHit by remember { mutableStateOf<SearchHit?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    fun toggle(task: TaskItem) {
+        scope.launch {
+            if (model.toggleTask(task.id) == null) {
+                val shown = snackbar.showSnackbar(
+                    message = if (task.done) "Reopened" else "Marked done",
+                    actionLabel = "Undo",
+                    duration = SnackbarDuration.Short,
+                )
+                if (shown == SnackbarResult.ActionPerformed) model.toggleTask(task.id)
+            }
+        }
+    }
+    fun setAside(task: TaskItem) {
+        scope.launch {
+            if (model.setTaskWontDo(task.id, true) == null) {
+                val shown = snackbar.showSnackbar("Set aside", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                if (shown == SnackbarResult.ActionPerformed) model.setTaskWontDo(task.id, false)
+            }
+        }
+    }
+    val wontDo: (TaskItem) -> Unit = { setAside(it) }
+    LaunchedEffect(searchQuery) {
+        val text = searchQuery.trim()
+        if (text.length < 2) {
+            searchHit = null
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(220)
+        searchHit = model.search(text)
+        searching = false
+    }
     val openTasks = state.rosterOpen
     val doneTasks = state.rosterDone
     val habits = state.rosterHabits
@@ -301,6 +343,12 @@ internal fun DayHome(
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(displayName, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(
+                    Look,
+                    contentDescription = "Search",
+                    tint = colors.muted,
+                    modifier = Modifier.clip(CircleShape).clickable { menu = false; searchQuery = ""; searchHit = null; searchOpen = true }.padding(10.dp).size(22.dp),
+                )
                 Icon(
                     Cog,
                     contentDescription = "Settings",
@@ -493,7 +541,7 @@ internal fun DayHome(
                                 band,
                                 colors,
                                 !showCompleted,
-                                { scope.launch { model.toggleTask(it.id) } },
+                                { toggle(it) },
                                 { model.reorderTasks(it) },
                                 settle(reduceMotion),
                                 onWontDo = wontDo,
@@ -501,7 +549,7 @@ internal fun DayHome(
                         }
                     } else if (showCompleted) {
                         items(done, key = { it.id }) { task ->
-                            TaskCard(task, colors, false, false, { scope.launch { model.toggleTask(task.id) } }, modifier = settle(reduceMotion)) { model.openTask(task.id) }
+                            TaskCard(task, colors, false, false, { toggle(task) }, modifier = settle(reduceMotion)) { model.openTask(task.id) }
                         }
                     } else {
                         val dueOpen = due.filter { !it.done }
@@ -513,16 +561,16 @@ internal fun DayHome(
                         }
                         if (dueOpen.isNotEmpty()) {
                             item(key = "due-rows") {
-                                TaskReorder(dueOpen, colors, dueOpen.size > 1, nested = false, spaced = true, anytime = false, { scope.launch { model.toggleTask(it.id) } }, { model.reorderTasks(it) }, settle(reduceMotion), onWontDo = wontDo) { model.openTask(it.id) }
+                                TaskReorder(dueOpen, colors, dueOpen.size > 1, nested = false, spaced = true, anytime = false, { toggle(it) }, { model.reorderTasks(it) }, settle(reduceMotion), onWontDo = wontDo) { model.openTask(it.id) }
                             }
                         }
                         items(dueDone, key = { "done-${it.id}" }) { task ->
-                            TaskCard(task, colors, false, false, { scope.launch { model.toggleTask(task.id) } }, modifier = settle(reduceMotion)) { model.openTask(task.id) }
+                            TaskCard(task, colors, false, false, { toggle(task) }, modifier = settle(reduceMotion)) { model.openTask(task.id) }
                         }
                         if (anyTime.isNotEmpty()) {
                             item(key = "anytime") { SectionMark("Anytime", colors.muted) }
                             item(key = "any-rows") {
-                                TaskReorder(anyTime, colors, anyTime.size > 1, nested = false, spaced = true, anytime = true, { scope.launch { model.toggleTask(it.id) } }, { model.reorderTasks(it) }, settle(reduceMotion), onWontDo = wontDo) { model.openTask(it.id) }
+                                TaskReorder(anyTime, colors, anyTime.size > 1, nested = false, spaced = true, anytime = true, { toggle(it) }, { model.reorderTasks(it) }, settle(reduceMotion), onWontDo = wontDo) { model.openTask(it.id) }
                             }
                         }
                         if (wontRows.isNotEmpty()) {
@@ -561,12 +609,36 @@ internal fun DayHome(
         if (aiming && !archive) {
             GroupAim(habitsMode, state.projects, aimHover, aimPoint, addBarHeight, colors, aimZones)
         }
+        if (searchOpen) {
+            SearchPanel(
+                query = searchQuery,
+                onQuery = { searchQuery = it },
+                hit = searchHit,
+                searching = searching,
+                colors = colors,
+                onClose = { searchOpen = false; searchQuery = ""; searchHit = null },
+                onTask = { task ->
+                    searchOpen = false
+                    searchQuery = ""
+                    searchHit = null
+                    if (task.dueOn != null) focus = task.dueOn
+                    model.openTask(task.id)
+                },
+                onHabit = { habit ->
+                    searchOpen = false
+                    searchQuery = ""
+                    searchHit = null
+                    model.showHabit(habit.id)
+                },
+            )
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 108.dp, start = 16.dp, end = 16.dp))
     }
         }
     }
     LaunchedEffect(state.sheet) { if (state.sheet == null) placeOverride = false }
     if (state.sheet == "compose" || state.sheet == "detail") {
-        val task = (openTasks + doneTasks).find { it.id == state.editingTaskId }
+        val task = (openTasks + doneTasks + state.rosterWontDo).find { it.id == state.editingTaskId }
         val habit = (habits + archived).find { it.id == state.editingHabitId }
         ModalBottomSheet(
             onDismissRequest = { model.closeSheet() },
@@ -792,6 +864,90 @@ private fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, la
             }
         }
     }
+    }
+}
+
+@Composable
+private fun SearchPanel(
+    query: String,
+    onQuery: (String) -> Unit,
+    hit: SearchHit?,
+    searching: Boolean,
+    colors: TaskoColors,
+    onClose: () -> Unit,
+    onTask: (TaskItem) -> Unit,
+    onHabit: (HabitItem) -> Unit,
+) {
+    BackHandler { onClose() }
+    val results = hit ?: SearchHit()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(Modifier.fillMaxSize().background(colors.bg).navigationBarsPadding().padding(horizontal = 22.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Look, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            BasicTextField(
+                query,
+                onQuery,
+                singleLine = true,
+                textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 20.sp),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier.weight(1f).focusRequester(focus).padding(vertical = 12.dp),
+                decorationBox = { inner ->
+                    Box {
+                        if (query.isEmpty()) Text("Search tasks and habits", color = colors.faint, fontFamily = Plex, fontSize = 20.sp)
+                        inner()
+                    }
+                },
+            )
+            Text("Close", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClose).padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+        when {
+            query.trim().length < 2 -> Text("Type at least two letters.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 20.dp))
+            searching && hit == null -> Text("Searching…", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 20.dp))
+            results.tasks.isEmpty() && results.habits.isEmpty() -> Text("Nothing found.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 20.dp))
+            else -> LazyColumn(Modifier.fillMaxSize().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (results.tasks.isNotEmpty()) {
+                    item { SectionMark("Tasks", colors.muted) }
+                    items(results.tasks, key = { "hit-${it.id}" }) { task ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onTask(task) }.padding(horizontal = 10.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(task.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val meta = listOfNotNull(
+                                    task.project?.name,
+                                    task.dueOn?.let { dayName(it, Api.deviceToday()) },
+                                    when {
+                                        task.done -> "Done"
+                                        task.wontDo -> "Won't do"
+                                        else -> null
+                                    },
+                                )
+                                if (meta.isNotEmpty()) Text(meta.joinToString("  ·  "), color = colors.muted, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                if (results.habits.isNotEmpty()) {
+                    item { SectionMark("Habits", colors.muted) }
+                    items(results.habits, key = { "hit-${it.id}" }) { habit ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onHabit(habit) }.padding(horizontal = 10.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val meta = listOfNotNull(habit.project?.name, "${habit.streak} day streak", if (habit.archived) "Archived" else null)
+                                Text(meta.joinToString("  ·  "), color = colors.muted, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1149,7 +1305,7 @@ private fun ComposerSheet(
     onAccent: Color,
 ) {
     val day = Api.deviceToday()
-    var text by remember(task?.id, habit?.id) { mutableStateOf(task?.title ?: habit?.title ?: "") }
+    var text by remember(task?.id, habit?.id) { mutableStateOf(task?.title ?: habit?.title ?: model.state.draft.orEmpty()) }
     var heldDate by remember(task?.id, habit?.id) { mutableStateOf(false) }
     var holdDate by remember(task?.id, habit?.id) { mutableStateOf<String?>(null) }
     var heldRepeat by remember(task?.id, habit?.id) { mutableStateOf(false) }
@@ -2785,6 +2941,13 @@ private val GroupMark = glyph("Group", "M10,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,
 private val BellMark = glyph("Remind", "M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.64,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z")
 internal val GripMark = glyph("Reorder", "M11,18c0,1.1 -0.9,2 -2,2s-2,-0.9 -2,-2 0.9,-2 2,-2 2,0.9 2,2zM9,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM9,4c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM15,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM15,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM15,16c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z")
 private val CloseMark = glyph("Remove", "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z")
+
+private val Look: ImageVector = ImageVector.Builder("Look", 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(
+        PathParser().parsePathString("M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5C16,5.91 13.09,3 9.5,3S3,5.91 3,9.5S5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19L15.5,14zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5S14,7.01 14,9.5S11.99,14 9.5,14z").toNodes(),
+        fill = SolidColor(Color.Black),
+    )
+}.build()
 
 private val Cog: ImageVector = ImageVector.Builder("Cog", 24.dp, 24.dp, 24f, 24f).apply {
     addPath(

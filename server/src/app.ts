@@ -749,6 +749,37 @@ export function createApp(db: DatabaseSync) {
     return c.json(withSubtasks(rows.map(mapTask)));
   });
 
+  app.get("/api/search", (c) => {
+    const who = actor(c);
+    const q = (c.req.query("q") ?? "").trim();
+    if (q.length < 2) return c.json({ tasks: [], habits: [] });
+    const needle = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+    const today = readDay(undefined)!;
+    const taskSee = seeTask("t", who.id);
+    const taskRows = db
+      .prepare(
+        `${TASK_SELECT}
+         WHERE (t.title LIKE ? ESCAPE '\\' OR ifnull(t.notes, '') LIKE ? ESCAPE '\\')
+           AND ${taskSee.sql}
+         ORDER BY t.done, t.wont_do, t.updated_at DESC
+         LIMIT 30`,
+      )
+      .all(needle, needle, ...taskSee.params) as Row[];
+    const habitSee = seeHabit("habits", who.id);
+    const habitRows = db
+      .prepare(
+        `SELECT * FROM (${HABIT_SELECT}) habits
+         WHERE (title LIKE ? ESCAPE '\\' OR ifnull(notes, '') LIKE ? ESCAPE '\\') AND ${habitSee.sql}
+         ORDER BY archived, position, title COLLATE NOCASE
+         LIMIT 20`,
+      )
+      .all(today, who.id, needle, needle, ...habitSee.params) as Row[];
+    return c.json({
+      tasks: withSubtasks(taskRows.map(mapTask)),
+      habits: decorateHabits(habitRows, today, who.id),
+    });
+  });
+
   app.post("/api/tasks", async (c) => {
     const who = actor(c);
     const body = await readJson(c);

@@ -206,6 +206,22 @@ test("habits keep a streak, a calendar, an archive, and a reminder", async () =>
   assert.equal(task.remindEarly, 0);
 });
 
+test("search finds tasks and habits by title and notes", async () => {
+  const api = app();
+  const today = "2026-12-11";
+  await call(api, "/api/tasks", post("/api/tasks", { title: "Book the ferry", dueOn: today, notes: "Passport in the blue drawer" }));
+  await call(api, "/api/habits", post("/api/habits", { title: "Stretch", notes: "after the passport check" }));
+  const byNote = await call(api, "/api/search?q=passport");
+  assert.deepEqual(byNote.body.tasks.map((row: { title: string }) => row.title), ["Book the ferry"]);
+  assert.deepEqual(byNote.body.habits.map((row: { title: string }) => row.title), ["Stretch"]);
+  const byTitle = await call(api, "/api/search?q=ferry");
+  assert.deepEqual(byTitle.body.tasks.map((row: { id: string }) => row.id).length, 1);
+  const short = await call(api, "/api/search?q=f");
+  assert.deepEqual(short.body, { tasks: [], habits: [] });
+  const none = await call(api, "/api/search?q=zeppelin");
+  assert.deepEqual(none.body, { tasks: [], habits: [] });
+});
+
 test("a task can be set aside as won't do and restored", async () => {
   const api = app();
   const today = "2026-12-11";

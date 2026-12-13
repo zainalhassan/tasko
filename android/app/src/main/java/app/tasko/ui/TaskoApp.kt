@@ -139,6 +139,13 @@ fun TaskoApp() {
         model.setScreen(if (kind == "habit") "habits" else "tasks")
         model.openNew()
     }
+    LaunchedEffect(activity?.sharedText, displayName, model.state.needsServer) {
+        val text = activity?.sharedText ?: return@LaunchedEffect
+        if (model.state.needsServer || displayName.isBlank()) return@LaunchedEffect
+        activity.sharedText = null
+        model.setScreen("tasks")
+        model.openNew(text)
+    }
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val dark = when (themeMode) {
         "light" -> false

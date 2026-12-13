@@ -131,6 +131,17 @@ object Api {
         return task(JSONObject(request(base, "PATCH", "/api/tasks/${encode(id)}", body)))
     }
 
+    fun search(base: String, text: String): SearchHit {
+        val json = JSONObject(request(base, "GET", "/api/search${query("q" to text)}"))
+        val tasks = json.optJSONArray("tasks")?.let { rows ->
+            List(rows.length()) { task(rows.getJSONObject(it)) }
+        } ?: emptyList()
+        val habits = json.optJSONArray("habits")?.let { rows ->
+            List(rows.length()) { habit(rows.getJSONObject(it)) }
+        } ?: emptyList()
+        return SearchHit(tasks, habits)
+    }
+
     fun wontDoTask(base: String, id: String, wontDo: Boolean? = null) {
         val body = JSONObject()
         if (wontDo != null) body.put("wontDo", wontDo)

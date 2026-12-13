@@ -18,6 +18,7 @@ import app.tasko.ui.TaskoApp
 
 class MainActivity : ComponentActivity() {
     var composeRequest by mutableStateOf<String?>(null)
+    var sharedText by mutableStateOf<String?>(null)
 
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         ReminderScheduler.arm(this)
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         readCompose(intent)
+        readShare(intent)
         ReminderScheduler.prepare(this)
         ReminderScheduler.opened(this, intent)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -43,6 +45,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readCompose(intent)
+        readShare(intent)
         ReminderScheduler.opened(this, intent)
         ReminderScheduler.arm(this)
     }
@@ -51,6 +54,19 @@ class MainActivity : ComponentActivity() {
         val kind = intent?.getStringExtra(EXTRA_COMPOSE) ?: return
         intent.removeExtra(EXTRA_COMPOSE)
         composeRequest = kind
+    }
+
+    private fun readShare(intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_PROCESS_TEXT) return
+        val text = if (action == Intent.ACTION_PROCESS_TEXT) {
+            intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+        } else {
+            intent.getStringExtra(Intent.EXTRA_TEXT)
+        }
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        intent.removeExtra(Intent.EXTRA_PROCESS_TEXT)
+        if (!text.isNullOrBlank()) sharedText = text.trim()
     }
 
     override fun onResume() {

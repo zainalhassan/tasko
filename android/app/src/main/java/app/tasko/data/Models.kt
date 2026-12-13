@@ -89,4 +89,6 @@ data class WidgetHabit(
 
 data class WidgetPayload(val date: String, val tasks: List<WidgetTask>, val habits: List<WidgetHabit>)
 
+data class SearchHit(val tasks: List<TaskItem> = emptyList(), val habits: List<HabitItem> = emptyList())
+
 val categoryColors = listOf("#C05638", "#31436F", "#2F6A4E", "#8A4B3C", "#5C4A78", "#8A6A2A", "#3E5C68", "#6E655C")

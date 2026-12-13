@@ -13,6 +13,7 @@ import app.tasko.data.LocalStore
 import app.tasko.data.Partner
 import app.tasko.data.Prefs
 import app.tasko.data.Project
+import app.tasko.data.SearchHit
 import app.tasko.data.TaskItem
 import java.util.UUID
 import org.json.JSONArray
@@ -53,6 +54,7 @@ data class UiState(
     val offline: Boolean = false,
     val swipeStart: String = "done",
     val swipeEnd: String = "open",
+    val draft: String? = null,
 )
 
 class TaskoModel(app: Application) : AndroidViewModel(app) {
@@ -129,8 +131,8 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         load()
     }
 
-    fun openNew() {
-        state = state.copy(sheet = "compose", editingTaskId = null, editingHabitId = null, menu = null)
+    fun openNew(seed: String? = null) {
+        state = state.copy(sheet = "compose", editingTaskId = null, editingHabitId = null, menu = null, draft = seed)
     }
 
     fun showHabit(id: String) {
@@ -191,7 +193,27 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeSheet() {
-        state = state.copy(sheet = null, editingTaskId = null, editingHabitId = null)
+        state = state.copy(sheet = null, editingTaskId = null, editingHabitId = null, draft = null)
+    }
+
+    suspend fun search(text: String): SearchHit {
+        val q = text.trim()
+        if (q.length < 2) return SearchHit()
+        return try {
+            withContext(Dispatchers.IO) { Api.search(base(), q) }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            val needle = q.lowercase()
+            fun hit(title: String, notes: String?) = title.lowercase().contains(needle) || notes?.lowercase()?.contains(needle) == true
+            SearchHit(
+                tasks = (state.rosterOpen + state.rosterDone + state.rosterWontDo + state.tasks.flatMap { it.subtasks })
+                    .distinctBy { it.id }
+                    .filter { hit(it.title, it.notes) },
+                habits = (state.rosterHabits + state.rosterArchived)
+                    .distinctBy { it.id }
+                    .filter { hit(it.title, it.notes) },
+            )
+        }
     }
 
     suspend fun saveServer(raw: String): String? {
