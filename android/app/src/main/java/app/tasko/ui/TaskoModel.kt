@@ -17,6 +17,7 @@ import app.tasko.data.Project
 import app.tasko.data.SearchHit
 import app.tasko.data.StatsPayload
 import app.tasko.data.TaskItem
+import java.io.IOException
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,6 +68,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     init {
         val app = getApplication<Application>()
         state = state.copy(swipeStart = Prefs.swipeStart(app), swipeEnd = Prefs.swipeEnd(app))
+        LocalStore.schedulePendingSync(app)
     }
 
     fun setSwipe(start: String? = null, end: String? = null) {
@@ -81,8 +83,13 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     private var loadJob: Job? = null
     private var loadToken = 0
+    private var hasBoard = false
 
     fun load() = refresh()
+
+    fun retrySync() {
+        if ((state.offline || state.error != null) && !state.needsServer && loadJob?.isActive != true) refresh()
+    }
 
     private fun refresh() {
         loadJob?.cancel()
@@ -244,7 +251,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         val text = body.trim()
         if (text.isBlank()) return null to "Write a short note."
         return try {
-            withContext(Dispatchers.IO) { Api.postActivity(base(), text, taskId, habitId) } to null
+            syncable { Api.postActivity(base(), text, taskId, habitId) } to null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (offline(error)) {
@@ -292,7 +299,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         dropInFlight()
         flipTask(id)
         return try {
-            withContext(Dispatchers.IO) { Api.toggleTask(base(), id, next) }
+            syncable { Api.toggleTask(base(), id, next) }
             refresh()
             null
         } catch (error: Exception) {
@@ -321,7 +328,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             rosterWontDo = if (wontDo) (listOfNotNull(marked) + state.rosterWontDo.filter { it.id != id }) else state.rosterWontDo.filter { it.id != id },
         )
         return try {
-            withContext(Dispatchers.IO) { Api.wontDoTask(base(), id, wontDo) }
+            syncable { Api.wontDoTask(base(), id, wontDo) }
             refresh()
             null
         } catch (error: Exception) {
@@ -346,7 +353,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         dropInFlight()
         upsertTask(next)
         return try {
-            withContext(Dispatchers.IO) {
+            syncable {
                 Api.updateTask(base(), id, existing.title, existing.project?.id, existing.category?.id, dueOn, existing.priority, existing.notes, existing.repeat, existing.remindAt, existing.remindEarly, startOn = existing.startOn)
             }
             refresh()
@@ -366,7 +373,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun deleteTask(id: String): String? {
         return try {
-            withContext(Dispatchers.IO) { Api.deleteTask(base(), id) }
+            syncable { Api.deleteTask(base(), id) }
             dropInFlight()
             dropTask(id)
             refresh()
@@ -384,7 +391,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun deleteHabit(id: String): String? {
         return try {
-            withContext(Dispatchers.IO) { Api.deleteHabit(base(), id) }
+            syncable { Api.deleteHabit(base(), id) }
             dropInFlight()
             dropHabit(id)
             refresh()
@@ -402,7 +409,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun archiveHabit(id: String, archived: Boolean): String? {
         return try {
-            val saved = withContext(Dispatchers.IO) { Api.archiveHabit(base(), id, archived) }
+            val saved = syncable { Api.archiveHabit(base(), id, archived) }
             dropInFlight()
             upsertHabit(saved)
             refresh()
@@ -429,7 +436,8 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         } else null
         if (day == Api.deviceToday()) flipHabit(id)
         return try {
-            withContext(Dispatchers.IO) { Api.toggleHabit(base(), id, day, next) }
+            if (next == null) withContext(Dispatchers.IO) { Api.toggleHabit(base(), id, day, null) }
+            else syncable { Api.toggleHabit(base(), id, day, next) }
             refresh()
             null
         } catch (error: Exception) {
@@ -580,7 +588,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         remember()
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { Api.orderTasks(base(), merged) }
+                syncable { Api.orderTasks(base(), merged) }
                 refresh()
                 LocalStore.clearTaskOrder(getApplication())
             } catch (error: Exception) {
@@ -610,7 +618,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(rosterHabits = active.map { it.copy(position = place[it.id] ?: it.position) })
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { Api.orderHabits(base(), merged) }
+                syncable { Api.orderHabits(base(), merged) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 if (offline(error)) {
@@ -634,8 +642,9 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     suspend fun saveTask(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assignee: Partner? = null, steps: List<Pair<String?, String>> = emptyList(), removed: List<String> = emptyList(), startOn: String? = null, doneWhen: String = "anyone"): String? {
         val editing = state.editingTaskId
         val freshId = editing ?: UUID.randomUUID().toString()
+        val stepIds = steps.map { (id, _) -> id ?: UUID.randomUUID().toString() }
         return try {
-            val needsServerUpdate = withContext(Dispatchers.IO) {
+            val needsServerUpdate = syncable {
                 val base = base()
                 val project = if (!newProject.isNullOrBlank()) Api.createProject(base, newProject, "task").id else projectId
                 val category = when {
@@ -647,16 +656,17 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     Api.updateTask(base, editing, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = assignee?.id, setAssignee = true, startOn = startOn, doneWhen = doneWhen)
                 }
-                if ((editing == null && saved.id != freshId) || (assignee != null && saved.assignee?.id != assignee.id)) return@withContext true
+                if ((editing == null && saved.id != freshId) || (assignee != null && saved.assignee?.id != assignee.id)) return@syncable true
                 removed.forEach { Api.deleteTask(base, it) }
                 val known = (saved.subtasks + (state.rosterOpen + state.rosterDone).flatMap { it.subtasks }).associateBy { it.id }
-                for ((stepId, stepTitle) in steps) {
+                for ((index, step) in steps.withIndex()) {
+                    val (stepId, stepTitle) = step
                     if (stepId == null) {
-                        val childId = UUID.randomUUID().toString()
+                        val childId = stepIds[index]
                         val child = Api.createTask(base, stepTitle, saved.project?.id ?: project, null, saved.dueOn ?: dueOn, 0, null, null, null, null, id = childId, parentId = saved.id)
                         if (child.id != childId) {
                             Api.deleteTask(base, child.id)
-                            return@withContext true
+                            return@syncable true
                         }
                     } else if (known[stepId]?.title != stepTitle) {
                         val current = known[stepId] ?: continue
@@ -675,10 +685,10 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             val existing = (state.rosterOpen + state.rosterDone + state.tasks).find { it.id == editing }
             val project = state.projects.find { it.id == projectId }
             val category = state.categories.find { it.id == categoryId }
-            val kids = steps.map { (stepId, stepTitle) ->
+            val kids = steps.mapIndexed { index, (stepId, stepTitle) ->
                 val current = existing?.subtasks?.find { it.id == stepId }
                 TaskItem(
-                    id = stepId ?: UUID.randomUUID().toString(),
+                    id = stepIds[index],
                     title = stepTitle,
                     dueOn = current?.dueOn ?: dueOn,
                     done = current?.done ?: false,
@@ -690,7 +700,9 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 id = freshId,
                 title = title,
                 dueOn = dueOn,
+                startOn = startOn,
                 done = existing?.done ?: false,
+                wontDo = existing?.wontDo ?: false,
                 doneWhen = doneWhen,
                 project = project,
                 category = category,
@@ -726,8 +738,9 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun saveHabit(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, doneWhen: String = "anyone"): String? {
         val editing = state.editingHabitId
+        val habitId = editing ?: UUID.randomUUID().toString()
         return try {
-            val saved = withContext(Dispatchers.IO) {
+            val saved = syncable {
                 val base = base()
                 val project = when {
                     !newProject.isNullOrBlank() -> Api.createProject(base, newProject, "habit").id
@@ -737,7 +750,6 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                     !newCategory.isNullOrBlank() -> Api.createCategory(base, newCategory, color).id
                     else -> categoryId
                 }
-                val habitId = editing ?: UUID.randomUUID().toString()
                 if (editing == null) Api.createHabit(base, title, project, category, priority, notes, repeat, remindAt, remindEarly, id = habitId, doneWhen = doneWhen)
                 else Api.updateHabit(base, editing, title, project, category, priority, notes, repeat, remindAt, remindEarly, doneWhen = doneWhen)
             }
@@ -750,7 +762,6 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             if (error is CancellationException) throw error
             if (!offline(error) || !newProject.isNullOrBlank() || !newCategory.isNullOrBlank()) return error.message ?: "Can't reach Tasko."
             val existing = (state.rosterHabits + state.rosterArchived + state.habits).find { it.id == editing }
-            val habitId = editing ?: UUID.randomUUID().toString()
             val item = HabitItem(
                 id = habitId,
                 title = title,
@@ -761,6 +772,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 streak = existing?.streak ?: 0,
                 total = existing?.total ?: 0,
                 best = existing?.best ?: 0,
+                archived = existing?.archived ?: false,
                 priority = priority,
                 notes = notes,
                 repeat = repeat ?: "daily",
@@ -897,8 +909,9 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             if (token == loadToken) state = state.copy(needsServer = true, loading = false, error = null)
             return
         }
-        if (state.rosterOpen.isEmpty() && state.rosterHabits.isEmpty() && state.rosterDone.isEmpty()) {
+        if (!hasBoard) {
             LocalStore.load(getApplication())?.let { cached ->
+                hasBoard = true
                 if (token == loadToken) state = state.copy(
                     loading = false,
                     error = null,
@@ -918,12 +931,11 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
-        val showLoading = state.rosterOpen.isEmpty() && state.rosterHabits.isEmpty() && state.tasks.isEmpty() && state.habits.isEmpty()
-        if (token == loadToken) state = state.copy(loading = showLoading, error = null, needsServer = false)
+        if (token == loadToken) state = state.copy(loading = !hasBoard, needsServer = false)
         try {
             val snapshot = state
             val loaded = withContext(Dispatchers.IO) {
-                if (!LocalStore.flush(getApplication(), base)) throw java.io.IOException("offline")
+                if (!LocalStore.flush(getApplication(), base)) throw IOException("Changes are waiting to sync.")
                 val projects = Api.projects(base)
                 val categories = Api.categories(base)
                 val tasks = Api.tasks(base, snapshot.projectId, snapshot.categoryId, snapshot.status, snapshot.whenFilter)
@@ -933,12 +945,14 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 val rosterDone = Api.tasks(base, null, null, "done", "any")
                 val rosterWontDo = try {
                     Api.tasks(base, null, null, "wontdo", "any")
-                } catch (_: Exception) {
+                } catch (error: Api.ApiException) {
+                    if (error.code != 400 && error.code != 404) throw error
                     emptyList()
                 }
                 val rosterDeferred = try {
                     Api.tasks(base, null, null, "deferred", "any")
-                } catch (_: Exception) {
+                } catch (error: Api.ApiException) {
+                    if (error.code != 400 && error.code != 404) throw error
                     emptyList()
                 }
                 val habitOpen = Api.habits(base, null, null, "open")
@@ -947,6 +961,10 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 Loaded(projects, categories, tasks, habits, rosterOpen, rosterDoneToday, rosterDone, rosterWontDo, rosterDeferred, habitOpen + habitDone, archived)
             }
             if (token != loadToken) return
+            if (LocalStore.hasPendingChanges(getApplication())) {
+                state = state.copy(loading = false, offline = true)
+                return
+            }
             state = state.copy(
                 loading = false,
                 error = null,
@@ -970,8 +988,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (token != loadToken) return
-            val hasCopy = state.rosterOpen.isNotEmpty() || state.rosterHabits.isNotEmpty() || state.rosterDone.isNotEmpty() || state.rosterArchived.isNotEmpty()
-            state = if (hasCopy) state.copy(loading = false, error = null, offline = true) else state.copy(loading = false, error = "Can't reach Tasko.")
+            state = state.copy(loading = false, error = if (hasBoard) null else "Can't reach Tasko.", offline = true)
         }
     }
 
@@ -984,9 +1001,18 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         return tasks.map { task -> task.copy(position = index[task.id] ?: extraIndex[task.id] ?: task.position) }
     }
 
-    private fun offline(error: Exception) = error is java.io.IOException && error !is Api.ApiException
+    private fun offline(error: Exception) = Api.isUnavailable(error)
+
+    private suspend fun <T> syncable(block: () -> T): T {
+        if (state.offline) throw IOException("Can't reach Tasko.")
+        return withContext(Dispatchers.IO) {
+            LocalStore.requireSynced(getApplication())
+            block()
+        }
+    }
 
     private fun keepOffline(): String? {
+        dropInFlight()
         remember()
         state = state.copy(offline = true, error = null, loading = false)
         refreshWidget()
@@ -1010,6 +1036,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 state.rosterArchived,
             ),
         )
+        hasBoard = true
     }
 
     private fun taskOp(id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, assigneeId: String?, parentId: String?, setAssignee: Boolean, startOn: String? = null, doneWhen: String? = null) =

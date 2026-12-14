@@ -35,6 +35,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.mutableFloatStateOf
 import sh.calvin.reorderable.ReorderableColumn
 import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.ReorderableLazyListState
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
@@ -207,6 +209,7 @@ internal fun DayHome(
 ) {
     val state = model.state
     val context = LocalContext.current
+    val view = LocalView.current
     val day = Api.deviceToday()
     var showAnytime by remember { mutableStateOf(Prefs.showAnytime(context)) }
     var focus by remember { mutableStateOf(day) }
@@ -552,7 +555,7 @@ internal fun DayHome(
                     model.setScreen("habits")
                 },
             )
-            if (state.offline && (openTasks.isNotEmpty() || habits.isNotEmpty() || finished.isNotEmpty())) {
+            if (state.offline && state.error == null) {
                 Text("Saved on this phone. Syncs when the connection returns.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp).clickable { model.load() })
             }
             if (state.error != null && openTasks.isEmpty() && habits.isEmpty()) {
@@ -597,7 +600,48 @@ internal fun DayHome(
                 val habitRows = (if (showArchive) archived else habits).filter { matches(it.project, selected) && (showArchive || occursOn(it.repeat, shown)) }.sortedWith(compareBy<HabitItem> { it.position }.thenBy { it.title.lowercase() })
                 val nothing = if (mode) habitRows.isEmpty() else if (showCompleted) done.isEmpty() else due.isEmpty() && anyTime.isEmpty()
                 val listState = rememberLazyListState()
-                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 2.dp, bottom = 4.dp)) {
+                val bands = if (!mode && selected == "all") {
+                    val visible = if (showCompleted) done else due + anyTime
+                    stackBands(visible, state.projects, false) { it.project }
+                } else emptyList()
+                val dueOpen = due.filter { !it.done }
+                val dragGroups = when {
+                    mode || showCompleted -> emptyList()
+                    selected == "all" -> bands.map { band ->
+                        band.items.filter { !it.done }.sortedBy { it.position }.map { it.id }
+                    }
+                    else -> listOf(dueOpen.map { it.id }, anyTime.map { it.id })
+                }.filter { it.size > 1 }
+                var dragOrder by remember(selected, showAnytime) { mutableStateOf(emptyList<String>()) }
+                val taskDrag = rememberReorderableLazyListState(listState) move@{ from, to ->
+                    val fromId = from.key as? String ?: return@move
+                    val toId = to.key as? String ?: return@move
+                    val group = dragGroups.find { fromId in it && toId in it } ?: return@move
+                    val order = (dragOrder.takeIf { it.toSet() == group.toSet() } ?: group).toMutableList()
+                    val fromIndex = order.indexOf(fromId)
+                    val toIndex = order.indexOf(toId)
+                    if (fromIndex == toIndex) return@move
+                    order.add(toIndex, order.removeAt(fromIndex))
+                    dragOrder = order
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
+                fun orderedOpen(tasks: List<TaskItem>): List<TaskItem> {
+                    val open = tasks.filter { !it.done }.sortedBy { it.position }
+                    if (dragOrder.isEmpty() || open.none { it.id in dragOrder }) return open
+                    return open.sortedBy { dragOrder.indexOf(it.id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
+                }
+                val onDragStopped = {
+                    if (dragOrder.isNotEmpty()) model.reorderTasks(dragOrder)
+                    dragOrder = emptyList()
+                }
+                val onTaskToggle: (TaskItem) -> Unit = { task ->
+                    val firstIndex = listState.firstVisibleItemIndex
+                    val firstKey = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstIndex }?.key
+                    // Keep the viewport in place when the first visible task moves to the other end.
+                    if (firstKey == task.id) listState.requestScrollToItem(firstIndex, listState.firstVisibleItemScrollOffset)
+                    toggle(task)
+                }
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, verticalArrangement = Arrangement.spacedBy(if (mode) 8.dp else 0.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 2.dp, bottom = 4.dp)) {
                     if (nothing) item(key = "empty") {
                         Column(settle(reduceMotion).padding(horizontal = 8.dp, vertical = 28.dp)) {
                             Text(
@@ -663,61 +707,61 @@ internal fun DayHome(
                                 onOpen = { model.showHabit(it.id) },
                             )
                         }
-                    } else if (selected == "all") {
-                        val faces = buildList {
-                            if (showCompleted) done.forEach { add(TaskFace(it, late = false, anytime = false)) }
-                            else {
-                                due.forEach { add(TaskFace(it, late = false, anytime = false)) }
-                                anyTime.forEach { add(TaskFace(it, late = false, anytime = true)) }
-                            }
-                        }
-                        val bands = stackBands(faces, state.projects, false) { it.task.project }
-                        if (!showCompleted && bands.any { band -> band.items.count { !it.task.done } > 1 }) {
-                            item(key = "reorder-hint") {
-                                Text("Hold to reorder", color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = settle(reduceMotion).padding(start = 8.dp, top = 2.dp))
-                            }
-                        }
-                        items(bands, key = { "task-${it.id}" }) { band ->
-                            TaskBand(
-                                band,
-                                colors,
-                                !showCompleted,
-                                { toggle(it) },
-                                { model.reorderTasks(it) },
-                                settle(reduceMotion),
-                                onWontDo = wontDo,
-                            ) { model.openTask(it.id) }
-                        }
-                    } else if (showCompleted) {
-                        items(done, key = { it.id }) { task ->
-                            TaskCard(task, colors, false, false, { toggle(task) }, modifier = settle(reduceMotion)) { model.openTask(task.id) }
-                        }
                     } else {
-                        val dueOpen = due.filter { !it.done }
-                        val dueDone = due.filter { it.done }
-                        if (dueOpen.size > 1 || anyTime.size > 1) {
+                        if (dragGroups.isNotEmpty()) {
                             item(key = "reorder-hint") {
-                                Text("Hold to reorder", color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = settle(reduceMotion).padding(start = 8.dp, top = 2.dp))
+                                Text("Hold to reorder", color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = settle(reduceMotion).padding(start = 8.dp, top = 2.dp, bottom = 8.dp))
                             }
                         }
-                        if (dueOpen.isNotEmpty()) {
-                            item(key = "due-rows") {
-                                TaskReorder(dueOpen, colors, dueOpen.size > 1, nested = false, spaced = true, anytime = false, { toggle(it) }, { model.reorderTasks(it) }, settle(reduceMotion), onWontDo = wontDo) { model.openTask(it.id) }
+                        if (selected == "all") {
+                            for (band in bands) {
+                                val open = orderedOpen(band.items)
+                                val rows = open + band.items.filter { it.done }
+                                item(key = "task-group-${band.id}") {
+                                    GroupHeading(band.name, band.color, rows.size, colors, settle(reduceMotion)
+                                        .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                                        .background(colors.surface))
+                                }
+                                items(rows, key = { it.id }) { task ->
+                                    BoardTask(
+                                        task, colors, taskDrag, !showCompleted && !task.done && open.size > 1,
+                                        grouped = true, lastInGroup = task.id == rows.last().id,
+                                        divider = task.id != rows.first().id,
+                                        anytime = !showCompleted && task.dueOn == null, reduceMotion = reduceMotion,
+                                        onDragStopped = onDragStopped, onToggle = { onTaskToggle(task) },
+                                        onWontDo = { wontDo(task) }, onOpen = { model.openTask(task.id) },
+                                    )
+                                }
                             }
-                        }
-                        items(dueDone, key = { "done-${it.id}" }) { task ->
-                            TaskCard(task, colors, false, false, { toggle(task) }, modifier = settle(reduceMotion)) { model.openTask(task.id) }
-                        }
-                        if (anyTime.isNotEmpty()) {
-                            item(key = "anytime") { SectionMark("Anytime", colors.muted) }
-                            item(key = "any-rows") {
-                                TaskReorder(anyTime, colors, anyTime.size > 1, nested = false, spaced = true, anytime = true, { toggle(it) }, { model.reorderTasks(it) }, settle(reduceMotion), onWontDo = wontDo) { model.openTask(it.id) }
+                        } else {
+                            val rows = if (showCompleted) done else orderedOpen(dueOpen) + orderedOpen(anyTime) + due.filter { it.done }
+                            val anytimeStart = if (anyTime.isEmpty()) -1 else dueOpen.size
+                            val doneStart = if (anytimeStart >= 0) rows.indexOfFirst { it.done } else -1
+                            fun section(key: String, label: String) {
+                                item(key = key) {
+                                    Box(settle(reduceMotion).padding(bottom = 8.dp)) { SectionMark(label, colors.muted) }
+                                }
                             }
-                        }
-                        if (wontRows.isNotEmpty()) {
-                            item(key = "wontdo") { SectionMark("Won't do", colors.muted) }
-                            items(wontRows, key = { "wont-${it.id}" }) { task ->
-                                WontDoRow(task, colors) { scope.launch { model.setTaskWontDo(task.id, false) } }
+                            for ((index, task) in rows.withIndex()) {
+                                if (index == anytimeStart) section("anytime", "Anytime")
+                                if (index == doneStart) section("finished", "Completed")
+                                item(key = task.id) {
+                                    BoardTask(
+                                        task, colors, taskDrag, !task.done && dragGroups.any { task.id in it },
+                                        anytime = !showCompleted && task.dueOn == null, reduceMotion = reduceMotion,
+                                        onDragStopped = onDragStopped, onToggle = { onTaskToggle(task) },
+                                        onWontDo = if (task.done) null else { { wontDo(task) } },
+                                        onOpen = { model.openTask(task.id) },
+                                    )
+                                }
+                            }
+                            if (!showCompleted && wontRows.isNotEmpty()) {
+                                section("wontdo", "Won't do")
+                                items(wontRows, key = { "wont-${it.id}" }) { task ->
+                                    Box(settle(reduceMotion).padding(bottom = 8.dp)) {
+                                        WontDoRow(task, colors) { scope.launch { model.setTaskWontDo(task.id, false) } }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1242,7 +1286,7 @@ private fun StrikeTitle(text: String, done: Boolean, color: Color) {
 }
 
 @Composable
-internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, late: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, gesture: Modifier = Modifier, raised: Boolean = false, nested: Boolean = false, anytime: Boolean = false, onWontDo: (() -> Unit)? = null, onOpen: () -> Unit) {
+internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, late: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, gesture: Modifier = Modifier, raised: Boolean = false, nested: Boolean = false, anytime: Boolean = false, animateEntry: Boolean = !nested, onWontDo: (() -> Unit)? = null, onOpen: () -> Unit) {
     val reminder = remindLabel(task.remindAt, task.remindEarly)
     val priority = priorityLabel(task.priority)
     val groupName = task.project?.name ?: "Inbox"
@@ -1250,9 +1294,9 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
     val onGroup = onPaint(groupColor)
     val startsLater = task.startOn != null && task.startOn > Api.deviceToday()
     val reduce = prefersReducedMotion()
-    val settle = remember { Animatable(if (!nested) 0f else 1f) }
+    val settle = remember { Animatable(if (animateEntry) 0f else 1f) }
     LaunchedEffect(Unit) {
-        if (!nested) settle.animateTo(1f, mochySpring(reduce))
+        if (animateEntry) settle.animateTo(1f, mochySpring(reduce))
     }
     val frame = if (nested) Modifier.fillMaxWidth().background(colors.surface) else Modifier.fillMaxWidth().paper(colors, raised)
     SwipeCard(task.done, true, groupColor, onGroup, colors, nested, gesturesEnabled = !raised, onComplete = onToggle, onOpen = onOpen, onWontDo = onWontDo) {
@@ -3671,8 +3715,6 @@ private fun RowScope.ModeIcon(icon: ImageVector, label: String, selected: Boolea
     }
 }
 
-internal data class TaskFace(val task: TaskItem, val late: Boolean, val anytime: Boolean)
-
 internal data class StackBand<T>(val id: String, val name: String, val color: String?, val items: List<T>)
 
 internal fun <T> stackBands(items: List<T>, projects: List<Project>, habit: Boolean, projectOf: (T) -> Project?): List<StackBand<T>> {
@@ -3698,9 +3740,16 @@ internal fun <T> stackBands(items: List<T>, projects: List<Project>, habit: Bool
 
 @Composable
 private fun GroupShell(name: String, color: String?, count: Int, colors: TaskoColors, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val divider = Color.White.copy(alpha = 0.08f)
-    val dot = color?.let(::parseHex) ?: colors.faint
     Column(modifier.fillMaxWidth().paper(colors)) {
+        GroupHeading(name, color, count, colors)
+        content()
+    }
+}
+
+@Composable
+private fun GroupHeading(name: String, color: String?, count: Int, colors: TaskoColors, modifier: Modifier = Modifier) {
+    val dot = color?.let(::parseHex) ?: colors.faint
+    Column(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -3710,87 +3759,52 @@ private fun GroupShell(name: String, color: String?, count: Int, colors: TaskoCo
             Text(name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = (-0.1).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(count.toString(), color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(divider))
-        content()
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
     }
 }
 
 @Composable
-internal fun TaskBand(
-    band: StackBand<TaskFace>,
+private fun LazyItemScope.BoardTask(
+    task: TaskItem,
     colors: TaskoColors,
+    dragState: ReorderableLazyListState,
     canDrag: Boolean,
-    onToggle: (TaskItem) -> Unit,
-    onReorder: (List<String>) -> Unit,
-    modifier: Modifier = Modifier,
-    onWontDo: ((TaskItem) -> Unit)? = null,
-    onOpen: (TaskItem) -> Unit,
-) {
-    val open = band.items.filter { !it.task.done }.sortedBy { it.task.position }
-    val finished = band.items.filter { it.task.done }
-    val rule = Color.White.copy(alpha = 0.08f)
-    GroupShell(band.name, band.color, band.items.size, colors, modifier) {
-        if (open.isNotEmpty()) {
-            TaskReorder(open.map { it.task }, colors, canDrag && open.size > 1, nested = true, spaced = false, anytime = false, onToggle, onReorder, Modifier, onWontDo) { onOpen(it) }
-        }
-        finished.forEachIndexed { index, face ->
-            if (open.isNotEmpty() || index > 0) Box(Modifier.padding(start = 48.dp).fillMaxWidth().height(1.dp).background(rule))
-            TaskCard(face.task, colors, false, face.late, { onToggle(face.task) }, nested = true, anytime = face.anytime, onWontDo = onWontDo?.let { fn -> { fn(face.task) } }) { onOpen(face.task) }
-        }
-    }
-}
-
-@Composable
-internal fun TaskReorder(
-    tasks: List<TaskItem>,
-    colors: TaskoColors,
-    canDrag: Boolean,
-    nested: Boolean,
-    spaced: Boolean,
+    grouped: Boolean = false,
+    lastInGroup: Boolean = false,
+    divider: Boolean = false,
     anytime: Boolean,
-    onToggle: (TaskItem) -> Unit,
-    onReorder: (List<String>) -> Unit,
-    modifier: Modifier = Modifier,
-    onWontDo: ((TaskItem) -> Unit)? = null,
-    onOpen: (TaskItem) -> Unit,
+    reduceMotion: Boolean,
+    onDragStopped: () -> Unit,
+    onToggle: () -> Unit,
+    onWontDo: (() -> Unit)?,
+    onOpen: () -> Unit,
 ) {
-    var rows by remember { mutableStateOf(tasks) }
-    LaunchedEffect(tasks) { rows = tasks }
     val view = LocalView.current
-    val rule = Color.White.copy(alpha = 0.08f)
-    ReorderableColumn(
-        list = rows,
-        onSettle = { from, to ->
-            if (from == to) return@ReorderableColumn
-            val next = rows.toMutableList().apply { add(to, removeAt(from)) }
-            rows = next
-            onReorder(next.map { it.id })
-        },
-        onMove = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
-        verticalArrangement = if (spaced) Arrangement.spacedBy(8.dp) else Arrangement.Top,
-        modifier = modifier.fillMaxWidth(),
-    ) { index, task, isDragging ->
-        key(task.id) {
-            ReorderableItem {
-                if (nested && index > 0) Box(Modifier.padding(start = 48.dp).fillMaxWidth().height(1.dp).background(rule))
-                TaskCard(
-                    task,
-                    colors,
-                    false,
-                    false,
-                    { onToggle(task) },
-                    modifier = Modifier.zIndex(if (isDragging) 1f else 0f),
-                    gesture = Modifier.longPressDraggableHandle(
-                        enabled = canDrag,
-                        onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
-                        onDragStopped = {},
-                    ),
-                    raised = isDragging,
-                    nested = nested,
-                    anytime = anytime || task.dueOn == null,
-                    onWontDo = onWontDo?.let { fn -> { fn(task) } },
-                ) { onOpen(task) }
+    ReorderableItem(
+        state = dragState,
+        key = task.id,
+        enabled = canDrag,
+        animateItemModifier = settle(reduceMotion),
+    ) { dragging ->
+        val frame = Modifier
+            .padding(bottom = if (!grouped || lastInGroup) 8.dp else 0.dp)
+            .then(if (lastInGroup && !dragging) Modifier.clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)) else Modifier)
+        Column(frame.fillMaxWidth()) {
+            if (divider) {
+                Box(Modifier.fillMaxWidth().background(colors.surface)) {
+                    Box(Modifier.padding(start = 48.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+                }
             }
+            TaskCard(
+                task, colors, showGroup = false, late = false, onToggle = onToggle,
+                gesture = Modifier.longPressDraggableHandle(
+                    enabled = canDrag,
+                    onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
+                    onDragStopped = onDragStopped,
+                ),
+                raised = dragging, nested = grouped, anytime = anytime, animateEntry = false,
+                onWontDo = onWontDo, onOpen = onOpen,
+            )
         }
     }
 }

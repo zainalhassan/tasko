@@ -6,7 +6,6 @@ import app.tasko.data.HabitItem
 import app.tasko.data.LocalStore
 import app.tasko.data.Prefs
 import app.tasko.data.TaskItem
-import java.io.IOException
 import java.util.UUID
 import org.json.JSONObject
 
@@ -40,10 +39,11 @@ object WidgetActions {
         val id = UUID.randomUUID().toString()
         val today = Api.deviceToday()
         try {
+            LocalStore.requireSynced(context)
             if (kind == "habit") Api.createHabit(base, clean, null, null, repeat = "daily", id = id)
             else Api.createTask(base, clean, null, null, today, id = id)
         } catch (error: Exception) {
-            if (error is IOException && error !is Api.ApiException) {
+            if (Api.isUnavailable(error)) {
                 if (kind == "habit") {
                     LocalStore.enqueue(context, "createHabit", habitBody(id, clean))
                     val board = LocalStore.load(context)
@@ -88,9 +88,10 @@ object WidgetActions {
         val base = Prefs.baseUrl(context)
         if (base.isBlank()) return
         try {
+            LocalStore.requireSynced(context)
             online()
         } catch (error: Exception) {
-            if (error is IOException && error !is Api.ApiException) offline()
+            if (Api.isUnavailable(error)) offline()
         } finally {
             TaskoWidgetProvider.refresh(context)
         }

@@ -255,6 +255,12 @@ object Api {
 
     class ApiException(val code: Int, message: String) : IOException(message)
 
+    fun isUnavailable(error: Exception): Boolean = when (error) {
+        is ApiException -> error.code == 408 || error.code == 429 || error.code in 500..599
+        is IOException -> true
+        else -> false
+    }
+
     private fun taskBody(title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null, doneWhen: String? = "anyone"): JSONObject {
         val body = JSONObject()
             .put("title", title)
@@ -292,8 +298,8 @@ object Api {
         val connection = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
-            connection.connectTimeout = 15000
-            connection.readTimeout = 30000
+            connection.connectTimeout = 4000
+            connection.readTimeout = 10000
             connection.setRequestProperty("accept", "application/json")
             if (!token.isNullOrBlank()) connection.setRequestProperty("authorization", "Bearer $token")
             if (body != null) {
@@ -319,7 +325,7 @@ object Api {
         } catch (error: ApiException) {
             throw error
         } catch (error: IOException) {
-            throw ApiException(0, error.message?.ifBlank { null } ?: "Can't reach Tasko.")
+            throw IOException("Can't reach Tasko.", error)
         } finally {
             connection.disconnect()
         }

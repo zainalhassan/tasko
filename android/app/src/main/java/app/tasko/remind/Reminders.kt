@@ -19,7 +19,6 @@ import app.tasko.data.Api
 import app.tasko.data.HabitItem
 import app.tasko.data.LocalStore
 import app.tasko.data.Prefs
-import java.io.IOException
 import app.tasko.data.REMIND_EARLY
 import app.tasko.data.TaskItem
 import app.tasko.data.clockLabel
@@ -253,10 +252,11 @@ private fun finish(context: Context, shot: Shot) {
         return
     }
     try {
+        LocalStore.requireSynced(context)
         if (shot.kind == "habit") Api.markHabitDone(base, shot.id, shot.anchor)
         else if (Api.tasks(base, null, null, "open", "any").any { it.id == shot.id }) Api.toggleTask(base, shot.id)
     } catch (error: Exception) {
-        if (error !is IOException || error is Api.ApiException) {
+        if (!Api.isUnavailable(error)) {
             synchronized(gate) { show(context, shot, "Couldn't reach Tasko.") }
             return
         }
@@ -280,10 +280,11 @@ private fun aside(context: Context, shot: Shot) {
         return
     }
     try {
+        LocalStore.requireSynced(context)
         if (shot.kind == "habit") Api.archiveHabit(base, shot.id, true)
         else Api.wontDoTask(base, shot.id, true)
     } catch (error: Exception) {
-        if (error !is IOException || error is Api.ApiException) {
+        if (!Api.isUnavailable(error)) {
             synchronized(gate) { show(context, shot, "Couldn't reach Tasko.") }
             return
         }
@@ -314,6 +315,7 @@ private fun clearShot(context: Context, shot: Shot, doneHabit: Boolean) {
 
 private fun refreshAfterAction(context: Context, base: String) {
     try {
+        LocalStore.requireSynced(context)
         val tasks = Api.tasks(base, null, null, "open", "any")
         val habits = Api.habits(base, null, null, "open") + Api.habits(base, null, null, "done")
         ReminderScheduler.publish(context, tasks, habits)

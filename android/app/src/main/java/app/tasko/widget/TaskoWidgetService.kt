@@ -48,16 +48,17 @@ class TaskoWidgetService : RemoteViewsService() {
             }
             val today = Api.deviceToday()
             val payload = try {
+                LocalStore.requireSynced(context)
                 val remote = Api.widget(base, today)
                 remote.copy(tasks = withFinished(base, today, remote.tasks))
             } catch (_: Exception) {
-                val saved = LocalStore.widget(context, today)
-                if (saved.tasks.isEmpty() && saved.habits.isEmpty()) {
+                val saved = LocalStore.load(context)
+                if (saved == null) {
                     rows.add(Row.Tabs)
                     rows.add(Row.Message("Can't reach the server."))
                     return
                 }
-                saved
+                LocalStore.widget(saved, today)
             }
             show(payload)
         }

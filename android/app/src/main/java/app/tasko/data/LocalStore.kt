@@ -1,6 +1,9 @@
 package app.tasko.data
 
 import android.content.Context
+import android.util.AtomicFile
+import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,6 +12,9 @@ object LocalStore {
     private const val BOARD = "tasko-board.json"
     private const val OUTBOX = "tasko-outbox.json"
     private const val TASK_ORDER = "tasko-task-order.json"
+    private val outboxLock = Any()
+    private val flushLock = Any()
+    private val fileLock = Any()
 
     data class Board(
         val projects: List<Project>,
@@ -76,33 +82,47 @@ object LocalStore {
         write(context, TASK_ORDER, JSONArray(ids).toString())
     }
 
-    fun clearTaskOrder(context: Context) {
-        context.deleteFile(TASK_ORDER)
+    fun clearTaskOrder(context: Context) = synchronized(fileLock) {
+        AtomicFile(File(context.filesDir, TASK_ORDER)).delete()
     }
 
-    fun enqueue(context: Context, kind: String, body: JSONObject) {
+    fun enqueue(context: Context, kind: String, body: JSONObject) = synchronized(outboxLock) {
         val box = readBox(context)
         box.put(JSONObject().put("kind", kind).put("body", body))
         write(context, OUTBOX, box.toString())
+        OutboxSync.schedule(context)
     }
 
-    fun flush(context: Context, base: String): Boolean {
-        val box = readBox(context)
-        var index = 0
-        while (index < box.length()) {
-            val op = box.getJSONObject(index)
+    fun hasPendingChanges(context: Context): Boolean = synchronized(outboxLock) {
+        readBox(context).length() > 0
+    }
+
+    fun schedulePendingSync(context: Context) = synchronized(outboxLock) {
+        if (hasPendingChanges(context)) OutboxSync.schedule(context)
+        else OutboxSync.cancel(context)
+    }
+
+    fun requireSynced(context: Context) {
+        if (hasPendingChanges(context)) throw IOException("Changes are waiting to sync.")
+    }
+
+    fun flush(context: Context, base: String) = synchronized(flushLock) {
+        while (true) {
+            val op = synchronized(outboxLock) { readBox(context).optJSONObject(0) } ?: break
             try {
                 play(base, op.getString("kind"), op.getJSONObject("body"))
-                box.remove(index)
             } catch (error: Api.ApiException) {
-                box.remove(index)
-            } catch (_: Exception) {
+                if (Api.isUnavailable(error) || error.code == 401) return@synchronized false
+            } catch (_: IOException) {
+                return@synchronized false
+            }
+            synchronized(outboxLock) {
+                val box = readBox(context)
+                box.remove(0)
                 write(context, OUTBOX, box.toString())
-                return false
             }
         }
-        write(context, OUTBOX, box.toString())
-        return true
+        true
     }
 
     fun markTask(context: Context, id: String, done: Boolean) {
@@ -162,8 +182,7 @@ object LocalStore {
         save(context, board.copy(habits = board.habits.mark(), rosterHabits = board.rosterHabits.mark()))
     }
 
-    fun widget(context: Context, date: String): WidgetPayload {
-        val board = load(context) ?: return WidgetPayload(date, emptyList(), emptyList())
+    fun widget(board: Board, date: String): WidgetPayload {
         val open = board.rosterOpen.filter { task -> task.dueOn != null && task.dueOn <= date }
         val finished = board.rosterDone.filter { task -> task.dueOn == date }
         val tasks = (open + finished).distinctBy { it.id }.sortedWith(compareBy<TaskItem> { it.done }.thenBy { it.dueOn }.thenBy { it.position }.thenBy { it.title.lowercase() }).map { task ->
@@ -259,14 +278,23 @@ object LocalStore {
         }
     }
 
-    private fun read(context: Context, name: String): String? =
+    private fun read(context: Context, name: String): String? = synchronized(fileLock) {
         try {
-            context.openFileInput(name).bufferedReader().use { it.readText() }
+            AtomicFile(File(context.filesDir, name)).openRead().bufferedReader().use { it.readText() }
         } catch (_: Exception) {
             null
         }
+    }
 
-    private fun write(context: Context, name: String, value: String) {
-        context.openFileOutput(name, Context.MODE_PRIVATE).bufferedWriter().use { it.write(value) }
+    private fun write(context: Context, name: String, value: String) = synchronized(fileLock) {
+        val file = AtomicFile(File(context.filesDir, name))
+        val stream = file.startWrite()
+        try {
+            stream.write(value.toByteArray(Charsets.UTF_8))
+            file.finishWrite(stream)
+        } catch (error: IOException) {
+            file.failWrite(stream)
+            throw error
+        }
     }
 }
