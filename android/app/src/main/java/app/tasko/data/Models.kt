@@ -35,6 +35,7 @@ data class TaskItem(
     val startOn: String? = null,
     val done: Boolean,
     val wontDo: Boolean = false,
+    val doneWhen: String = "anyone",
     val project: Project?,
     val category: Category?,
     val priority: Int = 0,
@@ -43,6 +44,7 @@ data class TaskItem(
     val remindAt: String? = null,
     val remindEarly: Int? = null,
     val assignee: Partner? = null,
+    val partners: List<Partner> = emptyList(),
     val subtasks: List<TaskItem> = emptyList(),
     val position: Int = 0,
 )
@@ -51,6 +53,7 @@ data class HabitItem(
     val id: String,
     val title: String,
     val doneToday: Boolean,
+    val doneWhen: String = "anyone",
     val project: Project?,
     val category: Category?,
     val streak: Int = 0,

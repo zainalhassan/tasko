@@ -1277,6 +1277,7 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
             StrikeTitle(task.title, task.done, titleColor)
             val detail = listOfNotNull(
                 task.assignee?.name,
+                task.partners.takeIf { it.isNotEmpty() }?.joinToString("  ·  ") { "${it.name} ${if (it.doneToday) "done" else "not yet"}" },
                 task.subtasks.takeIf { it.isNotEmpty() }?.let { steps -> "${steps.count { it.done }} of ${steps.size}" },
             )
             if (detail.isNotEmpty()) Text(detail.joinToString("  ·  "), color = colors.muted, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2030,7 +2031,7 @@ private fun Together(model: TaskoModel, habit: HabitItem, colors: TaskoColors) {
     Spacer(Modifier.height(16.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.sunken).padding(14.dp)) {
     Text("With", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-    Text("Each person keeps their own streak.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+    Text(when (habit.doneWhen) { "everyone" -> "Everyone needs to check for this to count." ; "anyone" -> "Anyone checking finishes it for the group." ; else -> "Each person keeps their own streak." }, color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
     habit.partners.forEach { person ->
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(person.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -2104,6 +2105,7 @@ private fun ComposerSheet(
     var pickingTime by remember { mutableStateOf(false) }
     var gapCount by remember(task?.id, habit?.id) { mutableIntStateOf(intervalOf(task?.repeat ?: habit?.repeat)?.count ?: 2) }
     var assignee by remember(task?.id) { mutableStateOf(task?.assignee) }
+    var doneWhen by remember(task?.id, habit?.id) { mutableStateOf(task?.doneWhen ?: habit?.doneWhen ?: "anyone") }
     var steps by remember(task?.id) {
         mutableStateOf<List<StepLine>>(task?.subtasks?.map { step -> StepLine(step.id, step.id, step.title) }.orEmpty())
     }
@@ -2197,17 +2199,15 @@ private fun ComposerSheet(
         else -> colors.faint
     }
     val groupName = allowed.find { it.id == projectId }?.name ?: "Inbox"
-    if (kind == "task") {
+    LaunchedEffect(kind, projectId) {
         val groupId = projectId
-        LaunchedEffect(groupId) {
-            if (groupId.isNullOrBlank()) {
-                people = emptyList()
-                assignee = null
-            } else {
-                val loaded = model.people(groupId)
-                people = loaded
-                if (loaded.isNotEmpty() && loaded.none { it.id == assignee?.id }) assignee = null
-            }
+        if (groupId.isNullOrBlank()) {
+            people = emptyList()
+            if (kind == "task") assignee = null
+        } else {
+            val loaded = model.people(groupId)
+            people = loaded
+            if (kind == "task" && loaded.isNotEmpty() && loaded.none { it.id == assignee?.id }) assignee = null
         }
     }
     Column(Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 2.dp)) {
@@ -2454,6 +2454,41 @@ private fun ComposerSheet(
                     }
                 }
             }
+            if (people.size > 1 || habit?.partners?.isNotEmpty() == true) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+                DetailRow(PersonMark, "Done when", when (doneWhen) {
+                    "everyone" -> "Everyone"
+                    "each" -> "Each of us"
+                    else -> "Anyone"
+                }, tone, panel == "doneWhen", colors) { panel = if (panel == "doneWhen") null else "doneWhen" }
+                Chooser(panel == "doneWhen") {
+                    Column(Modifier.fillMaxWidth().background(colors.sunken).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        ChipRow(listOf("Anyone", "Everyone", "Each of us"), when (doneWhen) {
+                            "everyone" -> "Everyone"
+                            "each" -> "Each of us"
+                            else -> "Anyone"
+                        }, tone, onTone, colors) { label ->
+                            doneWhen = when (label) {
+                                "Everyone" -> "everyone"
+                                "Each of us" -> "each"
+                                else -> "anyone"
+                            }
+                            panel = null
+                        }
+                        Text(
+                            when (doneWhen) {
+                                "everyone" -> "Counts done only when every partner has checked."
+                                "each" -> "Each person marks themselves. You can see each other."
+                                else -> "The first partner to check finishes it for everyone."
+                            },
+                            color = colors.muted,
+                            fontFamily = Plex,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                        )
+                    }
+                }
+            }
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
             DetailRow(BellMark, "Remind", remindLabel(remindAt, remindEarly) ?: "Off", tone, panel == "remind", colors) { panel = if (panel == "remind") null else "remind" }
             Chooser(panel == "remind") {
@@ -2491,8 +2526,8 @@ private fun ComposerSheet(
         Text(if (task != null || habit != null) "Save" else "Add", color = onTone, fontFamily = Plex, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tone.copy(alpha = if (title.isBlank()) 0.4f else 1f)).clickable(enabled = title.isNotBlank()) {
             view.pulse(HapticFeedbackConstants.CONFIRM)
             scope.launch {
-                val error = if (kind == "habit") model.saveHabit(title, projectId, null, habit?.category?.id, null, categoryColors.first(), priority, notes.ifBlank { null }, schedule ?: "daily", remindAt, remindEarly)
-                else model.saveTask(title, projectId, null, task?.category?.id, null, categoryColors.first(), if (remindAt != null && dueOn == null) day else dueOn, priority, storedNote(notes), repeat, remindAt, remindEarly, assignee, stepPairs, removedSteps, if (kind == "task") startOn else null)
+                val error = if (kind == "habit") model.saveHabit(title, projectId, null, habit?.category?.id, null, categoryColors.first(), priority, notes.ifBlank { null }, schedule ?: "daily", remindAt, remindEarly, doneWhen = doneWhen)
+                else model.saveTask(title, projectId, null, task?.category?.id, null, categoryColors.first(), if (remindAt != null && dueOn == null) day else dueOn, priority, storedNote(notes), repeat, remindAt, remindEarly, assignee, stepPairs, removedSteps, if (kind == "task") startOn else null, doneWhen = doneWhen)
                 message = error.orEmpty()
             }
         }.padding(vertical = 14.dp))

@@ -631,7 +631,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun saveTask(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assignee: Partner? = null, steps: List<Pair<String?, String>> = emptyList(), removed: List<String> = emptyList(), startOn: String? = null): String? {
+    suspend fun saveTask(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assignee: Partner? = null, steps: List<Pair<String?, String>> = emptyList(), removed: List<String> = emptyList(), startOn: String? = null, doneWhen: String = "anyone"): String? {
         val editing = state.editingTaskId
         val freshId = editing ?: UUID.randomUUID().toString()
         return try {
@@ -643,9 +643,9 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                     else -> categoryId
                 }
                 val saved = if (editing == null) {
-                    Api.createTask(base, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, id = freshId, assigneeId = assignee?.id, startOn = startOn)
+                    Api.createTask(base, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, id = freshId, assigneeId = assignee?.id, startOn = startOn, doneWhen = doneWhen)
                 } else {
-                    Api.updateTask(base, editing, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = assignee?.id, setAssignee = true, startOn = startOn)
+                    Api.updateTask(base, editing, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = assignee?.id, setAssignee = true, startOn = startOn, doneWhen = doneWhen)
                 }
                 if ((editing == null && saved.id != freshId) || (assignee != null && saved.assignee?.id != assignee.id)) return@withContext true
                 removed.forEach { Api.deleteTask(base, it) }
@@ -691,6 +691,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 title = title,
                 dueOn = dueOn,
                 done = existing?.done ?: false,
+                doneWhen = doneWhen,
                 project = project,
                 category = category,
                 priority = priority,
@@ -699,6 +700,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 remindAt = remindAt,
                 remindEarly = remindEarly,
                 assignee = assignee,
+                partners = existing?.partners ?: emptyList(),
                 subtasks = kids,
                 position = existing?.position ?: ((state.rosterOpen.maxOfOrNull { it.position } ?: -1) + 1),
             )
@@ -706,7 +708,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 val saved = LocalStore.taskOrder(getApplication())
                 if (saved.isNotEmpty() && freshId !in saved) LocalStore.saveTaskOrder(getApplication(), saved + freshId)
             }
-            val op = taskOp(freshId, title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assignee?.id, null, editing != null, startOn)
+            val op = taskOp(freshId, title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assignee?.id, null, editing != null, startOn, doneWhen)
             LocalStore.enqueue(getApplication(), if (editing == null) "createTask" else "updateTask", op)
             removed.forEach { LocalStore.enqueue(getApplication(), "deleteTask", JSONObject().put("id", it)) }
             kids.filter { step -> existing?.subtasks?.none { it.id == step.id } != false }.forEach { step ->
@@ -722,7 +724,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun saveHabit(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null): String? {
+    suspend fun saveHabit(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, doneWhen: String = "anyone"): String? {
         val editing = state.editingHabitId
         return try {
             val saved = withContext(Dispatchers.IO) {
@@ -736,8 +738,8 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                     else -> categoryId
                 }
                 val habitId = editing ?: UUID.randomUUID().toString()
-                if (editing == null) Api.createHabit(base, title, project, category, priority, notes, repeat, remindAt, remindEarly, id = habitId)
-                else Api.updateHabit(base, editing, title, project, category, priority, notes, repeat, remindAt, remindEarly)
+                if (editing == null) Api.createHabit(base, title, project, category, priority, notes, repeat, remindAt, remindEarly, id = habitId, doneWhen = doneWhen)
+                else Api.updateHabit(base, editing, title, project, category, priority, notes, repeat, remindAt, remindEarly, doneWhen = doneWhen)
             }
             dropInFlight()
             upsertHabit(saved)
@@ -753,6 +755,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 id = habitId,
                 title = title,
                 doneToday = existing?.doneToday ?: false,
+                doneWhen = doneWhen,
                 project = state.projects.find { it.id == projectId },
                 category = state.categories.find { it.id == categoryId },
                 streak = existing?.streak ?: 0,
@@ -767,7 +770,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 mine = existing?.mine ?: true,
                 partners = existing?.partners ?: emptyList(),
             )
-            LocalStore.enqueue(getApplication(), if (editing == null) "createHabit" else "updateHabit", habitOp(habitId, title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly))
+            LocalStore.enqueue(getApplication(), if (editing == null) "createHabit" else "updateHabit", habitOp(habitId, title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly, doneWhen))
             dropInFlight()
             upsertHabit(item)
             closeSheet()
@@ -1009,7 +1012,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    private fun taskOp(id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, assigneeId: String?, parentId: String?, setAssignee: Boolean, startOn: String? = null) =
+    private fun taskOp(id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, assigneeId: String?, parentId: String?, setAssignee: Boolean, startOn: String? = null, doneWhen: String? = null) =
         JSONObject()
             .put("id", id)
             .put("title", title)
@@ -1025,8 +1028,9 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             .put("assigneeId", assigneeId ?: JSONObject.NULL)
             .put("parentId", parentId ?: JSONObject.NULL)
             .put("setAssignee", setAssignee)
+            .also { if (doneWhen != null) it.put("doneWhen", doneWhen) }
 
-    private fun habitOp(id: String, title: String, projectId: String?, categoryId: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?) =
+    private fun habitOp(id: String, title: String, projectId: String?, categoryId: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, doneWhen: String? = null) =
         JSONObject()
             .put("id", id)
             .put("title", title)
@@ -1037,6 +1041,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             .put("repeat", repeat ?: "daily")
             .put("remindAt", remindAt ?: JSONObject.NULL)
             .put("remindEarly", remindEarly ?: JSONObject.NULL)
+            .also { if (doneWhen != null) it.put("doneWhen", doneWhen) }
 
     private fun base(): String {
         Api.attach(getApplication())

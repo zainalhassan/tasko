@@ -122,11 +122,11 @@ object Api {
         request(base, "DELETE", "/api/categories/${encode(id)}")
     }
 
-    fun createTask(base: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null): TaskItem =
-        task(JSONObject(request(base, "POST", "/api/tasks", taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, id, parentId, assigneeId, startOn))))
+    fun createTask(base: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null, doneWhen: String = "anyone"): TaskItem =
+        task(JSONObject(request(base, "POST", "/api/tasks", taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, id, parentId, assigneeId, startOn, doneWhen))))
 
-    fun updateTask(base: String, id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assigneeId: String? = null, setAssignee: Boolean = false, startOn: String? = null): TaskItem {
-        val body = taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = if (setAssignee) assigneeId else null)
+    fun updateTask(base: String, id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assigneeId: String? = null, setAssignee: Boolean = false, startOn: String? = null, doneWhen: String? = null): TaskItem {
+        val body = taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = if (setAssignee) assigneeId else null, startOn = startOn, doneWhen = doneWhen)
         if (setAssignee) body.put("assigneeId", assigneeId ?: JSONObject.NULL)
         body.put("startOn", startOn ?: JSONObject.NULL)
         return task(JSONObject(request(base, "PATCH", "/api/tasks/${encode(id)}", body)))
@@ -200,14 +200,14 @@ object Api {
         request(base, "DELETE", "/api/tasks/${encode(id)}")
     }
 
-    fun createHabit(base: String, title: String, projectId: String?, categoryId: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null): HabitItem {
-        val body = habitBody(title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly)
+    fun createHabit(base: String, title: String, projectId: String?, categoryId: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null, doneWhen: String = "anyone"): HabitItem {
+        val body = habitBody(title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly, doneWhen)
         if (id != null) body.put("id", id)
         return habit(JSONObject(request(base, "POST", "/api/habits", body)))
     }
 
-    fun updateHabit(base: String, id: String, title: String, projectId: String?, categoryId: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null): HabitItem =
-        habit(JSONObject(request(base, "PATCH", "/api/habits/${encode(id)}${query("today" to deviceToday())}", habitBody(title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly))))
+    fun updateHabit(base: String, id: String, title: String, projectId: String?, categoryId: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, doneWhen: String? = null): HabitItem =
+        habit(JSONObject(request(base, "PATCH", "/api/habits/${encode(id)}${query("today" to deviceToday())}", habitBody(title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly, doneWhen))))
 
     fun archiveHabit(base: String, id: String, archived: Boolean): HabitItem =
         habit(JSONObject(request(base, "PATCH", "/api/habits/${encode(id)}${query("today" to deviceToday())}", JSONObject().put("archived", archived))))
@@ -255,7 +255,7 @@ object Api {
 
     class ApiException(val code: Int, message: String) : IOException(message)
 
-    private fun taskBody(title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null): JSONObject {
+    private fun taskBody(title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null, doneWhen: String? = "anyone"): JSONObject {
         val body = JSONObject()
             .put("title", title)
             .put("projectId", projectId ?: JSONObject.NULL)
@@ -266,6 +266,7 @@ object Api {
             .put("repeat", repeat ?: JSONObject.NULL)
             .put("remindAt", remindAt ?: JSONObject.NULL)
             .put("remindEarly", remindEarly ?: JSONObject.NULL)
+        if (doneWhen != null) body.put("doneWhen", doneWhen)
         if (id != null) body.put("id", id)
         if (parentId != null) body.put("parentId", parentId)
         if (assigneeId != null) body.put("assigneeId", assigneeId)
@@ -273,8 +274,8 @@ object Api {
         return body
     }
 
-    private fun habitBody(title: String, projectId: String?, categoryId: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?): JSONObject =
-        JSONObject()
+    private fun habitBody(title: String, projectId: String?, categoryId: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, doneWhen: String? = "anyone"): JSONObject {
+        val body = JSONObject()
             .put("title", title)
             .put("projectId", projectId ?: JSONObject.NULL)
             .put("categoryId", categoryId ?: JSONObject.NULL)
@@ -283,6 +284,9 @@ object Api {
             .put("repeat", repeat ?: "daily")
             .put("remindAt", remindAt ?: JSONObject.NULL)
             .put("remindEarly", remindEarly ?: JSONObject.NULL)
+        if (doneWhen != null) body.put("doneWhen", doneWhen)
+        return body
+    }
 
     private fun request(base: String, method: String, path: String, body: JSONObject? = null, token: String? = session): String {
         val connection = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
@@ -376,6 +380,7 @@ object Api {
         startOn = json.optStringOrNull("startOn"),
         done = json.optBoolean("done"),
         wontDo = json.optBoolean("wontDo"),
+        doneWhen = json.optString("doneWhen", "anyone"),
         project = json.optJSONObject("project")?.let(::project),
         category = json.optJSONObject("category")?.let(::category),
         priority = json.optInt("priority", 0),
@@ -384,6 +389,7 @@ object Api {
         remindAt = json.optStringOrNull("remindAt"),
         remindEarly = if (json.isNull("remindEarly")) null else json.optInt("remindEarly"),
         assignee = json.optJSONObject("assignee")?.let(::partner),
+        partners = json.optJSONArray("partners")?.let { list -> List(list.length()) { partner(list.getJSONObject(it)) } } ?: emptyList(),
         subtasks = json.optJSONArray("subtasks")?.let { list -> List(list.length()) { task(list.getJSONObject(it)) } } ?: emptyList(),
         position = json.optInt("position", 0),
     )
@@ -392,6 +398,7 @@ object Api {
         id = json.getString("id"),
         title = json.getString("title"),
         doneToday = json.optBoolean("doneToday"),
+        doneWhen = json.optString("doneWhen", "anyone"),
         project = json.optJSONObject("project")?.let(::project),
         category = json.optJSONObject("category")?.let(::category),
         streak = json.optInt("streak", 0),
@@ -443,6 +450,7 @@ object Api {
         .put("startOn", task.startOn ?: JSONObject.NULL)
         .put("done", task.done)
         .put("wontDo", task.wontDo)
+        .put("doneWhen", task.doneWhen)
         .put("project", task.project?.let(::writeProject) ?: JSONObject.NULL)
         .put("category", task.category?.let(::writeCategory) ?: JSONObject.NULL)
         .put("priority", task.priority)
@@ -451,6 +459,7 @@ object Api {
         .put("remindAt", task.remindAt ?: JSONObject.NULL)
         .put("remindEarly", task.remindEarly ?: JSONObject.NULL)
         .put("assignee", task.assignee?.let(::writePartner) ?: JSONObject.NULL)
+        .put("partners", org.json.JSONArray(task.partners.map { writePartner(it) }))
         .put("subtasks", org.json.JSONArray(task.subtasks.map { writeTask(it) }))
         .put("position", task.position)
 
@@ -458,6 +467,7 @@ object Api {
         .put("id", habit.id)
         .put("title", habit.title)
         .put("doneToday", habit.doneToday)
+        .put("doneWhen", habit.doneWhen)
         .put("project", habit.project?.let(::writeProject) ?: JSONObject.NULL)
         .put("category", habit.category?.let(::writeCategory) ?: JSONObject.NULL)
         .put("streak", habit.streak)

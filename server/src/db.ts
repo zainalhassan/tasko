@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 export type GroupKind = "task" | "habit";
 export const groupColors = ["#C05638", "#31436F", "#2F6A4E", "#8A4B3C", "#5C4A78", "#8A6A2A", "#3E5C68", "#6E655C"];
 export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; mine?: boolean };
+export type DoneWhen = "anyone" | "everyone" | "each";
 export type HabitPartner = { id: string; username: string; name: string; doneToday: boolean; streak: number };
 export type Category = { id: string; name: string; color: string };
 export type Task = {
@@ -15,6 +16,7 @@ export type Task = {
   startOn: string | null;
   done: boolean;
   wontDo: boolean;
+  doneWhen: DoneWhen;
   priority: number;
   notes: string | null;
   repeat: string | null;
@@ -23,6 +25,7 @@ export type Task = {
   project: Project | null;
   category: Category | null;
   assignee: { id: string; username: string; name: string } | null;
+  partners: HabitPartner[];
   subtasks: Task[];
   position: number;
 };
@@ -30,6 +33,7 @@ export type Habit = {
   id: string;
   title: string;
   doneToday: boolean;
+  doneWhen: DoneWhen;
   priority: number;
   notes: string | null;
   repeat: string | null;
@@ -46,6 +50,12 @@ export type Habit = {
   mine: boolean;
   partners: HabitPartner[];
 };
+
+export function normalizeDoneWhen(value: unknown, fallback: DoneWhen = "anyone"): DoneWhen | null {
+  if (value == null || value === "") return fallback;
+  if (value === "anyone" || value === "everyone" || value === "each") return value;
+  return null;
+}
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const COLOR = /^#[0-9A-Fa-f]{6}$/;
@@ -195,7 +205,19 @@ export function openDatabase(file: string): DatabaseSync {
   ensureColumn(db, "tasks", "wont_do", "wont_do INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "tasks", "start_on", "start_on TEXT");
   ensureColumn(db, "tasks", "done_at", "done_at INTEGER");
+  ensureColumn(db, "tasks", "done_when", "done_when TEXT NOT NULL DEFAULT 'anyone'");
+  ensureColumn(db, "habits", "done_when", "done_when TEXT NOT NULL DEFAULT 'anyone'");
   db.exec("UPDATE tasks SET done_at = updated_at WHERE done = 1 AND done_at IS NULL");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS task_marks (
+      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      done_at INTEGER NOT NULL,
+      PRIMARY KEY (task_id, user_id)
+    );
+  `);
+  seedTaskMarks(db);
+  migrateSharedHabitsToEach(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS activity_events (
       id TEXT PRIMARY KEY,
@@ -340,6 +362,27 @@ function ensureColumn(db: DatabaseSync, table: "tasks" | "habits", name: string,
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
   if (columns.some((column) => column.name === name)) return;
   db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+}
+
+function seedTaskMarks(db: DatabaseSync) {
+  db.exec(`
+    INSERT OR IGNORE INTO task_marks (task_id, user_id, done_at)
+    SELECT id, owner_id, COALESCE(done_at, updated_at, created_at)
+    FROM tasks
+    WHERE done = 1 AND ifnull(owner_id, '') != ''
+  `);
+}
+
+/** Existing shared habits were always personal marks — keep that until someone changes Done when. */
+function migrateSharedHabitsToEach(db: DatabaseSync) {
+  db.exec(`
+    UPDATE habits SET done_when = 'each'
+    WHERE ifnull(done_when, 'anyone') = 'anyone'
+      AND (
+        id IN (SELECT habit_id FROM habit_shares)
+        OR project_id IN (SELECT project_id FROM group_shares)
+      )
+  `);
 }
 
 function loosenTasks(db: DatabaseSync) {

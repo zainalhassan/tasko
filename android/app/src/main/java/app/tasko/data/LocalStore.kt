@@ -198,7 +198,7 @@ object LocalStore {
                     base, body.getString("title"), text(body, "projectId"), text(body, "categoryId"), text(body, "dueOn"),
                     body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
                     id = text(body, "id"), parentId = text(body, "parentId"), assigneeId = text(body, "assigneeId"),
-                    startOn = text(body, "startOn"),
+                    startOn = text(body, "startOn"), doneWhen = text(body, "doneWhen") ?: "anyone",
                 )
                 if (text(body, "id") != null && saved.id != text(body, "id")) throw java.io.IOException("The server ignored the task id.")
                 if (text(body, "assigneeId") != null && saved.assignee?.id != text(body, "assigneeId")) throw java.io.IOException("The server ignored the assignee.")
@@ -208,7 +208,7 @@ object LocalStore {
                     base, body.getString("id"), body.getString("title"), text(body, "projectId"), text(body, "categoryId"), text(body, "dueOn"),
                     body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
                     assigneeId = text(body, "assigneeId"), setAssignee = body.optBoolean("setAssignee"),
-                    startOn = text(body, "startOn"),
+                    startOn = text(body, "startOn"), doneWhen = text(body, "doneWhen"),
                 )
                 if (body.optBoolean("setAssignee") && text(body, "assigneeId") != saved.assignee?.id) throw java.io.IOException("The server ignored the assignee.")
             }
@@ -219,13 +219,14 @@ object LocalStore {
                 val saved = Api.createHabit(
                     base, body.getString("title"), text(body, "projectId"), text(body, "categoryId"),
                     body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
-                    id = text(body, "id"),
+                    id = text(body, "id"), doneWhen = text(body, "doneWhen") ?: "anyone",
                 )
                 if (text(body, "id") != null && saved.id != text(body, "id")) throw java.io.IOException("The server ignored the habit id.")
             }
             "updateHabit" -> Api.updateHabit(
                 base, body.getString("id"), body.getString("title"), text(body, "projectId"), text(body, "categoryId"),
                 body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
+                doneWhen = text(body, "doneWhen"),
             )
             "toggleHabit" -> Api.toggleHabit(base, body.getString("id"), body.getString("day"), body.getBoolean("done"))
             "deleteHabit" -> Api.deleteHabit(base, body.getString("id"))
