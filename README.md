@@ -59,7 +59,7 @@ It backs up the app's files and preferences to `backups/`, then runs `adb instal
 
 Add the **Today** widget. It is a real App Widget (`TaskoWidgetProvider`, a list service, and `WidgetClickReceiver`), medium by default (4×2) and resizable.
 
-**Upcoming**, **Timeline**, and **Activity** live under the top-right ⋮ menu with Archived and Settings. The week strip can expand to a month calendar (swipe down or the chevron) while the task and habit list stays visible below. The header shows Tasks or Habits for the current mode; the mode switch is icons. The day title sits with a count and a segmented progress bar whose slices match each group's color and size. Checkboxes use the group's color; Settings → Groups lets you tap a color to change it. Settings → Appearance can turn on a Mochy layout test look. Settings → Reminders has a **Morning agenda** toggle and time, which posts one daily summary of today's tasks and habits from the copy on the phone. Reminder notifications offer Done, one Postpone, and Won't do (sets a task aside or archives a habit).
+**Upcoming**, **Timeline**, and **Activity** live under the top-right ⋮ menu with Archived and Settings. The week strip can expand to a month calendar (swipe down or the chevron) while the task and habit list stays visible below. The header shows Tasks or Habits for the current mode; the mode switch is icons. The day title sits with a count and a segmented progress bar whose slices match each group's color and size. Checkboxes use the group's color; Settings → Groups lets you tap a color to change it. Settings → Reminders has a **Morning agenda** toggle and time, which posts one daily summary of today's tasks and habits from the copy on the phone. Reminder notifications offer Done, one Postpone, and Won't do (sets a task aside or archives a habit).
 
 Search sits next to the ⋮ menu and looks through task and habit titles and notes. Tasko also accepts Android's share and process-text actions, so sharing text from any app opens a new task with that text ready to edit. Swipe settings apply to tasks and habits; both directions can be Done, Won't do (Archive on habits), Open, or Off. A task set aside waits under a "Won't do" section on its day, where a tap restores it.
 
@@ -71,7 +71,7 @@ The browser client is a Progressive Web App. After you deploy this release, open
 
 ## Design
 
-One typeface, IBM Plex Sans (SIL Open Font License, see `android/third_party/ibm-plex/OFL.txt`). Light and dark follow the system. One accent, a calm mint. A category is a color dot and a name. Filters are one chip row: project, category, open/done, today/overdue. A new task or habit is one sheet. An empty screen is one sentence and one action.
+One night canvas (charcoal surfaces, cool task blue, habit mint, apricot today). DM Sans on phone and web. Borderless paper cards. The day home is shared in spirit between Android and the PWA: week/month calendar, group meter, mode pills, overflow destinations, and swipe actions.
 
 ## License
 

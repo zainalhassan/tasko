@@ -1,0 +1,796 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, today, type Habit, type Project, type Task } from "./api";
+import { HabitBand, HabitList, SectionMark, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
+import { DayCalendar, useMarks } from "./calendar";
+import { AddBar, AnytimeToggle, DayPulse, GroupChip, ModePills, OverdueStrip, PostponeDialog, Snackbar, TopBar, type Snack } from "./chrome";
+import { Composer } from "./Composer";
+import { failure, useReminders, useRoster } from "./data";
+import { useStage } from "./gestures";
+import { HabitDetail } from "./HabitDetail";
+import { ActivityPage, SearchPanel, SettingsPage, TimelinePage, UpcomingPage } from "./pages";
+import {
+  ANYTIME_KEY,
+  byPosition,
+  dayName,
+  HABIT_GROUP_KEY,
+  LEGACY_GROUP_KEY,
+  matches,
+  meterBandsFor,
+  readSwipe,
+  readView,
+  shortDate,
+  stackBands,
+  SWIPE_END_KEY,
+  SWIPE_START_KEY,
+  TASK_GROUP_KEY,
+  VIEW_KEY,
+  type SwipeAction,
+  type View,
+} from "./util";
+import { addDays, occursOn } from "../../shared/schedule.ts";
+
+type Sheet =
+  | { kind: "compose"; task?: Task; habit?: Habit; prefer?: "task" | "habit" | "auto"; groupId?: string | null }
+  | { kind: "habit"; habit: Habit };
+type Page = "upcoming" | "timeline" | "activity" | "search" | null;
+type PendingDelete = { project: Project; open: number; done: number; habits: number };
+
+function deleteCopy(pending: PendingDelete): string {
+  const parts: string[] = [];
+  if (pending.open > 0) parts.push(`${pending.open} open ${pending.open === 1 ? "task is" : "tasks are"} still in this group.`);
+  if (pending.done > 0) parts.push("Finished tasks move to Inbox.");
+  if (pending.project.kind === "habit" && pending.habits > 0) {
+    parts.push(`${pending.habits} ${pending.habits === 1 ? "habit is" : "habits are"} in this group.`);
+  } else if (pending.habits > 0) parts.push("Habits in this group move to Inbox.");
+  if (parts.length === 0) parts.push("This group is empty.");
+  return parts.join(" ");
+}
+
+function emptyCopy(view: View, group: string, archive: boolean, completed: boolean): { line: string; hint: string } {
+  const hint = archive || completed ? "They will gather here." : "Add one, or leave the day open.";
+  if (view === "habits") {
+    if (archive) return { line: group === "all" ? "No archived habits." : "None archived in this group.", hint };
+    return { line: group === "all" ? "Nothing scheduled." : "Nothing scheduled in this group.", hint };
+  }
+  if (completed) return { line: group === "all" ? "Nothing finished yet." : "Nothing finished in this group.", hint };
+  if (group === "all") return { line: "The day is clear.", hint };
+  if (group === "inbox") return { line: "Inbox is clear.", hint };
+  return { line: "Nothing in this group.", hint };
+}
+
+export function Home({ name, onName }: { name: string; onName: (name: string) => void }) {
+  const roster = useRoster();
+  const { projects, open, done, wont, deferred, habits, archived, ready, error, reload, setError, setOpen, setDone, setWont, setHabits, setArchived } = roster;
+  const day = today();
+
+  const [view, setView] = useState<View>(() => readView());
+  const [focus, setFocus] = useState(day);
+  const [completed, setCompleted] = useState(false);
+  const [archive, setArchive] = useState(false);
+  const [taskGroup, setTaskGroup] = useState(() => localStorage.getItem(TASK_GROUP_KEY) || localStorage.getItem(LEGACY_GROUP_KEY) || "all");
+  const [habitGroup, setHabitGroup] = useState(() => localStorage.getItem(HABIT_GROUP_KEY) || "all");
+  const [showAnytime, setShowAnytime] = useState(() => localStorage.getItem(ANYTIME_KEY) !== "0");
+  const [swipeStart, setSwipeStart] = useState<SwipeAction>(() => readSwipe(SWIPE_START_KEY, "done"));
+  const [swipeEnd, setSwipeEnd] = useState<SwipeAction>(() => readSwipe(SWIPE_END_KEY, "open"));
+  const [settings, setSettings] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [monthOpen, setMonthOpen] = useState(false);
+  const [page, setPage] = useState<Page>(null);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [pending, setPending] = useState<PendingDelete | null>(null);
+  const [postponing, setPostponing] = useState<Task | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [snack, setSnack] = useState<Snack | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const confirm = useRef<HTMLDialogElement>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const calRef = useRef<HTMLDivElement>(null);
+  const snackId = useRef(0);
+
+  const habitsMode = view === "habits";
+  const group = habitsMode ? habitGroup : taskGroup;
+  const taskProjects = projects.filter((project) => project.kind !== "habit");
+  const habitProjects = projects.filter((project) => project.kind === "habit");
+  const listed = habitsMode ? habitProjects : taskProjects;
+  const inTask = (project: Project | null) => matches(project, taskGroup);
+  const inHabit = (project: Project | null) => matches(project, habitGroup);
+
+  useReminders(open, habits, setNotice);
+
+  const say = useCallback((message: string, action?: { label: string; run: () => void }) => {
+    snackId.current += 1;
+    setSnack({ id: snackId.current, message, action });
+  }, []);
+  const dismissSnack = useCallback(() => setSnack(null), []);
+
+  /* ── sheets & dialogs ── */
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (sheet && !element.open) element.showModal();
+    if (!sheet && element.open) element.close();
+  }, [sheet]);
+  useEffect(() => {
+    const element = confirm.current;
+    if (!element) return;
+    if (pending && !element.open) element.showModal();
+    if (!pending && element.open) element.close();
+  }, [pending]);
+
+  /* ── group persistence (legacy key migration, same as before) ── */
+  useEffect(() => {
+    const legacy = localStorage.getItem(LEGACY_GROUP_KEY);
+    if (!legacy || projects.length === 0) return;
+    const found = projects.find((project) => project.id === legacy);
+    if (found?.kind === "habit") {
+      setHabitGroup(legacy);
+      localStorage.setItem(HABIT_GROUP_KEY, legacy);
+      if (taskGroup === legacy) {
+        setTaskGroup("all");
+        localStorage.setItem(TASK_GROUP_KEY, "all");
+      }
+    }
+    localStorage.removeItem(LEGACY_GROUP_KEY);
+  }, [projects, taskGroup]);
+
+  function chooseGroup(next: string) {
+    if (habitsMode) {
+      setHabitGroup(next);
+      localStorage.setItem(HABIT_GROUP_KEY, next);
+    } else {
+      setTaskGroup(next);
+      localStorage.setItem(TASK_GROUP_KEY, next);
+    }
+  }
+  useEffect(() => {
+    if (group !== "all" && group !== "inbox" && listed.length > 0 && !listed.some((project) => project.id === group)) chooseGroup("all");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [group, projects, view]);
+
+  function chooseView(next: View) {
+    setView(next);
+    setCompleted(false);
+    setMenu(false);
+    if (next !== "habits") setArchive(false);
+    localStorage.setItem(VIEW_KEY, next);
+  }
+  function chooseSwipe(side: "start" | "end", action: SwipeAction) {
+    if (side === "start") {
+      setSwipeStart(action);
+      localStorage.setItem(SWIPE_START_KEY, action);
+    } else {
+      setSwipeEnd(action);
+      localStorage.setItem(SWIPE_END_KEY, action);
+    }
+  }
+  function toggleAnytime() {
+    const next = !showAnytime;
+    setShowAnytime(next);
+    localStorage.setItem(ANYTIME_KEY, next ? "1" : "0");
+  }
+
+  useEffect(() => {
+    if (sheet?.kind !== "habit") return;
+    const next = [...habits, ...archived].find((item) => item.id === sheet.habit.id);
+    if (!next) {
+      if (ready) setSheet(null);
+      return;
+    }
+    const same =
+      next.streak === sheet.habit.streak &&
+      next.best === sheet.habit.best &&
+      next.total === sheet.habit.total &&
+      next.archived === sheet.habit.archived &&
+      next.doneToday === sheet.habit.doneToday &&
+      next.title === sheet.habit.title &&
+      next.remindAt === sheet.habit.remindAt &&
+      next.remindEarly === sheet.habit.remindEarly &&
+      next.repeat === sheet.habit.repeat;
+    if (!same) setSheet({ kind: "habit", habit: next });
+  }, [habits, archived, sheet, ready]);
+
+  /* ── derived day ── */
+  const overdue = open
+    .filter((task) => task.dueOn && task.dueOn < day && inTask(task.project))
+    .sort((a, b) => (a.dueOn! === b.dueOn! ? a.title.localeCompare(b.title) : a.dueOn! < b.dueOn! ? -1 : 1));
+  const dueMap = new Map<string, Task>();
+  for (const task of [...open, ...done]) if (task.dueOn === focus && inTask(task.project)) dueMap.set(task.id, task);
+  const due = [...dueMap.values()].sort((a, b) => Number(a.done) - Number(b.done) || byPosition(a, b));
+  const dueOpen = due.filter((task) => !task.done);
+  const dueDone = due.filter((task) => task.done);
+  const regular = !habitsMode && !completed && !archive;
+  const anytime = regular && showAnytime ? open.filter((task) => !task.dueOn && inTask(task.project)).sort(byPosition) : [];
+  const wontRows = regular ? wont.filter((task) => task.dueOn === focus && inTask(task.project)) : [];
+  const finished = done.filter((task) => inTask(task.project)).sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()));
+  const habitSource = archive ? archived : habits;
+  const habitDay = habitSource.filter((habit) => inHabit(habit.project) && (archive || occursOn(habit.repeat, focus))).sort(byPosition);
+  const habitScheduled = habits.filter((habit) => inHabit(habit.project) && occursOn(habit.repeat, focus));
+  const habitChecked = habitScheduled.filter((habit) => habit.doneToday).length;
+  const taskShown = due.length + anytime.length;
+  const taskDoneCount = dueDone.length;
+  const archivedShown = archived.filter((habit) => inHabit(habit.project)).length;
+
+  const summary = habitsMode
+    ? archive
+      ? archivedShown === 0 ? "No archived habits" : `${archivedShown} archived`
+      : focus === day
+        ? habitScheduled.length === 0 ? "No habits" : `${habitChecked} of ${habitScheduled.length}`
+        : habitDay.length === 0 ? "Nothing scheduled" : `${habitDay.length} scheduled`
+    : completed
+      ? finished.length === 0 ? "Nothing finished" : `${finished.length} finished`
+      : taskShown === 0 ? "Nothing due" : `${taskDoneCount} of ${taskShown}`;
+  const showMeter = !archive && !completed && (habitsMode ? focus === day && habitScheduled.length > 0 : taskShown > 0);
+  const meterBands = habitsMode
+    ? !archive && focus === day
+      ? meterBandsFor(habitScheduled, projects, true, (habit): [Project | null, boolean] => [habit.project, habit.doneToday])
+      : []
+    : regular
+      ? meterBandsFor([...due, ...anytime], projects, false, (task): [Project | null, boolean] => [task.project, task.done])
+      : [];
+  const title = archive ? "Archived" : completed ? "Completed" : dayName(focus, day);
+  const marks = useMarks(open, done, habits, day);
+
+  function countFor(id: string): number {
+    const match = (project: Project | null) => id === "all" || (id === "inbox" ? project == null : project?.id === id);
+    if (habitsMode) return (archive ? archived : habits).filter((habit) => match(habit.project) && (archive || occursOn(habit.repeat, focus))).length;
+    if (completed) return done.filter((task) => match(task.project)).length;
+    const dueCount = new Set([...open, ...done].filter((task) => match(task.project) && task.dueOn === focus).map((task) => task.id)).size;
+    if (focus !== day) return dueCount;
+    return dueCount + open.filter((task) => match(task.project) && (!task.dueOn || task.dueOn < day)).length;
+  }
+
+  /* ── actions ── */
+  async function flipTask(task: Task, announce: boolean) {
+    const next = { ...task, done: !task.done };
+    setOpen((current) => current.filter((item) => item.id !== task.id));
+    setDone((current) => (next.done ? [...current.filter((item) => item.id !== task.id), next] : current.filter((item) => item.id !== task.id)));
+    if (!next.done) setOpen((current) => [...current.filter((item) => item.id !== task.id), next]);
+    try {
+      await api.toggleTask(task.id);
+      if (announce) say(next.done ? "Marked done" : "Reopened", { label: "Undo", run: () => void flipTask(next, false) });
+    } catch (reason) {
+      setError(failure(reason));
+    }
+    await reload();
+  }
+
+  async function toggleHabit(habit: Habit) {
+    const flip = (item: Habit) =>
+      item.id === habit.id
+        ? { ...item, doneToday: !item.doneToday, streak: Math.max(0, item.streak + (item.doneToday ? -1 : 1)), total: Math.max(0, item.total + (item.doneToday ? -1 : 1)) }
+        : item;
+    if (habit.archived) setArchived((current) => current.map(flip));
+    else setHabits((current) => current.map(flip));
+    try {
+      await api.toggleHabit(habit.id);
+    } catch (reason) {
+      setError(failure(reason));
+    }
+    await reload();
+  }
+
+  async function setAside(task: Task, announce = true) {
+    setOpen((current) => current.filter((item) => item.id !== task.id));
+    setWont((current) => [...current.filter((item) => item.id !== task.id), { ...task, wontDo: true, done: false }]);
+    try {
+      await api.wontDoTask(task.id, true);
+      if (announce) say("Set aside", { label: "Undo", run: () => void restore(task, false) });
+    } catch (reason) {
+      setError(failure(reason));
+    }
+    await reload();
+  }
+
+  async function restore(task: Task, announce = true) {
+    setWont((current) => current.filter((item) => item.id !== task.id));
+    setOpen((current) => [...current.filter((item) => item.id !== task.id), { ...task, wontDo: false }]);
+    try {
+      await api.wontDoTask(task.id, false);
+      if (announce) say("Restored", { label: "Undo", run: () => void setAside(task, false) });
+    } catch (reason) {
+      setError(failure(reason));
+    }
+    await reload();
+  }
+
+  async function archiveAside(habit: Habit, next = true) {
+    if (next) {
+      setHabits((current) => current.filter((item) => item.id !== habit.id));
+      setArchived((current) => [...current, { ...habit, archived: true }]);
+    }
+    try {
+      await api.archiveHabit(habit.id, next);
+      if (next) say("Archived", { label: "Undo", run: () => void archiveAside(habit, false) });
+    } catch (reason) {
+      setError(failure(reason));
+    }
+    await reload();
+  }
+
+  async function postpone(task: Task, dueOn: string) {
+    setPostponing(null);
+    const before = task.dueOn;
+    setOpen((current) => current.map((item) => (item.id === task.id ? { ...item, dueOn } : item)));
+    try {
+      await api.updateTask(task.id, { dueOn });
+      say(`Moved to ${shortDate(dueOn)}`, { label: "Undo", run: () => void api.updateTask(task.id, { dueOn: before }).then(reload).catch((reason) => setError(failure(reason))) });
+    } catch (reason) {
+      setError(failure(reason));
+    }
+    await reload();
+  }
+
+  function reorderTasks(visible: string[]) {
+    const everything = [...open, ...deferred, ...wont.filter((task) => !task.done)];
+    const ordered = everything.slice().sort((a, b) => a.position - b.position || a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id.localeCompare(b.id));
+    const shown = new Set(visible);
+    if (visible.length !== shown.size || visible.some((id) => !ordered.some((task) => task.id === id))) return;
+    const queue = [...visible];
+    const merged = ordered.map((task) => (shown.has(task.id) ? queue.shift()! : task.id));
+    const place = new Map(merged.map((id, index) => [id, index]));
+    setOpen((current) => current.map((task) => ({ ...task, position: place.get(task.id) ?? task.position })));
+    api.orderTasks(merged).then(() => reload()).catch((reason) => {
+      setError(failure(reason));
+      void reload();
+    });
+  }
+
+  function reorderHabits(visible: string[]) {
+    const ordered = habits.slice().sort((a, b) => a.position - b.position || a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id.localeCompare(b.id));
+    const shown = new Set(visible);
+    if (visible.length !== shown.size || visible.some((id) => !ordered.some((habit) => habit.id === id))) return;
+    const queue = [...visible];
+    const merged = ordered.map((habit) => (shown.has(habit.id) ? queue.shift()! : habit.id));
+    const place = new Map(merged.map((id, index) => [id, index]));
+    setHabits((current) => current.map((habit) => ({ ...habit, position: place.get(habit.id) ?? habit.position })));
+    api.orderHabits(merged).then(() => reload()).catch((reason) => {
+      setError(failure(reason));
+      void reload();
+    });
+  }
+
+  function askDelete(project: Project) {
+    if (project.kind === "habit") {
+      const habitCount = habits.filter((habit) => habit.project?.id === project.id).length;
+      if (habitCount === 0) {
+        void removeGroup(project, "move");
+        return;
+      }
+      setPending({ project, open: 0, done: 0, habits: habitCount });
+      return;
+    }
+    const owned = [...open, ...done].filter((task) => task.project?.id === project.id);
+    const openCount = owned.filter((task) => !task.done).length;
+    if (openCount === 0) {
+      void removeGroup(project, "move");
+      return;
+    }
+    setPending({ project, open: openCount, done: owned.length - openCount, habits: 0 });
+  }
+
+  async function removeGroup(project: Project, mode: "move" | "delete") {
+    setPending(null);
+    try {
+      if (mode === "delete" && project.kind === "habit") {
+        await Promise.all(habits.filter((habit) => habit.project?.id === project.id).map((habit) => api.deleteHabit(habit.id)));
+      } else if (mode === "delete") {
+        await Promise.all(open.filter((task) => task.project?.id === project.id).map((task) => api.deleteTask(task.id)));
+      }
+      await api.deleteProject(project.id);
+      if (taskGroup === project.id) {
+        setTaskGroup("all");
+        localStorage.setItem(TASK_GROUP_KEY, "all");
+      }
+      if (habitGroup === project.id) {
+        setHabitGroup("all");
+        localStorage.setItem(HABIT_GROUP_KEY, "all");
+      }
+      await reload();
+    } catch (reason) {
+      setError(failure(reason));
+    }
+  }
+
+  const openTask = (task: Task) => setSheet({ kind: "compose", task, prefer: "task" });
+  const openHabit = (habit: Habit) => setSheet({ kind: "habit", habit });
+  const closeMenus = () => {
+    setMenu(false);
+    setOverflow(false);
+  };
+
+  /* ── gestures ── */
+  const openMonth = useCallback(() => setMonthOpen(true), []);
+  const closeMonth = useCallback(() => setMonthOpen(false), []);
+  const pickDate = useCallback((date: string) => setFocus(date), []);
+  const browsing = !archive && !completed && !settings;
+  const idle = !sheet && page === null;
+  useStage(
+    boardRef,
+    {
+      flick: (shift) => {
+        closeMenus();
+        setFocus((current) => addDays(current, shift));
+      },
+      pull: { monthOpen, onOpen: openMonth, onClose: closeMonth, scroller: () => boardRef.current },
+    },
+    browsing && idle,
+  );
+  useStage(
+    headRef,
+    {
+      flick: (shift) => chooseView(shift > 0 ? "habits" : "tasks"),
+      pull: { monthOpen, onOpen: openMonth, onClose: closeMonth },
+    },
+    browsing && idle,
+  );
+  useStage(calRef, { pull: { monthOpen, onOpen: openMonth, onClose: closeMonth } }, browsing && idle);
+
+  /* ── board motion direction ── */
+  const frameKey = `${view}|${focus}|${group}|${completed ? "c" : archive ? "a" : "l"}`;
+  const previous = useRef({ view, focus, completed, archive });
+  const direction = (() => {
+    const last = previous.current;
+    if (last.archive !== archive) return archive ? "next" : "prev";
+    if (last.completed !== completed) return completed ? "next" : "prev";
+    if (last.view !== view) return view === "habits" ? "next" : "prev";
+    return focus >= last.focus ? "next" : "prev";
+  })();
+  useLayoutEffect(() => {
+    previous.current = { view, focus, completed, archive };
+  }, [view, focus, completed, archive]);
+
+  /* ── board ── */
+  const nothing = habitsMode ? habitDay.length === 0 : completed ? finished.length === 0 : due.length === 0 && anytime.length === 0;
+  const canDrag = !archive && !completed;
+
+  function board() {
+    if (!ready && nothing) return null;
+    if (error && nothing && open.length === 0 && habits.length === 0) {
+      return (
+        <div className="empty">
+          <p>Can't reach Tasko.</p>
+          <button className="text-btn" type="button" onClick={() => void reload()}>Retry</button>
+        </div>
+      );
+    }
+    const copy = emptyCopy(view, group, archive, completed);
+    const empty = nothing && (
+      <div className="empty">
+        <p>{copy.line}</p>
+        <p className="hint">{copy.hint}</p>
+      </div>
+    );
+
+    if (habitsMode) {
+      const bands = group === "all" ? stackBands(habitDay, projects, true, (habit) => habit.project) : [];
+      const canCheck = focus === day && !archive;
+      const aside = archive ? undefined : (habit: Habit) => void archiveAside(habit);
+      return (
+        <>
+          {empty}
+          {!archive && habitDay.length > 1 && <p className="hold-hint">Hold to reorder</p>}
+          {group === "all" ? (
+            bands.map((band) => (
+              <HabitBand key={band.id} band={band} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
+            ))
+          ) : (
+            habitDay.length > 0 && (
+              <HabitList habits={habitDay} nested={false} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
+            )
+          )}
+        </>
+      );
+    }
+
+    const toggle = (task: Task) => void flipTask(task, true);
+    const aside = (task: Task) => void setAside(task);
+    const wontSection = wontRows.length > 0 && (
+      <>
+        <SectionMark label="Won't do" tone="var(--muted)" />
+        <ul className="rows wontrows">
+          {wontRows.map((task) => (
+            <WontDoRow key={task.id} task={task} onRestore={() => void restore(task)} />
+          ))}
+        </ul>
+      </>
+    );
+
+    if (completed) {
+      if (group === "all") {
+        const faces: TaskFace[] = finished.map((task) => ({ task, late: false, anytime: false }));
+        return (
+          <>
+            {empty}
+            {stackBands(faces, projects, false, (face) => face.task.project).map((band) => (
+              <TaskBand key={band.id} band={band} day={day} canDrag={false} onToggle={toggle} onReorder={reorderTasks} onOpen={openTask} />
+            ))}
+          </>
+        );
+      }
+      return (
+        <>
+          {empty}
+          {finished.length > 0 && <TaskList tasks={finished} day={day} nested={false} canDrag={false} onToggle={toggle} onReorder={reorderTasks} onOpen={openTask} />}
+        </>
+      );
+    }
+
+    if (group === "all") {
+      const faces: TaskFace[] = [...due.map((task) => ({ task, late: false, anytime: false })), ...anytime.map((task) => ({ task, late: false, anytime: true }))];
+      const bands = stackBands(faces, projects, false, (face) => face.task.project);
+      const hint = bands.some((band) => band.items.filter((face) => !face.task.done).length > 1);
+      return (
+        <>
+          {empty}
+          {hint && <p className="hold-hint">Hold to reorder</p>}
+          {bands.map((band) => (
+            <TaskBand key={band.id} band={band} day={day} canDrag={canDrag} onToggle={toggle} onReorder={reorderTasks} onWontDo={aside} onOpen={openTask} />
+          ))}
+          {wontSection}
+        </>
+      );
+    }
+
+    return (
+      <>
+        {empty}
+        {(dueOpen.length > 1 || anytime.length > 1) && <p className="hold-hint">Hold to reorder</p>}
+        {dueOpen.length > 0 && <TaskList tasks={dueOpen} day={day} nested={false} canDrag={canDrag} onToggle={toggle} onReorder={reorderTasks} onWontDo={aside} onOpen={openTask} />}
+        {dueDone.length > 0 && <TaskList tasks={dueDone} day={day} nested={false} canDrag={false} onToggle={toggle} onReorder={reorderTasks} onOpen={openTask} />}
+        {anytime.length > 0 && (
+          <>
+            <SectionMark label="Anytime" tone="var(--muted)" />
+            <TaskList tasks={anytime} day={day} nested={false} canDrag={canDrag} anytime onToggle={toggle} onReorder={reorderTasks} onWontDo={aside} onOpen={openTask} />
+          </>
+        )}
+        {wontSection}
+      </>
+    );
+  }
+
+  const composeGroup = sheet?.kind === "compose" && sheet.groupId !== undefined ? sheet.groupId : group === "all" || group === "inbox" ? null : group;
+
+  return (
+    <SwipesContext.Provider value={{ start: swipeStart, end: swipeEnd }}>
+      <div className="app" data-view={view}>
+        {settings ? (
+          <SettingsPage
+            name={name}
+            onName={onName}
+            taskProjects={taskProjects}
+            habitProjects={habitProjects}
+            swipeStart={swipeStart}
+            swipeEnd={swipeEnd}
+            onSwipe={chooseSwipe}
+            onDelete={askDelete}
+            onChanged={() => void reload()}
+            onCompleted={() => {
+              chooseView("tasks");
+              setCompleted(true);
+              setSettings(false);
+            }}
+            onArchived={() => {
+              chooseView("habits");
+              setArchive(true);
+              setSettings(false);
+            }}
+            onClose={() => setSettings(false)}
+          />
+        ) : (
+          <div className="home">
+            <TopBar
+              view={view}
+              archive={archive}
+              completed={completed}
+              overflow={overflow}
+              onSearch={() => {
+                closeMenus();
+                setPage("search");
+              }}
+              onOverflow={() => {
+                setMenu(false);
+                setOverflow((value) => !value);
+              }}
+              onCloseOverflow={() => setOverflow(false)}
+              onUpcoming={() => setPage("upcoming")}
+              onTimeline={() => setPage("timeline")}
+              onActivity={() => setPage("activity")}
+              onArchive={() => {
+                if (archive) setArchive(false);
+                else {
+                  chooseView("habits");
+                  setArchive(true);
+                }
+              }}
+              onSettings={() => setSettings(true)}
+            />
+
+            {browsing && overdue.length > 0 && (
+              <OverdueStrip tasks={overdue} day={day} onDone={(task) => void flipTask(task, true)} onPostpone={setPostponing} onWont={(task) => void setAside(task)} onOpen={openTask} />
+            )}
+
+            {browsing && (
+              <div ref={calRef}>
+                <DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} />
+              </div>
+            )}
+
+            <div className="head" ref={headRef}>
+              <DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} jumpToday={browsing && focus !== day} onToday={() => setFocus(day)} />
+              <div className="chiprow">
+                <GroupChip
+                  group={group}
+                  groups={listed}
+                  open={menu}
+                  countFor={countFor}
+                  onToggle={() => {
+                    setOverflow(false);
+                    setMenu((value) => !value);
+                  }}
+                  onClose={() => setMenu(false)}
+                  onSelect={(id) => {
+                    chooseGroup(id);
+                    setMenu(false);
+                  }}
+                />
+                {regular && <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />}
+                <span className="grow" />
+                <ModePills view={view} onTasks={() => chooseView("tasks")} onHabits={() => chooseView("habits")} />
+              </div>
+            </div>
+
+            {(completed || archive) && (
+              <p className="lens">
+                <button type="button" onClick={() => { setCompleted(false); setArchive(false); }}>Show the week</button>
+              </p>
+            )}
+            {notice && (
+              <div className="notice" role="status">
+                <p>{notice}</p>
+                <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
+              </div>
+            )}
+
+            <div className="board" ref={boardRef} data-dir={direction} onScroll={() => setMenu(false)}>
+              <div className="board-inner" key={frameKey}>
+                {board()}
+                <div className="board-pad" />
+              </div>
+            </div>
+
+            {!archive && (
+              <AddBar
+                view={view}
+                projects={projects}
+                onAdd={() => {
+                  closeMenus();
+                  setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task" });
+                }}
+                onPlace={(groupId) => {
+                  closeMenus();
+                  setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task", groupId });
+                }}
+              />
+            )}
+
+            {page === "upcoming" && (
+              <UpcomingPage
+                tasks={open}
+                deferred={deferred}
+                day={day}
+                onClose={() => setPage(null)}
+                onOpen={(task) => {
+                  setPage(null);
+                  openTask(task);
+                }}
+                onToggle={(task) => void flipTask(task, true)}
+                onWontDo={(task) => void setAside(task)}
+              />
+            )}
+            {page === "timeline" && (
+              <TimelinePage
+                tasks={[...open, ...deferred]}
+                day={day}
+                onClose={() => setPage(null)}
+                onOpen={(task) => {
+                  setPage(null);
+                  openTask(task);
+                }}
+              />
+            )}
+            {page === "activity" && (
+              <ActivityPage
+                onClose={() => setPage(null)}
+                onTask={(id) => {
+                  const task = [...open, ...done, ...wont, ...deferred].find((item) => item.id === id);
+                  if (!task) return;
+                  setPage(null);
+                  openTask(task);
+                }}
+                onHabit={(id) => {
+                  const habit = [...habits, ...archived].find((item) => item.id === id);
+                  if (!habit) return;
+                  setPage(null);
+                  openHabit(habit);
+                }}
+              />
+            )}
+            {page === "search" && (
+              <SearchPanel
+                day={day}
+                onClose={() => setPage(null)}
+                onTask={(task) => {
+                  setPage(null);
+                  if (task.dueOn) {
+                    setCompleted(false);
+                    setArchive(false);
+                    setFocus(task.dueOn);
+                  }
+                  openTask(task);
+                }}
+                onHabit={(habit) => {
+                  setPage(null);
+                  openHabit(habit);
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        <Snackbar snack={snack} onDismiss={dismissSnack} />
+
+        <dialog className="sheet" ref={dialog} onClose={() => setSheet(null)} onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+          {sheet?.kind === "habit" ? (
+            <HabitDetail habit={sheet.habit} onEdit={() => setSheet({ kind: "compose", habit: sheet.habit, prefer: "habit" })} onChanged={() => void reload()} />
+          ) : sheet?.kind === "compose" ? (
+            <Composer
+              task={sheet.task}
+              habit={sheet.habit}
+              projects={projects}
+              prefer={sheet.prefer ?? "auto"}
+              dueByDefault={view === "tasks" && !sheet.task && !sheet.habit}
+              anchorDay={focus}
+              defaultProjectId={composeGroup}
+              onClose={() => dialog.current?.close()}
+              onSaved={() => void reload()}
+            />
+          ) : null}
+        </dialog>
+
+        <PostponeDialog task={postponing} day={day} onPick={(task, dueOn) => void postpone(task, dueOn)} onClose={() => setPostponing(null)} />
+
+        <dialog className="confirm" ref={confirm} onClose={() => setPending(null)}>
+          {pending && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void removeGroup(pending.project, "move");
+              }}
+            >
+              <h2>Delete {pending.project.name}?</h2>
+              <p>{deleteCopy(pending)}</p>
+              <div className="confirm-actions">
+                {pending.project.kind === "habit" && pending.habits > 0 ? (
+                  <>
+                    <button className="primary" type="submit">Move to Inbox</button>
+                    <button className="danger" type="button" onClick={() => void removeGroup(pending.project, "delete")}>Delete habits</button>
+                  </>
+                ) : pending.open > 0 ? (
+                  <>
+                    <button className="primary" type="submit">Move to Inbox</button>
+                    <button className="danger" type="button" onClick={() => void removeGroup(pending.project, "delete")}>Delete open tasks</button>
+                  </>
+                ) : (
+                  <button className="primary" type="submit">Delete group</button>
+                )}
+                <button className="quiet" type="button" onClick={() => confirm.current?.close()}>Cancel</button>
+              </div>
+            </form>
+          )}
+        </dialog>
+      </div>
+    </SwipesContext.Provider>
+  );
+}

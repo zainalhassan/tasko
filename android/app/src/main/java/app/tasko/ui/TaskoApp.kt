@@ -54,7 +54,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -136,8 +135,6 @@ fun TaskoApp() {
         ContextCompat.registerReceiver(context, receiver, IntentFilter(ReminderScheduler.RELOAD), ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
     }
-    var themeMode by remember { mutableStateOf(Prefs.theme(context)) }
-    var mochyLayout by remember { mutableStateOf(Prefs.mochyLayout(context)) }
     var displayName by remember { mutableStateOf(Prefs.name(context)) }
     LaunchedEffect(activity?.composeRequest, displayName, model.state.needsServer) {
         val kind = activity?.composeRequest ?: return@LaunchedEffect
@@ -153,54 +150,26 @@ fun TaskoApp() {
         model.setScreen("tasks")
         model.openNew(text)
     }
-    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val dark = when (themeMode) {
-        "light" -> false
-        "dark" -> true
-        else -> systemDark
-    }
-    val colors = when {
-        mochyLayout -> app.tasko.ui.mochy.MochyDarkColors
-        dark -> DarkColors
-        else -> LightColors
-    }
-    val darkChrome = dark || mochyLayout
-    val scheme = if (darkChrome) {
-        darkColorScheme(
-            primary = colors.accent,
-            onPrimary = colors.onAccent,
-            background = colors.bg,
-            onBackground = colors.ink,
-            surface = colors.surface,
-            onSurface = colors.ink,
-            surfaceVariant = colors.sunken,
-            onSurfaceVariant = colors.muted,
-            outline = colors.line,
-            error = colors.danger,
-            onError = colors.onAccent,
-        )
-    } else {
-        lightColorScheme(
-            primary = colors.accent,
-            onPrimary = colors.onAccent,
-            background = colors.bg,
-            onBackground = colors.ink,
-            surface = colors.surface,
-            onSurface = colors.ink,
-            surfaceVariant = colors.sunken,
-            onSurfaceVariant = colors.muted,
-            outline = colors.line,
-            error = colors.danger,
-            onError = colors.onAccent,
-        )
-    }
+    val colors = TaskoTheme
+    val scheme = darkColorScheme(
+        primary = colors.accent,
+        onPrimary = colors.onAccent,
+        background = colors.bg,
+        onBackground = colors.ink,
+        surface = colors.surface,
+        onSurface = colors.ink,
+        surfaceVariant = colors.sunken,
+        onSurfaceVariant = colors.muted,
+        outline = colors.line,
+        error = colors.danger,
+        onError = colors.onAccent,
+    )
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
-            // Light bars = dark (black) icons; dark chrome needs light (white) icons.
-            isAppearanceLightStatusBars = !darkChrome
-            isAppearanceLightNavigationBars = !darkChrome
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
         }
     }
     MaterialTheme(colorScheme = scheme) {
@@ -213,26 +182,8 @@ fun TaskoApp() {
             ) {
                 when {
                     model.state.needsServer -> ServerScreen(model, colors)
-                    displayName.isBlank() -> Onboarding(model, colors, themeMode, { themeMode = it }, { displayName = it })
-                    mochyLayout -> app.tasko.ui.mochy.MochyDayHome(
-                        model,
-                        colors,
-                        displayName,
-                        themeMode,
-                        { themeMode = it },
-                        { displayName = it },
-                        { mochyLayout = it },
-                    )
-                    else -> DayHome(
-                        model,
-                        colors,
-                        displayName,
-                        themeMode,
-                        { themeMode = it },
-                        { displayName = it },
-                        mochyLayout = false,
-                        onLayout = { mochyLayout = it },
-                    )
+                    displayName.isBlank() -> Onboarding(model, colors) { displayName = it }
+                    else -> DayHome(model, colors, displayName) { displayName = it }
                 }
             }
         }
@@ -274,8 +225,6 @@ private fun ServerScreen(model: TaskoModel, colors: TaskoColors) {
 private fun Onboarding(
     model: TaskoModel,
     colors: TaskoColors,
-    themeMode: String,
-    onTheme: (String) -> Unit,
     onNamed: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -305,11 +254,6 @@ private fun Onboarding(
                 Text("Plan the day. Finish it.", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("Tasks and habits, with the day in front of you.", color = colors.muted, fontFamily = Plex, fontSize = 17.sp)
-                Spacer(Modifier.height(22.dp))
-                ThemeSwitch(themeMode, colors) {
-                    Prefs.setTheme(context, it)
-                    onTheme(it)
-                }
             }
             1 -> {
                 Text("What should we call you?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp)
@@ -442,56 +386,12 @@ private fun SpacePick(title: String, blurb: String, selected: Boolean, colors: T
     }
 }
 
-@Composable
-internal fun ThemeSwitch(themeMode: String, colors: TaskoColors, onChange: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        listOf("light" to "Light", "dark" to "Dark", "system" to "System").forEach { (value, label) ->
-            val selected = themeMode == value
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) colors.accent else Color.Transparent)
-                    .border(1.dp, if (selected) colors.accent else colors.line, CircleShape)
-                    .clickable { onChange(value) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, color = if (selected) colors.onAccent else colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun LayoutSwitch(mochy: Boolean, colors: TaskoColors, onChange: (Boolean) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        listOf(false to "Classic", true to "Mochy").forEach { (value, label) ->
-            val selected = mochy == value
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) colors.accent else Color.Transparent)
-                    .border(1.dp, if (selected) colors.accent else colors.line, CircleShape)
-                    .clickable { onChange(value) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, color = if (selected) colors.onAccent else colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Home(
     model: TaskoModel,
     colors: TaskoColors,
     displayName: String,
-    themeMode: String,
-    onTheme: (String) -> Unit,
     onNamed: (String) -> Unit,
 ) {
     val state = model.state
@@ -636,7 +536,7 @@ private fun Home(
                 "task" -> TaskEditor(model, (state.rosterOpen + state.rosterDone).find { it.id == state.editingTaskId }, ordered, state.categories, colors)
                 "habit" -> HabitEditor(model, state.rosterHabits.find { it.id == state.editingHabitId }, ordered, state.categories, colors)
                 "manage" -> ManageEditor(model, state.projects, state.categories, colors)
-                "account" -> AccountSheet(model, colors, displayName, themeMode, onTheme, onNamed)
+                "account" -> AccountSheet(model, colors, displayName, onNamed)
             }
         }
     }
@@ -647,8 +547,6 @@ private fun AccountSheet(
     model: TaskoModel,
     colors: TaskoColors,
     displayName: String,
-    themeMode: String,
-    onTheme: (String) -> Unit,
     onNamed: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -664,11 +562,6 @@ private fun AccountSheet(
                 Prefs.setName(context, next)
                 onNamed(next)
             }
-        }
-        SectionLabel("Appearance", colors)
-        ThemeSwitch(themeMode, colors) {
-            Prefs.setTheme(context, it)
-            onTheme(it)
         }
         Spacer(Modifier.height(12.dp))
         Text("Tasks", color = if (model.state.screen == "tasks" && model.state.lens == "open") colors.task else colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { model.setLens("open"); model.closeSheet() }.padding(vertical = 14.dp))

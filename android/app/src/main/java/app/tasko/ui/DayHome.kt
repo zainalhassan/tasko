@@ -177,7 +177,6 @@ import app.tasko.data.repeatLabel
 import app.tasko.data.weekday
 import app.tasko.data.weekdayLetter
 import app.tasko.remind.ReminderScheduler
-import app.tasko.ui.mochy.LocalMochyLayout
 import app.tasko.ui.mochy.mochyPop
 import app.tasko.ui.mochy.mochySpring
 import androidx.lifecycle.Lifecycle
@@ -204,11 +203,7 @@ internal fun DayHome(
     model: TaskoModel,
     colors: TaskoColors,
     displayName: String,
-    themeMode: String,
-    onTheme: (String) -> Unit,
     onNamed: (String) -> Unit,
-    mochyLayout: Boolean = false,
-    onLayout: (Boolean) -> Unit = {},
 ) {
     val state = model.state
     val context = LocalContext.current
@@ -416,7 +411,7 @@ internal fun DayHome(
         label = "settings",
     ) { open ->
         if (open) {
-            SettingsPage(model, colors, displayName, themeMode, onTheme, onNamed, mochyLayout, onLayout, {
+            SettingsPage(model, colors, displayName, onNamed, {
                 settings = false
             }, {
                 completed = true
@@ -834,7 +829,7 @@ internal fun DayHome(
             containerColor = colors.surface,
             tonalElevation = 0.dp,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            dragHandle = { BottomSheetDefaults.DragHandle(color = if (LocalMochyLayout.current) Color.White.copy(alpha = 0.28f) else colors.line, width = 36.dp, height = 4.dp) },
+            dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.28f), width = 36.dp, height = 4.dp) },
         ) {
             AnimatedContent(
                 targetState = state.sheet,
@@ -1209,14 +1204,9 @@ private fun monthTitle(start: LocalDate): String {
 @Composable
 private fun StrikeTitle(text: String, done: Boolean, color: Color) {
     val reduce = prefersReducedMotion()
-    val mochy = LocalMochyLayout.current
     val strike by animateFloatAsState(
         if (done) 1f else 0f,
-        when {
-            reduce -> snap()
-            mochy -> mochySpring(false)
-            else -> tween(460, easing = FastOutSlowInEasing)
-        },
+        if (reduce) snap() else mochySpring(false),
         label = "strike",
     )
     var measured by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -1259,11 +1249,10 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
     val groupColor = task.project?.color?.let(::parseHex) ?: colors.task
     val onGroup = onPaint(groupColor)
     val startsLater = task.startOn != null && task.startOn > Api.deviceToday()
-    val mochy = LocalMochyLayout.current
     val reduce = prefersReducedMotion()
-    val settle = remember { Animatable(if (mochy && !nested) 0f else 1f) }
+    val settle = remember { Animatable(if (!nested) 0f else 1f) }
     LaunchedEffect(Unit) {
-        if (mochy && !nested) settle.animateTo(1f, mochySpring(reduce))
+        if (!nested) settle.animateTo(1f, mochySpring(reduce))
     }
     val frame = if (nested) Modifier.fillMaxWidth().background(colors.surface) else Modifier.fillMaxWidth().paper(colors, raised)
     SwipeCard(task.done, true, groupColor, onGroup, colors, nested, gesturesEnabled = !raised, onComplete = onToggle, onOpen = onOpen, onWontDo = onWontDo) {
@@ -1728,11 +1717,10 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
     val groupName = habit.project?.name ?: "Inbox"
     val groupColor = habit.project?.color?.let(::parseHex) ?: colors.habit
     val onGroup = onPaint(groupColor)
-    val mochy = LocalMochyLayout.current
     val reduce = prefersReducedMotion()
-    val settle = remember { Animatable(if (mochy && !nested) 0f else 1f) }
+    val settle = remember { Animatable(if (!nested) 0f else 1f) }
     LaunchedEffect(Unit) {
-        if (mochy && !nested) settle.animateTo(1f, mochySpring(reduce))
+        if (!nested) settle.animateTo(1f, mochySpring(reduce))
     }
     val frame = if (nested) Modifier.fillMaxWidth().background(colors.surface) else Modifier.fillMaxWidth().paper(colors, raised)
     SwipeCard(
@@ -1860,7 +1848,6 @@ private fun MetaChip(text: String, colors: TaskoColors, modifier: Modifier = Mod
 @Composable
 private fun CheckBox(done: Boolean, fill: Color, onFill: Color, onClick: () -> Unit) {
     val reduce = prefersReducedMotion()
-    val mochy = LocalMochyLayout.current
     val view = LocalView.current
     val bg by animateColorAsState(if (done) fill else Color.Transparent, tween(if (reduce) 0 else 180), label = "check")
     val line by animateColorAsState(if (done) fill else fill.copy(alpha = 0.55f), tween(if (reduce) 0 else 180), label = "check-line")
@@ -1868,7 +1855,7 @@ private fun CheckBox(done: Boolean, fill: Color, onFill: Color, onClick: () -> U
         targetValue = if (done) 1f else 0f,
         animationSpec = when {
             reduce -> snap()
-            done && mochy -> mochyPop(false)
+            done -> mochyPop(false)
             done -> spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
             else -> tween(140)
         },
@@ -1879,7 +1866,7 @@ private fun CheckBox(done: Boolean, fill: Color, onFill: Color, onClick: () -> U
     LaunchedEffect(done) {
         if (armed && done && !reduce) {
             ring.snapTo(0f)
-            ring.animateTo(1f, tween(if (mochy) 560 else 460, easing = FastOutSlowInEasing))
+            ring.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
         }
         armed = true
     }
@@ -2404,7 +2391,6 @@ private fun ComposerSheet(
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
             DetailRow(FlagMark, "Priority", priorityLabel(priority) ?: "None", priorityTint, panel == "priority", colors) { panel = if (panel == "priority") null else "priority" }
             Chooser(panel == "priority") {
-                val mochy = LocalMochyLayout.current
                 val choices = listOf(0 to ("None" to colors.faint), 1 to ("Low" to colors.task), 2 to ("Medium" to colors.today), 3 to ("High" to colors.high))
                 Column(Modifier.fillMaxWidth().background(colors.sunken).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     choices.chunked(2).forEach { pair ->
@@ -2419,7 +2405,6 @@ private fun ComposerSheet(
                                         .weight(1f)
                                         .clip(shape)
                                         .background(if (selected) tint.copy(alpha = 0.14f) else colors.surface)
-                                        .then(if (mochy) Modifier else Modifier.border(1.dp, if (selected) tint else colors.line, shape))
                                         .clickable {
                                             view.pulse()
                                             heldPriority = true
@@ -2784,11 +2769,10 @@ private fun SentenceField(text: String, draft: Draft, colors: TaskoColors, accen
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChipRow(labels: List<String>, selected: String, accent: Color, onAccent: Color, colors: TaskoColors, onPick: (String) -> Unit) {
-    val mochy = LocalMochyLayout.current
     FlowRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEach { label ->
             val on = label == selected
-            val idle = if (mochy) colors.sunken else colors.surface
+            val idle = colors.sunken
             val bg by animateColorAsState(if (on) accent else idle, tween(160), label = "chip")
             val fg by animateColorAsState(if (on) onAccent else colors.ink, tween(160), label = "chip-ink")
             val edge by animateColorAsState(if (on) accent else colors.line, tween(160), label = "chip-edge")
@@ -2803,7 +2787,7 @@ private fun ChipRow(labels: List<String>, selected: String, accent: Color, onAcc
                 modifier = Modifier
                     .clip(shape)
                     .background(bg)
-                    .then(if (mochy) Modifier else Modifier.border(1.dp, edge, shape))
+                    
                     .clickable {
                         view.pulse()
                         onPick(label)
@@ -2819,11 +2803,7 @@ private fun SettingsPage(
     model: TaskoModel,
     colors: TaskoColors,
     displayName: String,
-    themeMode: String,
-    onTheme: (String) -> Unit,
     onNamed: (String) -> Unit,
-    mochyLayout: Boolean,
-    onLayout: (Boolean) -> Unit,
     onBack: () -> Unit,
     onCompleted: () -> Unit,
     onArchived: () -> Unit,
@@ -2863,18 +2843,6 @@ private fun SettingsPage(
                 onNamed(next)
                 scope.launch { model.load() }
             }
-        }
-        SettingsCard("Appearance", colors) {
-            ThemeSwitch(themeMode, colors.copy(accent = colors.ink, onAccent = colors.bg)) {
-                Prefs.setTheme(context, it)
-                onTheme(it)
-            }
-            Text("Layout", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
-            LayoutSwitch(mochyLayout, colors.copy(accent = colors.ink, onAccent = colors.bg)) {
-                Prefs.setMochyLayout(context, it)
-                onLayout(it)
-            }
-            Text("Mochy is a test look. Classic keeps the current day list.", color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
         SettingsCard("Swipes", colors) {
             Text("Swipe right", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
@@ -3561,7 +3529,6 @@ private fun HomeChrome(
             else -> projects.find { it.id == group }?.name ?: "All"
         }
         val chipProject = projects.find { it.id == group }
-        val mochy = LocalMochyLayout.current
         val chipShape = RoundedCornerShape(20.dp)
         Box {
             Row(
@@ -3569,7 +3536,7 @@ private fun HomeChrome(
                     .height(40.dp)
                     .clip(chipShape)
                     .background(colors.surface)
-                    .then(if (mochy) Modifier else Modifier.border(1.dp, colors.line, chipShape))
+                    
                     .clickable {
                         view.pulse()
                         onMenu()
@@ -3607,10 +3574,6 @@ private fun HomeChrome(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(if (showAnytime) accent else colors.surface)
-                    .then(
-                        if (mochy) Modifier
-                        else Modifier.border(1.dp, if (showAnytime) accent else colors.line, CircleShape),
-                    )
                     .clickable {
                         view.pulse()
                         onAnytime()
@@ -3700,8 +3663,7 @@ internal fun <T> stackBands(items: List<T>, projects: List<Project>, habit: Bool
 
 @Composable
 private fun GroupShell(name: String, color: String?, count: Int, colors: TaskoColors, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val mochy = LocalMochyLayout.current
-    val divider = if (mochy) Color.White.copy(alpha = 0.08f) else colors.line
+    val divider = Color.White.copy(alpha = 0.08f)
     val dot = color?.let(::parseHex) ?: colors.faint
     Column(modifier.fillMaxWidth().paper(colors)) {
         Row(
@@ -3731,7 +3693,7 @@ internal fun TaskBand(
 ) {
     val open = band.items.filter { !it.task.done }.sortedBy { it.task.position }
     val finished = band.items.filter { it.task.done }
-    val rule = if (LocalMochyLayout.current) Color.White.copy(alpha = 0.08f) else colors.line
+    val rule = Color.White.copy(alpha = 0.08f)
     GroupShell(band.name, band.color, band.items.size, colors, modifier) {
         if (open.isNotEmpty()) {
             TaskReorder(open.map { it.task }, colors, canDrag && open.size > 1, nested = true, spaced = false, anytime = false, onToggle, onReorder, Modifier, onWontDo) { onOpen(it) }
@@ -3760,7 +3722,7 @@ internal fun TaskReorder(
     var rows by remember { mutableStateOf(tasks) }
     LaunchedEffect(tasks) { rows = tasks }
     val view = LocalView.current
-    val rule = if (LocalMochyLayout.current) Color.White.copy(alpha = 0.08f) else colors.line
+    val rule = Color.White.copy(alpha = 0.08f)
     ReorderableColumn(
         list = rows,
         onSettle = { from, to ->
@@ -3842,7 +3804,7 @@ internal fun HabitReorder(
     var rows by remember { mutableStateOf(habits) }
     LaunchedEffect(habits) { rows = habits }
     val view = LocalView.current
-    val rule = if (LocalMochyLayout.current) Color.White.copy(alpha = 0.08f) else colors.line
+    val rule = Color.White.copy(alpha = 0.08f)
     ReorderableColumn(
         list = rows,
         onSettle = { from, to ->
@@ -4167,12 +4129,11 @@ private fun SettingsCard(title: String, colors: TaskoColors, content: @Composabl
 
 @Composable
 internal fun Modifier.paper(colors: TaskoColors, raised: Boolean = false, radius: Dp = 16.dp): Modifier {
-    val mochy = LocalMochyLayout.current
     val light = colors.ink.red < 0.5f
     val shape = RoundedCornerShape(radius)
     fun Modifier.fill(): Modifier {
         val base = clip(shape).background(colors.surface)
-        return if (mochy) base else base.border(1.dp, colors.line, shape)
+        return base
     }
     if (!raised) return fill()
     val ambient = if (light) Color(0x140C1222) else Color(0x80000000)

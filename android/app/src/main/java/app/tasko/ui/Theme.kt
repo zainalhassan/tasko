@@ -35,38 +35,27 @@ data class TaskoColors(
     val high: Color,
 )
 
-val LightColors = TaskoColors(
-    bg = Color(0xFFF5F6F8),
-    surface = Color(0xFFFFFFFF),
-    sunken = Color(0xFFEDEFF3),
-    ink = Color(0xFF1B1F24),
-    muted = Color(0xFF5E6672),
-    faint = Color(0xFF8C939D),
-    line = Color(0xFFE3E6EB),
-    accent = Color(0xFF3F6B5E),
-    onAccent = Color(0xFFF6FBF9),
-    danger = Color(0xFFA9453F),
-    today = Color(0xFFA8623C),
-    task = Color(0xFF55689B),
-    onTask = Color(0xFFF7F9FF),
-    habit = Color(0xFF3F7A69),
-    high = Color(0xFFA9453F),
+/** Tasko night canvas — the only theme. */
+val TaskoTheme = TaskoColors(
+    bg = Color(0xFF0C0E12),
+    surface = Color(0xFF161A21),
+    sunken = Color(0xFF10141A),
+    ink = Color(0xFFE8EAEE),
+    muted = Color(0xFF9AA1AD),
+    faint = Color(0xFF6B7280),
+    line = Color(0x18FFFFFF),
+    accent = Color(0xFF8FA3D1),
+    onAccent = Color(0xFF10141C),
+    danger = Color(0xFFE28B84),
+    today = Color(0xFFE0A878),
+    task = Color(0xFF8FA3D1),
+    onTask = Color(0xFF10141C),
+    habit = Color(0xFF7DC4A8),
+    high = Color(0xFFE28B84),
 )
 
-val DarkColors = TaskoColors(
-    bg = Color(0xFF121417),
-    surface = Color(0xFF1A1D21),
-    sunken = Color(0xFF23272C),
-    ink = Color(0xFFEDEFF2),
-    muted = Color(0xFFA5ABB4),
-    faint = Color(0xFF757C86),
-    line = Color(0xFF2C3137),
-    accent = Color(0xFF7DBAA6),
-    onAccent = Color(0xFF10211B),
-    danger = Color(0xFFDD837C),
-    today = Color(0xFFD89A75),
-    task = Color(0xFF98A8CE),
-    onTask = Color(0xFF141821),
-    habit = Color(0xFF7DBAA6),
-    high = Color(0xFFDD837C),
-)
+/** @deprecated Use [TaskoTheme]. Kept for any leftover call sites. */
+val LightColors = TaskoTheme
+
+/** @deprecated Use [TaskoTheme]. Kept for any leftover call sites. */
+val DarkColors = TaskoTheme

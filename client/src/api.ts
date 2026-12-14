@@ -7,7 +7,10 @@ export type Task = {
   id: string;
   title: string;
   dueOn: string | null;
+  startOn: string | null;
+  position: number;
   done: boolean;
+  wontDo: boolean;
   priority: Priority;
   notes: string | null;
   repeat: string | null;
@@ -16,6 +19,21 @@ export type Task = {
   project: Project | null;
   category: Category | null;
 };
+export type TaskStatus = "open" | "done" | "wontdo" | "deferred";
+export type TaskPatch = Partial<ItemBody> & { startOn?: string | null; wontDo?: boolean; done?: boolean };
+export type Actor = { id: string; username: string; name: string };
+export type ActivityEvent = {
+  id: string;
+  kind: string;
+  body: string | null;
+  createdAt: number;
+  taskId: string | null;
+  habitId: string | null;
+  projectId: string | null;
+  title: string | null;
+  actor: Actor;
+};
+export type SearchHit = { tasks: Task[]; habits: Habit[] };
 export type Habit = {
   id: string;
   title: string;
@@ -90,12 +108,19 @@ export const api = {
   categories: () => request<Category[]>("/api/categories"),
   createCategory: (name: string, color: string) => request<Category>("/api/categories", send("POST", { name, color })),
   deleteCategory: (id: string) => request<void>(`/api/categories/${id}`, send("DELETE")),
-  tasks: (filter: { projectId?: string; categoryId?: string; status: string; when: string }) =>
+  tasks: (filter: { projectId?: string; categoryId?: string; status: TaskStatus; when: string }) =>
     request<Task[]>(
       `/api/tasks${query({ today: today(), status: filter.status, when: filter.when, projectId: filter.projectId, categoryId: filter.categoryId })}`,
     ),
   createTask: (body: ItemBody) => request<Task>("/api/tasks", send("POST", body)),
-  updateTask: (id: string, body: ItemBody) => request<Task>(`/api/tasks/${id}`, send("PATCH", body)),
+  updateTask: (id: string, body: TaskPatch) => request<Task>(`/api/tasks/${id}`, send("PATCH", body)),
+  wontDoTask: (id: string, wontDo = true) => request<Task>(`/api/tasks/${id}/wont`, send("POST", { wontDo })),
+  orderTasks: (ids: string[]) => request<Task[]>("/api/tasks/order", send("PUT", { ids })),
+  orderHabits: (ids: string[]) => request<Habit[]>("/api/habits/order", send("PUT", { ids })),
+  search: (q: string) => request<SearchHit>(`/api/search${query({ q })}`),
+  activity: (before?: number) => request<ActivityEvent[]>(`/api/activity${query({ limit: "40", before: before ? String(before) : undefined })}`),
+  itemActivity: (ref: { taskId?: string; habitId?: string }) => request<ActivityEvent[]>(`/api/activity/item${query(ref)}`),
+  postNote: (body: string, ref: { taskId?: string; habitId?: string }) => request<ActivityEvent>("/api/activity", send("POST", { body, ...ref })),
   toggleTask: (id: string) => request<Task>(`/api/tasks/${id}/toggle`, send("POST", { today: today() })),
   deleteTask: (id: string) => request<void>(`/api/tasks/${id}`, send("DELETE")),
   habits: (filter: { projectId?: string; categoryId?: string; status: string; archived?: boolean }) =>

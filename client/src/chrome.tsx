@@ -1,0 +1,510 @@
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { Project, Task } from "./api";
+import { pulse } from "./gestures";
+import { Caret, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon } from "./icons";
+import { daysBetween, plusMonth, shortDate, type MeterBand, type View } from "./util";
+import { addDays } from "../../shared/schedule.ts";
+
+export function useDismiss(ref: RefObject<HTMLElement | null>, active: boolean, onClose: () => void) {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    if (!active) return;
+    const down = (event: PointerEvent) => {
+      if (!ref.current?.contains(event.target as Node)) latest.current();
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") latest.current();
+    };
+    window.addEventListener("pointerdown", down);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointerdown", down);
+      window.removeEventListener("keydown", key);
+    };
+  }, [ref, active]);
+}
+
+/* ───────────── top bar ───────────── */
+
+export function TopBar({
+  view,
+  archive,
+  completed,
+  overflow,
+  onSearch,
+  onOverflow,
+  onCloseOverflow,
+  onUpcoming,
+  onTimeline,
+  onActivity,
+  onArchive,
+  onSettings,
+}: {
+  view: View;
+  archive: boolean;
+  completed: boolean;
+  overflow: boolean;
+  onSearch: () => void;
+  onOverflow: () => void;
+  onCloseOverflow: () => void;
+  onUpcoming: () => void;
+  onTimeline: () => void;
+  onActivity: () => void;
+  onArchive: () => void;
+  onSettings: () => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  useDismiss(root, overflow, onCloseOverflow);
+  const browse = !completed && !archive;
+  const item = (label: string, action: () => void) => (
+    <button
+      type="button"
+      role="menuitem"
+      key={label}
+      onClick={() => {
+        pulse();
+        onCloseOverflow();
+        action();
+      }}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="topbar">
+      <h1>{view === "habits" ? "Habits" : "Tasks"}</h1>
+      <button type="button" className="icon-btn" aria-label="Search" onClick={onSearch}>
+        <SearchIcon />
+      </button>
+      <div className="popwrap" ref={root}>
+        <button type="button" className="icon-btn" aria-label="More" aria-haspopup="menu" aria-expanded={overflow} data-on={overflow ? "" : undefined} onClick={onOverflow}>
+          <MoreIcon />
+        </button>
+        {overflow && (
+          <div className="menu right" role="menu">
+            {browse && item("Upcoming", onUpcoming)}
+            {browse && item("Timeline", onTimeline)}
+            {browse && item("Activity", onActivity)}
+            {item(archive ? "Active habits" : "Archived", onArchive)}
+            {item("Settings", onSettings)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── overdue ───────────── */
+
+export function OverdueStrip({
+  tasks,
+  day,
+  onDone,
+  onPostpone,
+  onWont,
+  onOpen,
+}: {
+  tasks: Task[];
+  day: string;
+  onDone: (task: Task) => void;
+  onPostpone: (task: Task) => void;
+  onWont: (task: Task) => void;
+  onOpen: (task: Task) => void;
+}) {
+  return (
+    <section className="overdue" aria-label="Overdue">
+      <p className="overdue-head">
+        <i />
+        <span>Overdue</span>
+        <strong>{tasks.length}</strong>
+      </p>
+      <ul>
+        {tasks.map((task) => {
+          const days = daysBetween(task.dueOn ?? day, day);
+          return (
+            <li key={task.id}>
+              <div className="overdue-line">
+                <button type="button" className="overdue-title" onClick={() => onOpen(task)}>
+                  {task.title}
+                </button>
+                <span>{days <= 1 ? "Yesterday" : `${days}d late`}</span>
+              </div>
+              <div className="overdue-acts">
+                <button type="button" onClick={() => { pulse(12); onDone(task); }}>Done</button>
+                <button type="button" onClick={() => { pulse(); onPostpone(task); }}>Postpone</button>
+                <button type="button" className="quiet" onClick={() => { pulse(); onWont(task); }}>Won't do</button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function PostponeDialog({ task, day, onPick, onClose }: { task: Task | null; day: string; onPick: (task: Task, dueOn: string) => void; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [picking, setPicking] = useState(false);
+  const [date, setDate] = useState(addDays(day, 1));
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (task && !element.open) {
+      setPicking(false);
+      setDate(addDays(day, 1));
+      element.showModal();
+    }
+    if (!task && element.open) element.close();
+  }, [task, day]);
+  const choices: Array<[string, string]> = [
+    ["Tomorrow", addDays(day, 1)],
+    ["In 3 days", addDays(day, 3)],
+    ["Next week", addDays(day, 7)],
+    ["Next month", plusMonth(day, 1)],
+  ];
+  return (
+    <dialog className="confirm postpone" ref={dialog} onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+      {task && (
+        <div>
+          <h2>Postpone till</h2>
+          <p className="postpone-task">{task.title}</p>
+          {!picking ? (
+            <>
+              {choices.map(([label, due]) => (
+                <button key={label} type="button" className="choice" onClick={() => { pulse(12); onPick(task, due); }}>
+                  <span>{label}</span>
+                  <span className="when">{shortDate(due)}</span>
+                </button>
+              ))}
+              <button type="button" className="choice pick" onClick={() => setPicking(true)}>Pick a date</button>
+            </>
+          ) : (
+            <div className="pick-row">
+              <input className="field" type="date" aria-label="Postpone to" min={addDays(day, 0)} value={date} onChange={(event) => setDate(event.target.value)} />
+              <button type="button" className="add-pill" disabled={!date || date < day} onClick={() => onPick(task, date)}>Set</button>
+            </div>
+          )}
+          <button type="button" className="cancel" onClick={() => (picking ? setPicking(false) : dialog.current?.close())}>{picking ? "Back" : "Cancel"}</button>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+/* ───────────── pulse ───────────── */
+
+export function GroupMeter({ bands }: { bands: MeterBand[] }) {
+  const total = Math.max(1, bands.reduce((sum, band) => sum + band.total, 0));
+  return (
+    <div className="meter" role="img" aria-label="Progress by group">
+      {bands.map((band) => {
+        const share = Math.min(1, Math.max(0.06, band.total / total));
+        const fill = band.color ?? "var(--tone)";
+        const progress = band.total === 0 ? 0 : band.done / band.total;
+        return (
+          <span key={band.id} className="band" style={{ flexGrow: share * 100, ["--fill" as string]: fill }} title={`${band.name}: ${band.done} of ${band.total}`}>
+            <i style={{ width: `${Math.round(progress * 100)}%` }} />
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+export function DayPulse({
+  title,
+  summary,
+  showMeter,
+  bands,
+  jumpToday,
+  onToday,
+}: {
+  title: string;
+  summary: string;
+  showMeter: boolean;
+  bands: MeterBand[];
+  jumpToday: boolean;
+  onToday: () => void;
+}) {
+  const total = bands.reduce((sum, band) => sum + band.total, 0);
+  const done = bands.reduce((sum, band) => sum + band.done, 0);
+  const clear = showMeter && total > 0 && done >= total;
+  const caption = !showMeter || total <= 0 ? summary : done === 0 ? `${total} ahead` : clear ? "All clear" : `${done} of ${total}`;
+  return (
+    <div className="pulse">
+      <div className="pulse-row">
+        <div className="pulse-copy">
+          <p className="pulse-title" key={title}>{title}</p>
+          <p className="pulse-caption">
+            <span data-clear={clear ? "" : undefined} key={caption}>{caption}</span>
+            {jumpToday && (
+              <button type="button" onClick={onToday}>Today</button>
+            )}
+          </p>
+        </div>
+        {showMeter && total > 0 && (
+          <p className="pulse-count">
+            <strong>{done}</strong>
+            <span> / {total}</span>
+          </p>
+        )}
+      </div>
+      {showMeter && bands.length > 0 && <GroupMeter bands={bands} />}
+    </div>
+  );
+}
+
+/* ───────────── group chip, anytime, mode pills ───────────── */
+
+export function GroupChip({
+  group,
+  groups,
+  open,
+  countFor,
+  onToggle,
+  onClose,
+  onSelect,
+}: {
+  group: string;
+  groups: Project[];
+  open: boolean;
+  countFor: (id: string) => number;
+  onToggle: () => void;
+  onClose: () => void;
+  onSelect: (id: string) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  useDismiss(root, open, onClose);
+  const current = groups.find((project) => project.id === group);
+  const label = group === "inbox" ? "Inbox" : current?.name ?? "All";
+  const options: Array<{ id: string; label: string; color?: string }> = [
+    { id: "all", label: "All" },
+    { id: "inbox", label: "Inbox" },
+    ...groups.slice().sort((a, b) => a.position - b.position).map((project) => ({ id: project.id, label: project.name, color: project.color })),
+  ];
+  return (
+    <div className="popwrap" ref={root}>
+      <button type="button" className="group-chip" aria-expanded={open} aria-haspopup="listbox" onClick={() => { pulse(); onToggle(); }}>
+        {current && <i className="dot" style={{ background: current.color }} />}
+        <span className="name">{label}</span>
+        <Caret />
+      </button>
+      {open && (
+        <div className="menu left wide" role="listbox" aria-label="Groups">
+          {options.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="option"
+              aria-selected={group === option.id}
+              onClick={() => {
+                pulse();
+                onSelect(option.id);
+              }}
+            >
+              {option.color && <i className="dot" style={{ background: option.color }} />}
+              <span className="name">{option.label}</span>
+              <span className="n">{countFor(option.id)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AnytimeToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="anytime" aria-pressed={on} aria-label="Show anytime tasks" onClick={() => { pulse(); onToggle(); }}>
+      <InfinityIcon size={20} />
+    </button>
+  );
+}
+
+export function ModePills({ view, onTasks, onHabits }: { view: View; onTasks: () => void; onHabits: () => void }) {
+  return (
+    <div className="modes" role="tablist" aria-label="List" data-view={view}>
+      <span className="thumb" aria-hidden="true" />
+      <button type="button" role="tab" aria-selected={view === "tasks"} aria-label="Tasks" onClick={() => { if (view !== "tasks") pulse(); onTasks(); }}>
+        <TasksIcon size={20} />
+      </button>
+      <button type="button" role="tab" aria-selected={view === "habits"} aria-label="Habits" onClick={() => { if (view !== "habits") pulse(); onHabits(); }}>
+        <HabitsIcon size={20} />
+      </button>
+    </div>
+  );
+}
+
+/* ───────────── add bar ───────────── */
+
+export function AddBar({
+  view,
+  projects,
+  onAdd,
+  onPlace,
+}: {
+  view: View;
+  projects: Project[];
+  onAdd: () => void;
+  onPlace: (groupId: string | null) => void;
+}) {
+  const [aiming, setAiming] = useState(false);
+  const [hover, setHover] = useState<string | null>(null);
+  const press = useRef<{ x: number; y: number; timer: number | null; long: boolean } | null>(null);
+  const suppress = useRef(false);
+  const kind = view === "habits" ? "habit" : "task";
+  const groups = projects.filter((project) => project.kind === kind).sort((a, b) => a.position - b.position);
+  const label = !aiming
+    ? view === "habits" ? "Add habit" : "Add task"
+    : hover == null
+      ? "Release to cancel"
+      : hover === "inbox"
+        ? "Add to Inbox"
+        : `Add to ${groups.find((project) => project.id === hover)?.name ?? "group"}`;
+
+  useEffect(() => () => {
+    if (press.current?.timer != null) window.clearTimeout(press.current.timer);
+  }, []);
+
+  function reset() {
+    if (press.current?.timer != null) window.clearTimeout(press.current.timer);
+    press.current = null;
+    setAiming(false);
+    setHover(null);
+  }
+
+  function pick(event: { clientX: number; clientY: number }): string | null {
+    const element = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-aim]");
+    return element?.dataset.aim ?? null;
+  }
+
+  return (
+    <div className="addwrap">
+      {aiming && (
+        <>
+          <div className="aim-scrim" />
+          <div className="aim" role="listbox" aria-label="Add to group">
+            <p>Release on a group</p>
+            <div className="aim-list">
+              {groups.map((project) => (
+                <div key={project.id} className="aim-row" data-aim={project.id} data-hover={hover === project.id ? "" : undefined}>
+                  <i className="dot" style={{ background: project.color }} />
+                  <span>{project.name}</span>
+                </div>
+              ))}
+              <div className="aim-row" data-aim="inbox" data-hover={hover === "inbox" ? "" : undefined}>
+                <i className="dot hollow" />
+                <span>Inbox</span>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+      <button
+        type="button"
+        className="addbar"
+        data-aiming={aiming ? "" : undefined}
+        onClick={() => {
+          if (suppress.current) {
+            suppress.current = false;
+            return;
+          }
+          pulse(12);
+          onAdd();
+        }}
+        onContextMenu={(event) => event.preventDefault()}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          reset();
+          const entry = { x: event.clientX, y: event.clientY, timer: null as number | null, long: false };
+          entry.timer = window.setTimeout(() => {
+            entry.long = true;
+            pulse(16);
+            setAiming(true);
+          }, 450);
+          press.current = entry;
+        }}
+        onPointerMove={(event) => {
+          const entry = press.current;
+          if (!entry) return;
+          if (entry.long) setHover(pick(event));
+          else if (Math.hypot(event.clientX - entry.x, event.clientY - entry.y) > 12 && entry.timer != null) {
+            window.clearTimeout(entry.timer);
+            entry.timer = null;
+          }
+        }}
+        onPointerUp={(event) => {
+          const entry = press.current;
+          if (!entry) return;
+          if (entry.long) {
+            suppress.current = true;
+            window.setTimeout(() => {
+              suppress.current = false;
+            }, 80);
+            const target = pick(event);
+            reset();
+            if (target) onPlace(target === "inbox" ? null : target);
+          } else reset();
+        }}
+        onPointerCancel={reset}
+      >
+        <PlusIcon />
+        <span className="addlabel" key={label}>{label}</span>
+      </button>
+    </div>
+  );
+}
+
+/* ───────────── snackbar ───────────── */
+
+export type Snack = { id: number; message: string; action?: { label: string; run: () => void } };
+
+export function Snackbar({ snack, onDismiss }: { snack: Snack | null; onDismiss: () => void }) {
+  useEffect(() => {
+    if (!snack) return;
+    const timer = window.setTimeout(onDismiss, 4200);
+    return () => window.clearTimeout(timer);
+  }, [snack, onDismiss]);
+  if (!snack) return null;
+  return (
+    <div className="snack" role="status" key={snack.id}>
+      <span>{snack.message}</span>
+      {snack.action && (
+        <button
+          type="button"
+          onClick={() => {
+            const run = snack.action!.run;
+            onDismiss();
+            run();
+          }}
+        >
+          {snack.action.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Page({ title, caption, onClose, children }: { title: string; caption: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <div className="page" role="dialog" aria-label={title}>
+      <div className="page-head">
+        <div>
+          <h1>{title}</h1>
+          <p>{caption}</p>
+        </div>
+        <button type="button" className="page-close" onClick={onClose}>Close</button>
+      </div>
+      <div className="page-body">{children}</div>
+    </div>
+  );
+}
+
