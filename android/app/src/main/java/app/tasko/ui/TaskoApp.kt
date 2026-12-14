@@ -107,7 +107,9 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -388,7 +390,9 @@ private fun Onboarding(
                 } else accountProblem(username, email, password, confirm)?.let { message = it } ?: scope.launch {
                     busy = true
                     val saved = runCatching {
-                        Api.register(Prefs.baseUrl(context), username.trim(), email.trim(), password, displayName.trim().ifBlank { null }, avatar)
+                        withContext(Dispatchers.IO) {
+                            Api.register(Prefs.baseUrl(context), username.trim(), email.trim(), password, displayName.trim().ifBlank { null }, avatar)
+                        }
                     }
                     busy = false
                     saved.onSuccess {
@@ -917,7 +921,9 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
         if (token.isBlank()) {
             signedIn = null
         } else {
-            runCatching { Api.current(Prefs.baseUrl(context), token) }.onSuccess {
+            runCatching {
+                withContext(Dispatchers.IO) { Api.current(Prefs.baseUrl(context), token) }
+            }.onSuccess {
                 signedIn = it
                 displayName = it.displayName.orEmpty()
                 avatar = it.avatar
@@ -939,7 +945,11 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
             if (busy) return@clickable
             scope.launch {
                 busy = true
-                val saved = runCatching { Api.updateAccount(Prefs.baseUrl(context), token, displayName.trim().ifBlank { null }, avatar, avatarChanged) }
+                val saved = runCatching {
+                    withContext(Dispatchers.IO) {
+                        Api.updateAccount(Prefs.baseUrl(context), token, displayName.trim().ifBlank { null }, avatar, avatarChanged)
+                    }
+                }
                 busy = false
                 saved.onSuccess {
                     signedIn = it
@@ -953,7 +963,9 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
         }.padding(top = 12.dp))
         Text("Sign out", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
             scope.launch {
-                runCatching { Api.signOut(Prefs.baseUrl(context), token) }
+                runCatching {
+                    withContext(Dispatchers.IO) { Api.signOut(Prefs.baseUrl(context), token) }
+                }
                 Prefs.clearAccount(context)
                 token = ""
                 signedIn = null
@@ -997,8 +1009,10 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
             scope.launch {
                 busy = true
                 val saved = runCatching {
-                    if (mode == "create") Api.register(Prefs.baseUrl(context), username.trim(), email.trim(), password, displayName.trim().ifBlank { null }, avatar)
-                    else Api.login(Prefs.baseUrl(context), username.trim(), password)
+                    withContext(Dispatchers.IO) {
+                        if (mode == "create") Api.register(Prefs.baseUrl(context), username.trim(), email.trim(), password, displayName.trim().ifBlank { null }, avatar)
+                        else Api.login(Prefs.baseUrl(context), username.trim(), password)
+                    }
                 }
                 busy = false
                 saved.onSuccess {

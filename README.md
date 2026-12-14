@@ -65,9 +65,9 @@ Search sits next to the ⋮ menu and looks through task and habit titles and not
 
 It shows open tasks due today, then overdue open tasks, then today's habits. A habit row calls `POST /api/habits/:id/done` for the phone's local date and then refreshes. Tapping a task opens Tasko. If the server address is missing, the widget says to set it in the app. The system also refreshes it about every 30 minutes, and the app refreshes it after you change data.
 
-## iOS, phase 2
+## iPhone (PWA)
 
-Not in this repo yet. Phase 2 is a fully native iOS app and a WidgetKit extension for today's habits and tasks. Installing that build needs a Mac, Xcode, and an Apple developer account so the app and the widget extension can be signed.
+The browser client is a Progressive Web App. After you deploy this release, open your Tasko HTTPS URL in Safari on iPhone, then Share → Add to Home Screen. That installs Tasko without the App Store. A fully native iOS app remains later work.
 
 ## Design
 

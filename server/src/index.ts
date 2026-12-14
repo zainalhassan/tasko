@@ -34,7 +34,12 @@ app.get("*", async (c) => {
   if (inside && ext && types[ext]) {
     try {
       const data = await readFile(target);
-      return c.body(data, 200, { "content-type": types[ext] });
+      const headers: Record<string, string> = { "content-type": types[ext] };
+      // Keep the service worker fresh so iOS/Safari pick up PWA updates.
+      if (requestPath === "/sw.js" || requestPath === "/registerSW.js" || requestPath === "/manifest.webmanifest") {
+        headers["cache-control"] = "no-cache";
+      }
+      return c.body(data, 200, headers);
     } catch {
       if (ext !== ".html") return c.text("Not found.", 404);
     }

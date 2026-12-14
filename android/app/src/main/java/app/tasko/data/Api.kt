@@ -288,8 +288,8 @@ object Api {
         val connection = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
+            connection.connectTimeout = 15000
+            connection.readTimeout = 30000
             connection.setRequestProperty("accept", "application/json")
             if (!token.isNullOrBlank()) connection.setRequestProperty("authorization", "Bearer $token")
             if (body != null) {
@@ -301,10 +301,21 @@ object Api {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                val message = runCatching { JSONObject(text).optString("error") }.getOrNull()
-                throw ApiException(code, message?.ifBlank { null } ?: "Can't reach Tasko.")
+                val message = runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null }
+                throw ApiException(
+                    code,
+                    message ?: when (code) {
+                        404 -> "This Tasko server needs an update for accounts."
+                        413 -> "That photo is too large."
+                        else -> "Can't reach Tasko."
+                    },
+                )
             }
             return text
+        } catch (error: ApiException) {
+            throw error
+        } catch (error: IOException) {
+            throw ApiException(0, error.message?.ifBlank { null } ?: "Can't reach Tasko.")
         } finally {
             connection.disconnect()
         }
