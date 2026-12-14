@@ -206,6 +206,55 @@ test("habits keep a streak, a calendar, an archive, and a reminder", async () =>
   assert.equal(task.remindEarly, 0);
 });
 
+test("a backup can be exported and imported into a fresh server", async () => {
+  const api = app();
+  const today = "2026-12-11";
+  await call(api, "/api/tasks", post("/api/tasks", { title: "Backup me", dueOn: today }));
+  const dump = await call(api, "/api/export");
+  assert.equal(dump.body.version, 1);
+  assert.equal(dump.body.tasks.some((row: { title: string }) => row.title === "Backup me"), true);
+  const fresh = app();
+  const imported = await call(fresh, "/api/import", post("/api/import", dump.body));
+  assert.equal(imported.status, 200);
+  assert.ok(imported.body.imported > 0);
+  const listed = await call(fresh, `/api/tasks?today=${today}&status=open`);
+  assert.equal(listed.body.some((row: { title: string }) => row.title === "Backup me"), true);
+});
+
+test("stats show the last thirty days and today's work", async () => {
+  const api = app();
+  const today = new Date().toISOString().slice(0, 10);
+  const task = (await call(api, "/api/tasks", post("/api/tasks", { title: "Ship it", dueOn: today }))).body;
+  await call(api, `/api/tasks/${task.id}/toggle`, post("/api/tasks", { done: true }));
+  const stats = await call(api, `/api/stats?today=${today}`);
+  assert.equal(stats.body.days.length, 30);
+  assert.equal(stats.body.days.at(-1).count, 1);
+  assert.equal(stats.body.open, 0);
+  const habit = (await call(api, "/api/habits", post("/api/habits", { title: "Walk" }))).body;
+  await call(api, `/api/habits/${habit.id}/toggle`, post("/api/habits", { day: today }));
+  const again = await call(api, `/api/stats?today=${today}`);
+  assert.equal(again.body.habits[0].days.includes(today), true);
+});
+
+test("a deferred task stays out of the open list until its start day", async () => {
+  const api = app();
+  const today = "2026-12-11";
+  const later = (await call(api, "/api/tasks", post("/api/tasks", { title: "Renew passport", dueOn: "2026-12-20", startOn: "2026-12-15" }))).body;
+  assert.equal(later.startOn, "2026-12-15");
+  const early = await call(api, `/api/tasks?today=${today}&status=open`);
+  assert.equal(early.body.some((row: { id: string }) => row.id === later.id), false);
+  const onDay = await call(api, `/api/tasks?today=2026-12-15&status=open`);
+  assert.equal(onDay.body.some((row: { id: string }) => row.id === later.id), true);
+  const widget = await call(api, `/api/widget?date=2026-12-20`);
+  assert.equal(widget.body.tasks.some((row: { id: string }) => row.id === later.id), true);
+  const cleared = await call(api, `/api/tasks/${later.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ startOn: null }),
+  });
+  assert.equal(cleared.body.startOn, null);
+});
+
 test("search finds tasks and habits by title and notes", async () => {
   const api = app();
   const today = "2026-12-11";
@@ -407,4 +456,36 @@ test("a task can be assigned and split into subtasks", async () => {
   assert.equal(listed.body[0].subtasks[0].title, "Passport");
   const beauList = await call(api, "/api/tasks?status=open&when=any", { headers: { authorization: `Bearer ${beau.token}` } });
   assert.equal(beauList.body[0].assignee.username, "beau2");
+});
+
+test("activity records done and notes, and hides private tasks from others", async () => {
+  const api = app();
+  const ada = (await call(api, "/api/account", post("/api/account", { username: "act_ada", email: "act_ada@example.com", password: "longenough" }))).body;
+  const beau = (await call(api, "/api/account", post("/api/account", { username: "act_beau", email: "act_beau@example.com", password: "longenough" }))).body;
+  const asUser = (token: string, body: unknown) => ({
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  const group = (await call(api, "/api/projects", asUser(ada.token, { name: "Shared", kind: "task" }))).body;
+  await call(api, `/api/projects/${group.id}/share`, asUser(ada.token, { username: "act_beau" }));
+  const shared = (await call(api, "/api/tasks", asUser(ada.token, { title: "Shared chore", projectId: group.id, dueOn: "2026-12-14" }))).body;
+  const privateTask = (await call(api, "/api/tasks", asUser(ada.token, { title: "Private note", dueOn: "2026-12-14" }))).body;
+  const done = await call(api, `/api/tasks/${shared.id}/toggle`, asUser(ada.token, { done: true, today: "2026-12-14" }));
+  assert.equal(done.status, 200);
+  const note = await call(api, "/api/activity", asUser(beau.token, { taskId: shared.id, body: "  I can take this  " }));
+  assert.equal(note.status, 201);
+  assert.equal(note.body.kind, "note");
+  assert.equal(note.body.body, "I can take this");
+  assert.equal(note.body.taskId, shared.id);
+  const hidden = await call(api, "/api/activity", asUser(beau.token, { taskId: privateTask.id, body: "secret" }));
+  assert.equal(hidden.status, 404);
+  const feed = await call(api, "/api/activity", { headers: { authorization: `Bearer ${beau.token}` } });
+  assert.equal(feed.status, 200);
+  assert.ok(feed.body.some((row: { kind: string; taskId: string }) => row.kind === "done" && row.taskId === shared.id));
+  assert.ok(feed.body.some((row: { kind: string; body: string }) => row.kind === "note" && row.body === "I can take this"));
+  assert.ok(feed.body.every((row: { taskId: string | null }) => row.taskId !== privateTask.id));
+  const item = await call(api, `/api/activity/item?taskId=${shared.id}`, { headers: { authorization: `Bearer ${ada.token}` } });
+  assert.equal(item.status, 200);
+  assert.ok(item.body.length >= 2);
 });

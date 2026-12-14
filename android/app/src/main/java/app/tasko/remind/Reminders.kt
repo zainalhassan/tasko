@@ -37,6 +37,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val CHANNEL = "reminders"
+private const val AGENDA_CHANNEL = "agenda"
 private const val ACTION_FIRE = "app.tasko.REMIND"
 private const val KEY_CACHE = "cache"
 private const val KEY_SNOOZE = "snooze"
@@ -62,6 +63,63 @@ object ReminderScheduler {
     fun prepare(context: Context) {
         ensureChannel(context.applicationContext)
         arm(context)
+        armAgenda(context)
+    }
+
+    fun armAgenda(context: Context) {
+        val app = context.applicationContext
+        try {
+            val alarm = app.getSystemService(AlarmManager::class.java) ?: return
+            val pending = agendaPending(app)
+            if (!Prefs.agendaEnabled(app)) {
+                alarm.cancel(pending)
+                return
+            }
+            val at = nextAgendaAt(System.currentTimeMillis(), ZoneId.systemDefault(), Prefs.agendaTime(app))
+            if (exactAlarmsAllowed(app)) {
+                try {
+                    alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+                    return
+                } catch (_: Exception) {
+                }
+            }
+            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun showAgenda(context: Context) {
+        if (!notificationsAllowed(context)) return
+        val board = LocalStore.load(context.applicationContext) ?: return
+        val today = LocalDate.now().toString()
+        val due = board.rosterOpen.count { it.dueOn == today }
+        val overdue = board.rosterOpen.count { it.dueOn != null && it.dueOn < today }
+        val habits = board.rosterHabits.count { occursOn(it.repeat, today) && !it.doneToday }
+        if (due + overdue + habits == 0) return
+        val parts = buildList {
+            if (due > 0) add("$due due today")
+            if (overdue > 0) add("$overdue overdue")
+            if (habits > 0) add("$habits habits left")
+        }
+        val body = parts.joinToString(" · ")
+        ensureAgendaChannel(context)
+        val open = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val notification = NotificationCompat.Builder(context, AGENDA_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
+            .setContentTitle("Today in Tasko")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, 7302, open, FLAGS))
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(7301, notification)
+        } catch (_: SecurityException) {
+        }
     }
 
     fun arm(context: Context) {
@@ -133,6 +191,17 @@ object ReminderScheduler {
 
     fun openAppSettings(context: Context) {
         launch(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.parse("package:${context.packageName}")))
+    }
+}
+
+class AgendaReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        try {
+            ReminderScheduler.showAgenda(app)
+        } catch (_: Exception) {
+        }
+        ReminderScheduler.armAgenda(app)
     }
 }
 
@@ -400,6 +469,27 @@ private fun cancelAlarm(context: Context) {
 private fun firePending(context: Context): PendingIntent {
     val intent = Intent(context, ReminderReceiver::class.java).setAction(ACTION_FIRE)
     return PendingIntent.getBroadcast(context, 7101, intent, FLAGS)
+}
+
+private fun agendaPending(context: Context): PendingIntent =
+    PendingIntent.getBroadcast(context, 7303, Intent(context, AgendaReceiver::class.java).setAction("app.tasko.AGENDA"), FLAGS)
+
+private fun nextAgendaAt(now: Long, zone: ZoneId, time: String): Long {
+    val clock = normalizeClock(time) ?: "07:30"
+    val hour = clock.substringBefore(":").toIntOrNull() ?: 7
+    val minute = clock.substringAfter(":").toIntOrNull() ?: 30
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    var at = today.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+    if (at <= now) at = today.plusDays(1).atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+    return at
+}
+
+private fun ensureAgendaChannel(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    if (manager.getNotificationChannel(AGENDA_CHANNEL) != null) return
+    val channel = NotificationChannel(AGENDA_CHANNEL, "Morning agenda", NotificationManager.IMPORTANCE_DEFAULT)
+    channel.description = "A daily summary of today's tasks and habits"
+    manager.createNotificationChannel(channel)
 }
 
 private fun ensureChannel(context: Context) {

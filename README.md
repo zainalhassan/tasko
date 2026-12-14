@@ -59,6 +59,8 @@ It backs up the app's files and preferences to `backups/`, then runs `adb instal
 
 Add the **Today** widget. It is a real App Widget (`TaskoWidgetProvider`, a list service, and `WidgetClickReceiver`), medium by default (4×2) and resizable.
 
+**Upcoming** in the header shows the next 30 days, with overdue at the top, deferred tasks on the day they start, and undated tasks at the end. **Timeline** places open tasks as bars from Start to Due across six weeks. **Activity** lists finishes, assigns, habit checks, and short notes on shared work. A task can also carry a **Start** date in the composer: it stays out of the day list until then while its due date remains the deadline. Settings → Reminders has a **Morning agenda** toggle and time, which posts one daily summary of today's tasks and habits from the copy on the phone.
+
 Search sits next to the settings cog and looks through task and habit titles and notes. Tasko also accepts Android's share and process-text actions, so sharing text from any app opens a new task with that text ready to edit. Swiping a task right marks it done, and swiping left opens it; both show an Undo prompt. Both directions can be changed under Settings → Swipes to Done, Won't do, Open, or Off. A task swiped to Won't do leaves the open list and waits under a "Won't do" section on its day, where a tap restores it.
 
 It shows open tasks due today, then overdue open tasks, then today's habits. A habit row calls `POST /api/habits/:id/done` for the phone's local date and then refreshes. Tapping a task opens Tasko. If the server address is missing, the widget says to set it in the app. The system also refreshes it about every 30 minutes, and the app refreshes it after you change data.

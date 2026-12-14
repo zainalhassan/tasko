@@ -12,6 +12,7 @@ export type Task = {
   id: string;
   title: string;
   dueOn: string | null;
+  startOn: string | null;
   done: boolean;
   wontDo: boolean;
   priority: number;
@@ -192,6 +193,22 @@ export function openDatabase(file: string): DatabaseSync {
   ensureColumn(db, "tasks", "assignee_id", "assignee_id TEXT REFERENCES users(id) ON DELETE SET NULL");
   ensureColumn(db, "tasks", "position", "position INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "tasks", "wont_do", "wont_do INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "tasks", "start_on", "start_on TEXT");
+  ensureColumn(db, "tasks", "done_at", "done_at INTEGER");
+  db.exec("UPDATE tasks SET done_at = updated_at WHERE done = 1 AND done_at IS NULL");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS activity_events (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      actor_id TEXT NOT NULL DEFAULT '',
+      task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+      habit_id TEXT REFERENCES habits(id) ON DELETE CASCADE,
+      project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+      body TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS activity_events_created ON activity_events(created_at DESC);
+  `);
   ensureColumn(db, "habits", "priority", "priority INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "habits", "notes", "notes TEXT");
   ensureColumn(db, "habits", "repeat", "repeat TEXT NOT NULL DEFAULT 'daily'");

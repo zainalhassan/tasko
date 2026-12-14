@@ -122,13 +122,39 @@ object Api {
         request(base, "DELETE", "/api/categories/${encode(id)}")
     }
 
-    fun createTask(base: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null, parentId: String? = null, assigneeId: String? = null): TaskItem =
-        task(JSONObject(request(base, "POST", "/api/tasks", taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, id, parentId, assigneeId))))
+    fun createTask(base: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null): TaskItem =
+        task(JSONObject(request(base, "POST", "/api/tasks", taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, id, parentId, assigneeId, startOn))))
 
-    fun updateTask(base: String, id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assigneeId: String? = null, setAssignee: Boolean = false): TaskItem {
+    fun updateTask(base: String, id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assigneeId: String? = null, setAssignee: Boolean = false, startOn: String? = null): TaskItem {
         val body = taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = if (setAssignee) assigneeId else null)
         if (setAssignee) body.put("assigneeId", assigneeId ?: JSONObject.NULL)
+        body.put("startOn", startOn ?: JSONObject.NULL)
         return task(JSONObject(request(base, "PATCH", "/api/tasks/${encode(id)}", body)))
+    }
+
+    fun stats(base: String): StatsPayload {
+        val json = JSONObject(request(base, "GET", "/api/stats${query("today" to deviceToday())}"))
+        val days = json.optJSONArray("days")?.let { rows ->
+            List(rows.length()) { index ->
+                val row = rows.getJSONObject(index)
+                StatsDay(row.getString("day"), row.optInt("count"))
+            }
+        } ?: emptyList()
+        val habits = json.optJSONArray("habits")?.let { rows ->
+            List(rows.length()) { index ->
+                val row = rows.getJSONObject(index)
+                val marks = row.optJSONArray("days")
+                HabitStats(
+                    id = row.getString("id"),
+                    title = row.getString("title"),
+                    streak = row.optInt("streak"),
+                    best = row.optInt("best"),
+                    total = row.optInt("total"),
+                    days = if (marks == null) emptyList() else List(marks.length()) { marks.getString(it) },
+                )
+            }
+        } ?: emptyList()
+        return StatsPayload(json.optString("today"), days, json.optInt("open"), json.optInt("overdue"), habits)
     }
 
     fun search(base: String, text: String): SearchHit {
@@ -140,6 +166,19 @@ object Api {
             List(rows.length()) { habit(rows.getJSONObject(it)) }
         } ?: emptyList()
         return SearchHit(tasks, habits)
+    }
+
+    fun activity(base: String, before: Long? = null, limit: Int = 40): List<ActivityEvent> =
+        array(request(base, "GET", "/api/activity${query("before" to before?.toString(), "limit" to limit.toString())}")).map(::activityEvent)
+
+    fun itemActivity(base: String, taskId: String? = null, habitId: String? = null): List<ActivityEvent> =
+        array(request(base, "GET", "/api/activity/item${query("taskId" to taskId, "habitId" to habitId)}")).map(::activityEvent)
+
+    fun postActivity(base: String, body: String, taskId: String? = null, habitId: String? = null): ActivityEvent {
+        val payload = JSONObject().put("body", body)
+        if (taskId != null) payload.put("taskId", taskId)
+        if (habitId != null) payload.put("habitId", habitId)
+        return activityEvent(JSONObject(request(base, "POST", "/api/activity", payload)))
     }
 
     fun wontDoTask(base: String, id: String, wontDo: Boolean? = null) {
@@ -216,7 +255,7 @@ object Api {
 
     class ApiException(val code: Int, message: String) : IOException(message)
 
-    private fun taskBody(title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, id: String? = null, parentId: String? = null, assigneeId: String? = null): JSONObject {
+    private fun taskBody(title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null): JSONObject {
         val body = JSONObject()
             .put("title", title)
             .put("projectId", projectId ?: JSONObject.NULL)
@@ -230,6 +269,7 @@ object Api {
         if (id != null) body.put("id", id)
         if (parentId != null) body.put("parentId", parentId)
         if (assigneeId != null) body.put("assigneeId", assigneeId)
+        if (startOn != null) body.put("startOn", startOn)
         return body
     }
 
@@ -322,6 +362,7 @@ object Api {
         id = json.getString("id"),
         title = json.getString("title"),
         dueOn = json.optStringOrNull("dueOn"),
+        startOn = json.optStringOrNull("startOn"),
         done = json.optBoolean("done"),
         wontDo = json.optBoolean("wontDo"),
         project = json.optJSONObject("project")?.let(::project),
@@ -365,6 +406,18 @@ object Api {
         streak = json.optInt("streak", 0),
     )
 
+    private fun activityEvent(json: JSONObject) = ActivityEvent(
+        id = json.getString("id"),
+        kind = json.getString("kind"),
+        body = json.optStringOrNull("body"),
+        createdAt = json.optLong("createdAt", 0),
+        taskId = json.optStringOrNull("taskId"),
+        habitId = json.optStringOrNull("habitId"),
+        projectId = json.optStringOrNull("projectId"),
+        title = json.optStringOrNull("title"),
+        actor = json.optJSONObject("actor")?.let(::partner) ?: Partner("", "", "Someone"),
+    )
+
     private fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) null else optString(key)
 
     fun readTask(json: JSONObject) = task(json)
@@ -376,6 +429,7 @@ object Api {
         .put("id", task.id)
         .put("title", task.title)
         .put("dueOn", task.dueOn ?: JSONObject.NULL)
+        .put("startOn", task.startOn ?: JSONObject.NULL)
         .put("done", task.done)
         .put("wontDo", task.wontDo)
         .put("project", task.project?.let(::writeProject) ?: JSONObject.NULL)

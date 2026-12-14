@@ -15,6 +15,8 @@ object Prefs {
     private const val KEY_ANYTIME = "show_anytime"
     private const val KEY_SWIPE_START = "swipe_start"
     private const val KEY_SWIPE_END = "swipe_end"
+    private const val KEY_AGENDA = "agenda_on"
+    private const val KEY_AGENDA_TIME = "agenda_time"
 
     val POSTPONE_CHOICES = listOf(5, 10, 15, 30, 45, 60, 90, 120)
 
@@ -74,6 +76,21 @@ object Prefs {
     private fun swipeAction(context: Context, key: String, fallback: String): String {
         val value = prefs(context).getString(key, fallback)
         return if (value in SWIPE_ACTIONS) value!! else fallback
+    }
+
+    fun agendaEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_AGENDA, true)
+
+    fun setAgendaEnabled(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AGENDA, on).apply()
+    }
+
+    fun agendaTime(context: Context): String {
+        val value = prefs(context).getString(KEY_AGENDA_TIME, "07:30")
+        return if (value != null && Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(value)) value else "07:30"
+    }
+
+    fun setAgendaTime(context: Context, value: String) {
+        if (Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(value)) prefs(context).edit().putString(KEY_AGENDA_TIME, value).apply()
     }
 
     fun showAnytime(context: Context): Boolean = prefs(context).getBoolean(KEY_ANYTIME, true)

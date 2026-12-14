@@ -28,6 +28,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import sh.calvin.reorderable.ReorderableColumn
@@ -139,6 +140,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import app.tasko.data.ActivityEvent
 import app.tasko.data.Api
 import app.tasko.data.Draft
 import app.tasko.data.HabitItem
@@ -146,7 +148,9 @@ import app.tasko.data.Mark
 import app.tasko.data.Partner
 import app.tasko.data.Prefs
 import app.tasko.data.Project
+import app.tasko.data.HabitStats
 import app.tasko.data.SearchHit
+import app.tasko.data.StatsPayload
 import app.tasko.data.REMIND_EARLY
 import app.tasko.data.TaskItem
 import app.tasko.data.addDays
@@ -218,6 +222,9 @@ internal fun DayHome(
     val onTone = if (habitsMode) colors.onAccent else colors.onTask
     val group = if (habitsMode) habitGroup else taskGroup
     val scope = rememberCoroutineScope()
+    var upcoming by remember { mutableStateOf(false) }
+    var timeline by remember { mutableStateOf(false) }
+    var activityOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchHit by remember { mutableStateOf<SearchHit?>(null) }
@@ -294,6 +301,7 @@ internal fun DayHome(
         !habitsMode && !completed && taskShown > 0 -> taskDone.toFloat() / taskShown
         else -> 0f
     }
+    BackHandler(enabled = upcoming) { upcoming = false }
     BackHandler(enabled = menu && state.sheet == null) { menu = false }
     BackHandler(enabled = (completed || archive) && state.sheet == null && !menu) {
         completed = false
@@ -395,6 +403,9 @@ internal fun DayHome(
                 onMenu = { menu = !menu },
                 onDismissMenu = { menu = false },
                 onGroup = { id -> if (habitsMode) habitGroup = id else taskGroup = id },
+                onUpcoming = { menu = false; upcoming = true },
+                onTimeline = { menu = false; timeline = true },
+                onActivity = { menu = false; activityOpen = true },
                 showAnytime = showAnytime,
                 onAnytime = {
                     val next = !showAnytime
@@ -608,6 +619,36 @@ internal fun DayHome(
         }
         if (aiming && !archive) {
             GroupAim(habitsMode, state.projects, aimHover, aimPoint, addBarHeight, colors, aimZones)
+        }
+        if (upcoming) {
+            UpcomingPage(
+                tasks = openTasks,
+                deferred = state.rosterDeferred,
+                day = day,
+                colors = colors,
+                onClose = { upcoming = false },
+                onOpen = { task -> upcoming = false; model.openTask(task.id) },
+                onToggle = { toggle(it) },
+                onWontDo = { setAside(it) },
+            )
+        }
+        if (timeline) {
+            TimelinePage(
+                tasks = openTasks + state.rosterDeferred,
+                day = day,
+                colors = colors,
+                onClose = { timeline = false },
+                onOpen = { task -> timeline = false; model.openTask(task.id) },
+            )
+        }
+        if (activityOpen) {
+            ActivityPage(
+                model = model,
+                colors = colors,
+                onClose = { activityOpen = false },
+                onTask = { id -> activityOpen = false; model.openTask(id) },
+                onHabit = { id -> activityOpen = false; model.showHabit(id) },
+            )
         }
         if (searchOpen) {
             SearchPanel(
@@ -828,6 +869,7 @@ private fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, la
     val priority = priorityLabel(task.priority)
     val groupName = task.project?.name ?: "Inbox"
     val groupColor = task.project?.color?.let(::parseHex) ?: colors.faint
+    val startsLater = task.startOn != null && task.startOn > Api.deviceToday()
     val frame = if (nested) Modifier.fillMaxWidth().background(colors.surface) else Modifier.fillMaxWidth().paper(colors, raised)
     SwipeCard(task.done, true, colors.task, colors.onTask, colors, nested, gesturesEnabled = !raised, onComplete = onToggle, onOpen = onOpen, onWontDo = onWontDo) {
     Row(
@@ -846,10 +888,11 @@ private fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, la
             if (detail.isNotEmpty()) Text(detail.joinToString("  ·  "), color = colors.muted, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             noteGlance(task.notes)?.let { Text(it, color = colors.muted, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        if (late || anytime || showGroup || priority != null || reminder != null) {
+        if (late || anytime || startsLater || showGroup || priority != null || reminder != null) {
             Spacer(Modifier.width(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (late) MetaChip("Late", colors, tint = colors.high, fill = colors.high.copy(alpha = 0.12f))
+                if (startsLater) MetaChip("Starts", colors)
                 if (anytime) MetaChip("Anytime", colors)
                 if (showGroup) MetaChip(groupName, colors, dot = groupColor)
                 if (priority != null) {
@@ -864,6 +907,317 @@ private fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, la
             }
         }
     }
+    }
+}
+
+@Composable
+private fun UpcomingPage(
+    tasks: List<TaskItem>,
+    deferred: List<TaskItem>,
+    day: String,
+    colors: TaskoColors,
+    onClose: () -> Unit,
+    onOpen: (TaskItem) -> Unit,
+    onToggle: (TaskItem) -> Unit,
+    onWontDo: (TaskItem) -> Unit,
+) {
+    BackHandler { onClose() }
+    val open = tasks.filter { !it.done && !it.wontDo }
+    val overdue = open.filter { it.dueOn != null && it.dueOn < day }.sortedBy { it.dueOn }
+    val start = LocalDate.parse(day)
+    val days = (0 until 30).map { start.plusDays(it.toLong()).toString() }
+    val later = open.filter { it.dueOn == null }.sortedWith(compareBy<TaskItem> { it.position }.thenBy { it.title.lowercase() })
+    val deferredOpen = deferred.filter { !it.done && !it.wontDo }
+    val total = open.count { it.dueOn != null && it.dueOn >= day && it.dueOn in days } + deferredOpen.size
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Upcoming", color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 42.sp, letterSpacing = (-0.8).sp, lineHeight = 46.sp)
+                Text(if (total == 0) "Nothing scheduled" else "$total in the next 30 days", color = colors.task, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+            Text("Close", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClose).padding(start = 12.dp, top = 10.dp, bottom = 10.dp))
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+            if (overdue.isNotEmpty()) {
+                item(key = "up-overdue") { SectionMark("Overdue", colors.today) }
+                items(overdue, key = { "up-late-${it.id}" }) { task ->
+                    TaskCard(task, colors, true, late = true, onToggle = { onToggle(task) }, onWontDo = { onWontDo(task) }) { onOpen(task) }
+                }
+            }
+            days.forEach { date ->
+                val rows = open.filter { it.dueOn == date }.sortedWith(compareBy<TaskItem> { it.priority }.thenBy { it.title.lowercase() })
+                val starting = deferredOpen.filter { it.startOn == date }.sortedWith(compareBy<TaskItem> { it.priority }.thenBy { it.title.lowercase() })
+                val all = rows + starting
+                if (all.isNotEmpty()) {
+                    item(key = "up-head-$date") {
+                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(dayName(date, day), color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(all.size.toString(), color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        }
+                    }
+                    items(all, key = { "up-${it.id}" }) { task ->
+                        TaskCard(task, colors, showGroup = true, late = false, onToggle = { onToggle(task) }, onWontDo = { onWontDo(task) }) { onOpen(task) }
+                    }
+                }
+            }
+            if (later.isNotEmpty()) {
+                item(key = "up-anytime") { SectionMark("Anytime", colors.muted) }
+                items(later, key = { "up-any-${it.id}" }) { task ->
+                    TaskCard(task, colors, showGroup = true, late = false, anytime = true, onToggle = { onToggle(task) }, onWontDo = { onWontDo(task) }) { onOpen(task) }
+                }
+            }
+            if (overdue.isEmpty() && total == 0 && later.isEmpty()) {
+                item(key = "up-empty") {
+                    Text("Nothing scheduled in the next 30 days.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 24.dp, start = 4.dp))
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ActivityPage(
+    model: TaskoModel,
+    colors: TaskoColors,
+    onClose: () -> Unit,
+    onTask: (String) -> Unit,
+    onHabit: (String) -> Unit,
+) {
+    BackHandler { onClose() }
+    var rows by remember { mutableStateOf(listOf<ActivityEvent>()) }
+    var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        rows = model.activity()
+        loading = false
+    }
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Activity", color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 42.sp, letterSpacing = (-0.8).sp, lineHeight = 46.sp)
+                Text(if (loading) "Loading…" else if (rows.isEmpty()) "Nothing yet" else "${rows.size} recent", color = colors.task, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+            Text("Close", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClose).padding(start = 12.dp, top = 10.dp, bottom = 10.dp))
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+            if (!loading && rows.isEmpty()) {
+                item(key = "act-empty") {
+                    Text("When you finish a task or leave a note, it shows up here.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 24.dp, start = 4.dp))
+                }
+            }
+            var lastDay = ""
+            rows.forEach { event ->
+                val day = Instant.ofEpochMilli(event.createdAt).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                if (day != lastDay) {
+                    item(key = "act-day-$day-${event.id}") { SectionMark(dayName(day, Api.deviceToday()), colors.muted) }
+                    lastDay = day
+                }
+                item(key = "act-${event.id}") {
+                    ActivityRow(event, colors, onClick = {
+                        when {
+                            event.taskId != null -> onTask(event.taskId)
+                            event.habitId != null -> onHabit(event.habitId)
+                        }
+                    })
+                }
+            }
+            if (rows.isNotEmpty()) {
+                item(key = "act-more") {
+                    Text("Earlier", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, start = 4.dp).clickable {
+                        scope.launch {
+                            val older = model.activity(rows.lastOrNull()?.createdAt)
+                            if (older.isNotEmpty()) rows = rows + older.filter { next -> rows.none { it.id == next.id } }
+                        }
+                    }.padding(vertical = 10.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityRow(event: ActivityEvent, colors: TaskoColors, onClick: () -> Unit) {
+    val verb = activityVerb(event.kind)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(colors.sunken), contentAlignment = Alignment.Center) {
+            Text(event.actor.name.take(1).uppercase(), color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${event.actor.name} $verb", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            event.title?.takeIf { it.isNotBlank() }?.let {
+                Text(it, color = colors.muted, fontFamily = Plex, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            event.body?.takeIf { it.isNotBlank() }?.let {
+                Text(it, color = colors.ink, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        Text(relativeTime(event.createdAt), color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp, top = 2.dp))
+    }
+}
+
+@Composable
+private fun ItemActivityStrip(
+    model: TaskoModel,
+    taskId: String?,
+    habitId: String?,
+    title: String?,
+    colors: TaskoColors,
+    tone: Color,
+) {
+    var rows by remember(taskId, habitId) { mutableStateOf(listOf<ActivityEvent>()) }
+    var draft by remember(taskId, habitId) { mutableStateOf("") }
+    var message by remember(taskId, habitId) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(taskId, habitId) {
+        rows = model.itemActivity(taskId, habitId)
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp).paper(colors).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text("Activity", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        if (rows.isEmpty()) {
+            Text("No activity yet.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        } else {
+            rows.take(6).forEach { event ->
+                Text("${event.actor.name} ${activityVerb(event.kind)}${event.body?.let { ": $it" } ?: ""}", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        BasicTextField(
+            draft,
+            { draft = it },
+            textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 15.sp),
+            cursorBrush = SolidColor(tone),
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            decorationBox = { inner ->
+                Box {
+                    if (draft.isEmpty()) Text("Add a note", color = colors.faint, fontFamily = Plex, fontSize = 15.sp)
+                    inner()
+                }
+            },
+        )
+        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        Text("Post", color = if (draft.isBlank()) colors.faint else tone, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp).clickable(enabled = draft.isNotBlank()) {
+            scope.launch {
+                val (event, error) = model.postActivityNote(draft, taskId, habitId)
+                if (error != null) message = error
+                else if (event != null) {
+                    rows = listOf(event.copy(title = title)) + rows
+                    draft = ""
+                    message = ""
+                }
+            }
+        }.padding(vertical = 6.dp))
+    }
+}
+
+private fun activityVerb(kind: String): String = when (kind) {
+    "created" -> "created"
+    "done" -> "finished"
+    "undone" -> "reopened"
+    "wont_do" -> "set aside"
+    "restored" -> "restored"
+    "assigned" -> "assigned"
+    "habit_done" -> "checked"
+    "habit_undone" -> "unchecked"
+    "note" -> "noted"
+    else -> kind.replace('_', ' ')
+}
+
+private fun relativeTime(at: Long): String {
+    if (at <= 0L) return ""
+    val minutes = ChronoUnit.MINUTES.between(Instant.ofEpochMilli(at), Instant.now()).coerceAtLeast(0)
+    return when {
+        minutes < 1 -> "now"
+        minutes < 60 -> "${minutes}m"
+        minutes < 60 * 24 -> "${minutes / 60}h"
+        else -> "${minutes / (60 * 24)}d"
+    }
+}
+
+@Composable
+private fun TimelinePage(
+    tasks: List<TaskItem>,
+    day: String,
+    colors: TaskoColors,
+    onClose: () -> Unit,
+    onOpen: (TaskItem) -> Unit,
+) {
+    BackHandler { onClose() }
+    val today = LocalDate.parse(day)
+    val start = today.minusWeeks(1)
+    val days = (0 until 42).map { start.plusDays(it.toLong()) }
+    val dayWidth = 28.dp
+    val open = tasks.filter { !it.done && !it.wontDo && it.dueOn != null }
+    val anytime = tasks.filter { !it.done && !it.wontDo && it.dueOn == null }.sortedWith(compareBy<TaskItem> { it.position }.thenBy { it.title.lowercase() })
+    val rows = open.sortedWith(compareBy<TaskItem> { it.startOn ?: it.dueOn!! }.thenBy { it.dueOn }.thenBy { it.title.lowercase() })
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Timeline", color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 42.sp, letterSpacing = (-0.8).sp, lineHeight = 46.sp)
+                Text(if (rows.isEmpty()) "Nothing dated" else "${rows.size} open", color = colors.task, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+            Text("Close", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onClose).padding(start = 12.dp, top = 10.dp, bottom = 10.dp))
+        }
+        if (rows.isEmpty() && anytime.isEmpty()) {
+            Text("Give a task a start or due date to place it on the timeline.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 24.dp))
+            return
+        }
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxSize().padding(bottom = 16.dp)) {
+            Row(Modifier.horizontalScroll(scroll).padding(start = 140.dp, end = 16.dp, top = 8.dp)) {
+                days.forEach { date ->
+                    val iso = date.toString()
+                    val label = if (date.dayOfMonth == 1 || date == start) date.month.name.take(3).lowercase().replaceFirstChar { it.titlecase() } else date.dayOfMonth.toString()
+                    Text(
+                        label,
+                        color = if (iso == day) colors.task else colors.faint,
+                        fontFamily = Plex,
+                        fontWeight = if (iso == day) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.width(dayWidth),
+                    )
+                }
+            }
+            LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+                items(rows, key = { it.id }) { task ->
+                    val barStart = LocalDate.parse(task.startOn ?: task.dueOn!!)
+                    val barEnd = LocalDate.parse(task.dueOn!!)
+                    val from = ChronoUnit.DAYS.between(start, barStart).toInt().coerceIn(0, days.lastIndex)
+                    val to = ChronoUnit.DAYS.between(start, barEnd).toInt().coerceIn(0, days.lastIndex)
+                    val late = task.dueOn!! < day
+                    val tint = if (late) colors.today else parseHex(task.project?.color ?: "#3A5BFF")
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpen(task) }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(task.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(132.dp).padding(start = 8.dp, end = 8.dp))
+                        Box(Modifier.horizontalScroll(scroll).height(28.dp)) {
+                            Box(Modifier.width(dayWidth * days.size).fillMaxHeight()) {
+                                Box(
+                                    Modifier
+                                        .padding(start = dayWidth * from)
+                                        .width(dayWidth * (to - from + 1).coerceAtLeast(1))
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tint.copy(alpha = 0.85f)),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (anytime.isNotEmpty()) {
+                    item(key = "tl-anytime") { SectionMark("Anytime", colors.muted) }
+                    items(anytime, key = { "tl-any-${it.id}" }) { task ->
+                        Text(task.title, color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { onOpen(task) }.padding(horizontal = 16.dp, vertical = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1213,6 +1567,7 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
                 }
             }
         }
+        ItemActivityStrip(model, null, habit.id, habit.title, colors, colors.habit)
         Together(model, habit, colors)
         if (habit.mine) {
             Spacer(Modifier.height(20.dp))
@@ -1306,6 +1661,7 @@ private fun ComposerSheet(
 ) {
     val day = Api.deviceToday()
     var text by remember(task?.id, habit?.id) { mutableStateOf(task?.title ?: habit?.title ?: model.state.draft.orEmpty()) }
+    var startOn by remember(task?.id) { mutableStateOf(task?.startOn) }
     var heldDate by remember(task?.id, habit?.id) { mutableStateOf(false) }
     var holdDate by remember(task?.id, habit?.id) { mutableStateOf<String?>(null) }
     var heldRepeat by remember(task?.id, habit?.id) { mutableStateOf(false) }
@@ -1480,6 +1836,37 @@ private fun ComposerSheet(
                             Text("Choose a date", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                             Text(if (dueOn == null) "Pick" else postponeWhen(dueOn), color = tone, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+            }
+            if (kind == "task") {
+                val startChoice = when (val start = startOn) {
+                    null -> "Now"
+                    else -> if (start <= day) "Now" else postponeWhen(start)
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+                DetailRow(CalendarMark, "Start", startChoice, tone, panel == "start", colors) { panel = if (panel == "start") null else "start" }
+                Chooser(panel == "start") {
+                    Column(Modifier.fillMaxWidth().background(colors.sunken).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        ChipRow(listOf("Now", "Tomorrow", "Next week", "In a month"), when (val start = startOn) {
+                            null -> "Now"
+                            else -> when {
+                                start <= day -> "Now"
+                                start == addDays(day, 1) -> "Tomorrow"
+                                start == addDays(day, 7) -> "Next week"
+                                start == addDays(day, 30) -> "In a month"
+                                else -> ""
+                            }
+                        }, tone, onTone, colors) { label ->
+                            startOn = when (label) {
+                                "Tomorrow" -> addDays(day, 1)
+                                "Next week" -> addDays(day, 7)
+                                "In a month" -> addDays(day, 30)
+                                else -> null
+                            }
+                        }
+                        Text("A start date keeps the task out of the day list until then. The due date stays the deadline.", color = colors.muted, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
@@ -1667,13 +2054,16 @@ private fun ComposerSheet(
                 }
             }
         }
+        if (task != null || habit != null) {
+            ItemActivityStrip(model, task?.id, habit?.id, task?.title ?: habit?.title, colors, tone)
+        }
         if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 10.dp))
         val title = draft.title
         Text(if (task != null || habit != null) "Save" else "Add", color = onTone, fontFamily = Plex, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tone.copy(alpha = if (title.isBlank()) 0.4f else 1f)).clickable(enabled = title.isNotBlank()) {
             view.pulse(HapticFeedbackConstants.CONFIRM)
             scope.launch {
                 val error = if (kind == "habit") model.saveHabit(title, projectId, null, habit?.category?.id, null, categoryColors.first(), priority, notes.ifBlank { null }, schedule ?: "daily", remindAt, remindEarly)
-                else model.saveTask(title, projectId, null, task?.category?.id, null, categoryColors.first(), if (remindAt != null && dueOn == null) day else dueOn, priority, storedNote(notes), repeat, remindAt, remindEarly, assignee, stepPairs, removedSteps)
+                else model.saveTask(title, projectId, null, task?.category?.id, null, categoryColors.first(), if (remindAt != null && dueOn == null) day else dueOn, priority, storedNote(notes), repeat, remindAt, remindEarly, assignee, stepPairs, removedSteps, if (kind == "task") startOn else null)
                 message = error.orEmpty()
             }
         }.padding(vertical = 14.dp))
@@ -1983,10 +2373,19 @@ private fun SettingsPage(
     var orderMessage by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<Project?>(null) }
     var collaboration by remember { mutableStateOf(false) }
+    var statistics by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = pending == null) { if (collaboration) collaboration = false else onBack() }
+    BackHandler(enabled = pending == null) {
+        when {
+            statistics -> statistics = false
+            collaboration -> collaboration = false
+            else -> onBack()
+        }
+    }
     if (collaboration) {
         CollaborationPage(model, colors, message, onBack = { collaboration = false }, onDelete = { pending = it })
+    } else if (statistics) {
+        StatsPage(model, colors, onBack = { statistics = false })
     } else Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(onBack = onBack).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
         Text("Back", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 14.dp))
         Text("Settings", color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 42.sp, letterSpacing = (-0.8).sp)
@@ -2033,6 +2432,8 @@ private fun SettingsPage(
             Text("Open  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { collaboration = true }.padding(top = 10.dp, bottom = 2.dp))
         }
         SettingsCard("Library", colors) {
+            Text("Statistics  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { statistics = true }.padding(vertical = 8.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
             Text("Completed tasks  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable(onClick = onCompleted).padding(vertical = 8.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
             Text("Archived habits  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable(onClick = onArchived).padding(vertical = 8.dp))
@@ -2437,6 +2838,9 @@ private fun HomeChrome(
     onMenu: () -> Unit,
     onDismissMenu: () -> Unit,
     onGroup: (String) -> Unit,
+    onUpcoming: () -> Unit,
+    onTimeline: () -> Unit,
+    onActivity: () -> Unit,
     showAnytime: Boolean,
     onAnytime: () -> Unit,
     onTasks: () -> Unit,
@@ -2472,6 +2876,14 @@ private fun HomeChrome(
                 if (!completed && !archive && focus != day) {
                     Spacer(Modifier.width(14.dp))
                     Text("Today", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onToday).padding(vertical = 4.dp))
+                }
+                if (!completed && !archive) {
+                    Spacer(Modifier.width(14.dp))
+                    Text("Upcoming", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onUpcoming).padding(vertical = 4.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Text("Timeline", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onTimeline).padding(vertical = 4.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Text("Activity", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onActivity).padding(vertical = 4.dp))
                 }
             }
     }
@@ -2818,6 +3230,94 @@ private fun GroupMenu(
 }
 
 @Composable
+private fun StatsPage(model: TaskoModel, colors: TaskoColors, onBack: () -> Unit) {
+    var stats by remember { mutableStateOf<StatsPayload?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        stats = model.stats()
+        loading = false
+    }
+    BackHandler { onBack() }
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+        Text("Back", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 14.dp))
+        Text("Statistics", color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 42.sp, letterSpacing = (-0.8).sp)
+        val data = stats
+        when {
+            loading -> Text("Loading…", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 20.dp))
+            data == null -> Text("Can't reach Tasko.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 20.dp))
+            else -> {
+                SectionLabel("Last 30 days", colors)
+                Column(Modifier.fillMaxWidth().paper(colors).padding(16.dp)) {
+                    val max = data.days.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
+                    Row(
+                        Modifier.fillMaxWidth().height(96.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        data.days.forEach { entry ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height((8 + 80f * entry.count / max).dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(if (entry.count == 0) colors.line else colors.task),
+                            )
+                        }
+                    }
+                    Text(
+                        "${data.days.sumOf { it.count }} done  ·  ${data.open} open  ·  ${data.overdue} overdue",
+                        color = colors.muted,
+                        fontFamily = Plex,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+                if (data.habits.isNotEmpty()) {
+                    SectionLabel("Habits", colors)
+                    data.habits.forEach { habit ->
+                        HabitStatsCard(habit, data.today, colors)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+    }
+}
+
+@Composable
+private fun HabitStatsCard(habit: HabitStats, today: String, colors: TaskoColors) {
+    val dates = (83 downTo 0).map { addDays(today, -it) }
+    val done = habit.days.toSet()
+    val consistency = (dates.count { it in done } * 100) / dates.size.coerceAtLeast(1)
+    Column(Modifier.fillMaxWidth().paper(colors).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("${habit.streak} day streak", color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
+        }
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            dates.chunked(7).forEach { week ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    week.forEach { day ->
+                        Box(
+                            Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(if (day in done) colors.habit else colors.line),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            "$consistency% of the last 12 weeks  ·  best ${habit.best}  ·  ${habit.total} total",
+            color = colors.muted,
+            fontFamily = Plex,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun ReminderSettings(colors: TaskoColors) {
     val context = LocalContext.current
     var shorter by remember { mutableStateOf(Prefs.postponeFirst(context)) }
@@ -2854,6 +3354,55 @@ private fun ReminderSettings(colors: TaskoColors) {
         shorter = nextShorter
         Prefs.setPostponeFirst(context, nextShorter)
         Prefs.setPostponeSecond(context, minutes)
+    }
+    var agenda by remember { mutableStateOf(Prefs.agendaEnabled(context)) }
+    var agendaTime by remember { mutableStateOf(Prefs.agendaTime(context)) }
+    var pickingAgenda by remember { mutableStateOf(false) }
+    Box(Modifier.padding(top = 16.dp).fillMaxWidth().height(1.dp).background(colors.line))
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).clickable {
+            agenda = !agenda
+            Prefs.setAgendaEnabled(context, agenda)
+            ReminderScheduler.armAgenda(context)
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Morning agenda", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (agenda) "One summary at $agendaTime, every day." else "Off",
+                color = colors.muted,
+                fontFamily = Plex,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Text(if (agenda) "On" else "Off", color = if (agenda) colors.habit else colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
+    }
+    if (agenda) {
+        Text("Change time", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp).clickable { pickingAgenda = true })
+    }
+    if (pickingAgenda) {
+        val state = rememberTimePickerState(
+            initialHour = agendaTime.substringBefore(":").toIntOrNull() ?: 7,
+            initialMinute = agendaTime.substringAfter(":").toIntOrNull() ?: 30,
+            is24Hour = true,
+        )
+        AlertDialog(
+            onDismissRequest = { pickingAgenda = false },
+            containerColor = colors.surface,
+            confirmButton = {
+                TextButton(onClick = {
+                    val next = "%02d:%02d".format(state.hour, state.minute)
+                    agendaTime = next
+                    Prefs.setAgendaTime(context, next)
+                    ReminderScheduler.armAgenda(context)
+                    pickingAgenda = false
+                }) { Text("Set") }
+            },
+            dismissButton = { TextButton(onClick = { pickingAgenda = false }) { Text("Cancel") } },
+            text = { TimePicker(state) },
+        )
     }
     if (tick >= 0 && !ReminderScheduler.notificationsAllowed(context)) {
         Text("Turn notifications on", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp).clickable {

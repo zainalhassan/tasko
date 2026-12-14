@@ -19,6 +19,7 @@ object LocalStore {
         val rosterDoneToday: List<TaskItem>,
         val rosterDone: List<TaskItem>,
         val rosterWontDo: List<TaskItem>,
+        val rosterDeferred: List<TaskItem> = emptyList(),
         val rosterHabits: List<HabitItem>,
         val rosterArchived: List<HabitItem>,
     )
@@ -36,6 +37,7 @@ object LocalStore {
                 rosterDoneToday = objects(json.optJSONArray("rosterDoneToday")).map(Api::readTask),
                 rosterDone = objects(json.optJSONArray("rosterDone")).map(Api::readTask),
                 rosterWontDo = objects(json.optJSONArray("rosterWontDo")).map(Api::readTask),
+                rosterDeferred = objects(json.optJSONArray("rosterDeferred")).map(Api::readTask),
                 rosterHabits = objects(json.optJSONArray("rosterHabits")).map(Api::readHabit),
                 rosterArchived = objects(json.optJSONArray("rosterArchived")).map(Api::readHabit),
             )
@@ -54,6 +56,7 @@ object LocalStore {
             .put("rosterDoneToday", JSONArray(board.rosterDoneToday.map(Api::writeTask)))
             .put("rosterDone", JSONArray(board.rosterDone.map(Api::writeTask)))
             .put("rosterWontDo", JSONArray(board.rosterWontDo.map(Api::writeTask)))
+            .put("rosterDeferred", JSONArray(board.rosterDeferred.map(Api::writeTask)))
             .put("rosterHabits", JSONArray(board.rosterHabits.map(Api::writeHabit)))
             .put("rosterArchived", JSONArray(board.rosterArchived.map(Api::writeHabit)))
         write(context, BOARD, json.toString())
@@ -167,6 +170,7 @@ object LocalStore {
                     base, body.getString("title"), text(body, "projectId"), text(body, "categoryId"), text(body, "dueOn"),
                     body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
                     id = text(body, "id"), parentId = text(body, "parentId"), assigneeId = text(body, "assigneeId"),
+                    startOn = text(body, "startOn"),
                 )
                 if (text(body, "id") != null && saved.id != text(body, "id")) throw java.io.IOException("The server ignored the task id.")
                 if (text(body, "assigneeId") != null && saved.assignee?.id != text(body, "assigneeId")) throw java.io.IOException("The server ignored the assignee.")
@@ -176,6 +180,7 @@ object LocalStore {
                     base, body.getString("id"), body.getString("title"), text(body, "projectId"), text(body, "categoryId"), text(body, "dueOn"),
                     body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
                     assigneeId = text(body, "assigneeId"), setAssignee = body.optBoolean("setAssignee"),
+                    startOn = text(body, "startOn"),
                 )
                 if (body.optBoolean("setAssignee") && text(body, "assigneeId") != saved.assignee?.id) throw java.io.IOException("The server ignored the assignee.")
             }
@@ -205,6 +210,7 @@ object LocalStore {
                 val ids = body.getJSONArray("ids")
                 Api.orderTasks(base, List(ids.length()) { ids.getString(it) })
             }
+            "postActivity" -> Api.postActivity(base, body.getString("body"), text(body, "taskId"), text(body, "habitId"))
         }
     }
 

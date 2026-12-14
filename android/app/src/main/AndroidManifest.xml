@@ -74,6 +74,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".remind.AgendaReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".remind.ReminderActionReceiver"
             android:exported="false" />
 
