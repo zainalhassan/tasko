@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.zIndex
@@ -50,6 +53,7 @@ import app.tasko.data.HabitItem
 import app.tasko.data.Partner
 import app.tasko.data.Prefs
 import app.tasko.data.Project
+import app.tasko.data.categoryColors
 import kotlinx.coroutines.launch
 
 @Composable
@@ -276,6 +280,7 @@ private fun ShareRow(colors: TaskoColors, placeholder: String, share: suspend (S
 internal fun GroupOrderList(model: TaskoModel, kind: String, title: String, colors: TaskoColors, onError: (String) -> Unit) {
     val projects = model.state.projects.filter { if (kind == "habit") it.kind == "habit" else it.kind != "habit" }.sortedBy { it.position }
     var rows by remember { mutableStateOf(projects) }
+    var painting by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(projects) { rows = projects }
     val canDrag = rows.count { it.mine } > 1
     val view = LocalView.current
@@ -291,6 +296,7 @@ internal fun GroupOrderList(model: TaskoModel, kind: String, title: String, colo
             if (from == to) return@ReorderableColumn
             val next = rows.toMutableList().apply { add(to, removeAt(from)) }
             rows = next
+            painting = null
             scope.launch { onError(model.orderProjects(kind, next.map { it.id }).orEmpty()) }
         },
         onMove = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
@@ -299,26 +305,69 @@ internal fun GroupOrderList(model: TaskoModel, kind: String, title: String, colo
         key(project.id) {
             ReorderableItem {
                 if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-                Row(
-                    Modifier.fillMaxWidth().zIndex(if (dragging) 1f else 0f).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(if (dragging) colors.sunken else androidx.compose.ui.graphics.Color.Transparent).padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (dragging) 1f else 0f)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .background(if (dragging) colors.sunken else Color.Transparent)
+                        .padding(vertical = 8.dp),
                 ) {
-                    if (project.mine && canDrag) {
-                        Icon(
-                            GripMark,
-                            "Reorder",
-                            tint = colors.faint,
-                            modifier = Modifier.padding(end = 8.dp).size(22.dp).longPressDraggableHandle(
-                                onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
-                                onDragStopped = {},
-                            ),
-                        )
-                    } else if (canDrag) {
-                        Spacer(Modifier.width(30.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (project.mine && canDrag) {
+                            Icon(
+                                GripMark,
+                                "Reorder",
+                                tint = colors.faint,
+                                modifier = Modifier.padding(end = 8.dp).size(22.dp).longPressDraggableHandle(
+                                    onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
+                                    onDragStopped = {},
+                                ),
+                            )
+                        } else if (canDrag) {
+                            Spacer(Modifier.width(30.dp))
+                        }
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .clickable(enabled = project.mine) {
+                                    view.pulse()
+                                    painting = if (painting == project.id) null else project.id
+                                }
+                                .padding(2.dp),
+                        ) {
+                            Dot(project.color)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                     }
-                    Dot(project.color)
-                    Spacer(Modifier.width(10.dp))
-                    Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    if (painting == project.id && project.mine) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(start = if (canDrag) 40.dp else 0.dp, top = 10.dp),
+                        ) {
+                            categoryColors.forEach { swatch ->
+                                Box(
+                                    Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            2.dp,
+                                            if (project.color.equals(swatch, true)) colors.ink else Color.Transparent,
+                                            CircleShape,
+                                        )
+                                        .clickable {
+                                            view.pulse()
+                                            painting = null
+                                            scope.launch { onError(model.recolorProject(project.id, swatch).orEmpty()) }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Dot(swatch)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

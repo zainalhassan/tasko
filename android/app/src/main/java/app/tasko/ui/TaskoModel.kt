@@ -879,6 +879,8 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             rosterOpen = state.rosterOpen.map { it.touch() },
             rosterDoneToday = state.rosterDoneToday.map { it.touch() },
             rosterDone = state.rosterDone.map { it.touch() },
+            rosterWontDo = state.rosterWontDo.map { it.touch() },
+            rosterDeferred = state.rosterDeferred.map { it.touch() },
             rosterHabits = state.rosterHabits.map { it.touch() },
             rosterArchived = state.rosterArchived.map { it.touch() },
         )

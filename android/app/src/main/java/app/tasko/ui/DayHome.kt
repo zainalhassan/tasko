@@ -382,6 +382,19 @@ internal fun DayHome(
         archive = false
     }
     val showMeter = !archive && !completed && ((habitsMode && focus == day && habitScheduled > 0) || (!habitsMode && taskShown > 0))
+    val meterBands = when {
+        habitsMode && !archive && focus == day -> meterBandsFor(
+            habits.filter { matches(it.project, habitGroup) && occursOn(it.repeat, focus) },
+            state.projects,
+            habit = true,
+        ) { it.project to it.doneToday }
+        !habitsMode && !completed && !archive -> meterBandsFor(
+            dueTasks + anytime,
+            state.projects,
+            habit = false,
+        ) { it.project to it.done }
+        else -> emptyList()
+    }
     val title = when {
         archive -> "Archived"
         completed -> "Completed"
@@ -507,6 +520,7 @@ internal fun DayHome(
                 summary = summary,
                 showMeter = showMeter,
                 fraction = fraction,
+                meterBands = meterBands,
                 group = group,
                 menu = menu,
                 projects = state.projects,
@@ -1242,7 +1256,8 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
     val reminder = remindLabel(task.remindAt, task.remindEarly)
     val priority = priorityLabel(task.priority)
     val groupName = task.project?.name ?: "Inbox"
-    val groupColor = task.project?.color?.let(::parseHex) ?: colors.faint
+    val groupColor = task.project?.color?.let(::parseHex) ?: colors.task
+    val onGroup = onPaint(groupColor)
     val startsLater = task.startOn != null && task.startOn > Api.deviceToday()
     val mochy = LocalMochyLayout.current
     val reduce = prefersReducedMotion()
@@ -1251,7 +1266,7 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
         if (mochy && !nested) settle.animateTo(1f, mochySpring(reduce))
     }
     val frame = if (nested) Modifier.fillMaxWidth().background(colors.surface) else Modifier.fillMaxWidth().paper(colors, raised)
-    SwipeCard(task.done, true, colors.task, colors.onTask, colors, nested, gesturesEnabled = !raised, onComplete = onToggle, onOpen = onOpen, onWontDo = onWontDo) {
+    SwipeCard(task.done, true, groupColor, onGroup, colors, nested, gesturesEnabled = !raised, onComplete = onToggle, onOpen = onOpen, onWontDo = onWontDo) {
     Row(
         modifier
             .graphicsLayer {
@@ -1266,7 +1281,7 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
             .padding(horizontal = 14.dp, vertical = if (nested) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CheckBox(task.done, colors.task, colors.onTask, onToggle)
+        CheckBox(task.done, groupColor, onGroup, onToggle)
         Spacer(Modifier.width(12.dp))
         val titleColor by animateColorAsState(if (task.done) colors.muted else colors.ink, tween(if (prefersReducedMotion()) 0 else 420), label = "title")
         Column(Modifier.weight(1f)) {
@@ -1712,6 +1727,7 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
     val reminder = remindLabel(habit.remindAt, habit.remindEarly)
     val groupName = habit.project?.name ?: "Inbox"
     val groupColor = habit.project?.color?.let(::parseHex) ?: colors.habit
+    val onGroup = onPaint(groupColor)
     val mochy = LocalMochyLayout.current
     val reduce = prefersReducedMotion()
     val settle = remember { Animatable(if (mochy && !nested) 0f else 1f) }
@@ -1722,8 +1738,8 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
     SwipeCard(
         habit.doneToday,
         canCheck,
-        colors.habit,
-        colors.onAccent,
+        groupColor,
+        onGroup,
         colors,
         nested,
         gesturesEnabled = !raised,
@@ -1747,7 +1763,7 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canCheck) {
-            CheckBox(habit.doneToday, colors.habit, colors.onAccent, onToggle)
+            CheckBox(habit.doneToday, groupColor, onGroup, onToggle)
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -2657,7 +2673,8 @@ private fun StepRow(
         Icon(GripMark, "Reorder", tint = colors.faint, modifier = Modifier.padding(top = 2.dp).size(22.dp).then(drag))
         if (line.id != null) {
             val done = task?.subtasks?.find { it.id == line.id }?.done == true
-            Box(Modifier.padding(start = 4.dp, top = 1.dp)) { CheckBox(done, colors.task, colors.onTask) { onToggle(line.id) } }
+            val fill = task?.project?.color?.let(::parseHex) ?: colors.task
+            Box(Modifier.padding(start = 4.dp, top = 1.dp)) { CheckBox(done, fill, onPaint(fill)) { onToggle(line.id) } }
         } else {
             Box(Modifier.padding(start = 4.dp, top = 3.dp).size(22.dp).border(1.5.dp, colors.line, CircleShape))
         }
@@ -2872,7 +2889,7 @@ private fun SettingsPage(
         }
         SettingsCard("Reminders", colors) { ReminderSettings(colors) }
         SettingsCard("Groups", colors) {
-            Text("Hold a grip to reorder.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
+            Text("Hold a grip to reorder. Tap a color to change it.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
             GroupOrderList(model, "task", "Task groups", colors) { orderMessage = it }
             Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(colors.line))
             GroupOrderList(model, "habit", "Habit groups", colors) { orderMessage = it }
@@ -3259,6 +3276,194 @@ private fun OverdueAction(label: String, color: Color, kind: Int = HapticFeedbac
     }.padding(horizontal = 8.dp, vertical = 6.dp))
 }
 
+private data class MeterBand(val id: String, val name: String, val color: String?, val done: Int, val total: Int)
+
+private fun <T> meterBandsFor(
+    items: List<T>,
+    projects: List<Project>,
+    habit: Boolean,
+    of: (T) -> Pair<Project?, Boolean>,
+): List<MeterBand> {
+    if (items.isEmpty()) return emptyList()
+    val known = projects.filter { if (habit) it.kind == "habit" else it.kind != "habit" }.sortedBy { it.position }
+    val buckets = linkedMapOf<String, MutableList<Boolean>>()
+    val names = mutableMapOf<String, String>()
+    val tones = mutableMapOf<String, String?>()
+    for (item in items) {
+        val (project, done) = of(item)
+        val id = project?.id ?: "inbox"
+        buckets.getOrPut(id) { mutableListOf() }.add(done)
+        names[id] = project?.name ?: "Inbox"
+        tones[id] = project?.color
+    }
+    val order = buildList {
+        if ("inbox" in buckets) add("inbox")
+        for (project in known) if (project.id in buckets) add(project.id)
+        for (id in buckets.keys) if (id !in this) add(id)
+    }
+    return order.map { id ->
+        val marks = buckets.getValue(id)
+        MeterBand(id, names.getValue(id), tones[id], marks.count { it }, marks.size)
+    }
+}
+
+@Composable
+private fun DayPulse(
+    title: String,
+    summary: String,
+    showMeter: Boolean,
+    fraction: Float,
+    bands: List<MeterBand>,
+    accent: Color,
+    colors: TaskoColors,
+    reduceMotion: Boolean,
+    jumpToday: Boolean,
+    onToday: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val total = bands.sumOf { it.total }
+    val done = bands.sumOf { it.done }
+    val clear = showMeter && total > 0 && done >= total
+    val caption = when {
+        !showMeter || total <= 0 -> summary
+        done == 0 -> "$total ahead"
+        clear -> "All clear"
+        else -> "$done of $total"
+    }
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                AnimatedContent(
+                    targetState = title,
+                    transitionSpec = {
+                        if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+                        else (fadeIn(tween(200)) + slideInVertically { it / 3 }) togetherWith (fadeOut(tween(140)) + slideOutVertically { -it / 3 })
+                    },
+                    label = "day",
+                ) { value ->
+                    Text(
+                        value,
+                        color = colors.ink,
+                        fontFamily = Display,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 38.sp,
+                        letterSpacing = (-0.9).sp,
+                        lineHeight = 42.sp,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 4.dp),
+                ) {
+                    AnimatedContent(
+                        targetState = caption,
+                        transitionSpec = {
+                            if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
+                            else fadeIn(tween(150)) togetherWith fadeOut(tween(90))
+                        },
+                        label = "caption",
+                    ) { value ->
+                        Text(
+                            value,
+                            color = if (clear) accent else colors.muted,
+                            fontFamily = Plex,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            letterSpacing = (-0.1).sp,
+                        )
+                    }
+                    if (jumpToday) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "Today",
+                            color = colors.faint,
+                            fontFamily = Plex,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            modifier = Modifier.clickable(onClick = onToday).padding(vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+            if (showMeter && total > 0) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+                ) {
+                    Text(
+                        done.toString(),
+                        color = colors.ink,
+                        fontFamily = Display,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 28.sp,
+                        letterSpacing = (-0.8).sp,
+                        lineHeight = 30.sp,
+                    )
+                    Text(
+                        " / $total",
+                        color = colors.faint,
+                        fontFamily = Plex,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(bottom = 3.dp),
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = showMeter && bands.isNotEmpty(),
+            enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(180)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
+            exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(100)) + shrinkVertically(tween(140)),
+        ) {
+            GroupMeter(bands = bands, accent = accent, colors = colors, reduceMotion = reduceMotion, modifier = Modifier.padding(top = 14.dp))
+        }
+    }
+}
+
+@Composable
+private fun GroupMeter(
+    bands: List<MeterBand>,
+    accent: Color,
+    colors: TaskoColors,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val total = bands.sumOf { it.total }.coerceAtLeast(1)
+    Row(
+        modifier.fillMaxWidth().height(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        bands.forEach { band ->
+            val fill = band.color?.let(::parseHex) ?: accent
+            val share = (band.total.toFloat() / total).coerceIn(0.06f, 1f)
+            val progress by animateFloatAsState(
+                if (band.total == 0) 0f else band.done.toFloat() / band.total,
+                tween(if (reduceMotion) 0 else 420, easing = FastOutSlowInEasing),
+                label = "band-${band.id}",
+            )
+            Box(
+                Modifier
+                    .weight(share * 100f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(fill.copy(alpha = 0.18f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(fill, fill.copy(alpha = 0.82f)),
+                            ),
+                        ),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun HomeChrome(
     colors: TaskoColors,
@@ -3272,6 +3477,7 @@ private fun HomeChrome(
     summary: String,
     showMeter: Boolean,
     fraction: Float,
+    meterBands: List<MeterBand>,
     group: String,
     menu: Boolean,
     overdue: List<TaskItem>,
@@ -3320,8 +3526,18 @@ private fun HomeChrome(
             onFocus = onFocus,
         )
     }
-    Column(
-        Modifier
+    DayPulse(
+        title = title,
+        summary = summary,
+        showMeter = showMeter,
+        fraction = fraction,
+        bands = meterBands,
+        accent = accent,
+        colors = colors,
+        reduceMotion = reduceMotion,
+        jumpToday = !completed && !archive && focus != day,
+        onToday = onToday,
+        modifier = Modifier
             .calendarPull(
                 enabled = !completed && !archive,
                 monthOpen = monthOpen,
@@ -3333,38 +3549,8 @@ private fun HomeChrome(
                 if (delta > 0) onHabits() else onTasks()
             }
             .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 4.dp),
-    ) {
-            AnimatedContent(
-                targetState = title,
-                transitionSpec = {
-                    if (reduceMotion) fadeIn(snap()) togetherWith fadeOut(snap())
-                    else (fadeIn(tween(200)) + slideInVertically { it / 3 }) togetherWith (fadeOut(tween(140)) + slideOutVertically { -it / 3 })
-                },
-                label = "day",
-            ) { value ->
-                Text(value, color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 42.sp, letterSpacing = (-0.8).sp, lineHeight = 46.sp)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                AnimatedContent(summary, transitionSpec = { fadeIn(tween(if (reduceMotion) 0 else 120)) togetherWith fadeOut(tween(if (reduceMotion) 0 else 80)) }, label = "summary") { value ->
-                    Text(value, color = accent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
-                if (!completed && !archive && focus != day) {
-                    Spacer(Modifier.width(14.dp))
-                    Text("Today", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onToday).padding(vertical = 4.dp))
-                }
-            }
-    }
-    AnimatedVisibility(
-        visible = showMeter,
-        enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(160)) + expandVertically(tween(200, easing = FastOutSlowInEasing)),
-        exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(100)) + shrinkVertically(tween(140)),
-    ) {
-        val filled by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(if (reduceMotion) 0 else 320, easing = FastOutSlowInEasing), label = "meter")
-        Box(Modifier.padding(start = 22.dp, end = 22.dp, top = 14.dp).fillMaxWidth().height(4.dp).background(accent.copy(alpha = 0.18f))) {
-            Box(Modifier.fillMaxWidth(filled).fillMaxHeight().background(accent))
-        }
-    }
+            .padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 2.dp),
+    )
     Row(Modifier.flick(enabled = !completed && !archive) { delta ->
         onDismissMenu()
         if (delta > 0) onHabits() else onTasks()
@@ -3995,6 +4181,9 @@ internal fun Modifier.paper(colors: TaskoColors, raised: Boolean = false, radius
 }
 
 private fun parseHex(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Gray)
+
+private fun onPaint(fill: Color): Color =
+    if (0.299f * fill.red + 0.587f * fill.green + 0.114f * fill.blue > 0.62f) Color(0xFF10141C) else Color.White
 
 private fun postponeWhen(iso: String): String =
     LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
