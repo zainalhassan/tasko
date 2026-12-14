@@ -11,6 +11,7 @@ export type Roster = {
   habits: Habit[];
   archived: Habit[];
   ready: boolean;
+  hasLoaded: boolean;
   error: string | null;
   setError: Dispatch<SetStateAction<string | null>>;
   setOpen: Dispatch<SetStateAction<Task[]>>;
@@ -35,6 +36,7 @@ export function useRoster(): Roster {
   const [habits, setHabits] = useState<Habit[]>([]);
   const [archived, setArchived] = useState<Habit[]>([]);
   const [ready, setReady] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
 
@@ -60,6 +62,7 @@ export function useRoster(): Roster {
       setDeferred(nextDeferred);
       setHabits([...habitsOpen, ...habitsDone]);
       setArchived(nextArchived);
+      setHasLoaded(true);
     } catch (reason) {
       if (generation.current !== id) return;
       setError(failure(reason));
@@ -80,7 +83,7 @@ export function useRoster(): Roster {
     return () => document.removeEventListener("visibilitychange", wake);
   }, [reload]);
 
-  return { projects, open, done, wont, deferred, habits, archived, ready, error, setError, setOpen, setDone, setWont, setHabits, setArchived, reload };
+  return { projects, open, done, wont, deferred, habits, archived, ready, hasLoaded, error, setError, setOpen, setDone, setWont, setHabits, setArchived, reload };
 }
 
 function readReminded(): Set<string> {

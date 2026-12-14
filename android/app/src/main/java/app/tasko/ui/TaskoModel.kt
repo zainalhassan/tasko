@@ -213,31 +213,31 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
-    suspend fun search(text: String): SearchHit {
+    suspend fun search(text: String): Pair<SearchHit, Boolean> {
         val q = text.trim()
-        if (q.length < 2) return SearchHit()
+        if (q.length < 2) return SearchHit() to false
         return try {
-            withContext(Dispatchers.IO) { Api.search(base(), q) }
+            withContext(Dispatchers.IO) { Api.search(base(), q) } to false
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             val needle = q.lowercase()
             fun hit(title: String, notes: String?) = title.lowercase().contains(needle) || notes?.lowercase()?.contains(needle) == true
             SearchHit(
-                tasks = (state.rosterOpen + state.rosterDone + state.rosterWontDo + state.tasks.flatMap { it.subtasks })
+                tasks = (state.rosterOpen + state.rosterDone + state.rosterWontDo + state.rosterDeferred + state.tasks.flatMap { it.subtasks })
                     .distinctBy { it.id }
                     .filter { hit(it.title, it.notes) },
                 habits = (state.rosterHabits + state.rosterArchived)
                     .distinctBy { it.id }
                     .filter { hit(it.title, it.notes) },
-            )
+            ) to true
         }
     }
 
-    suspend fun activity(before: Long? = null): List<ActivityEvent> = try {
+    suspend fun activity(before: Long? = null): List<ActivityEvent>? = try {
         withContext(Dispatchers.IO) { Api.activity(base(), before) }
     } catch (error: Exception) {
         if (error is CancellationException) throw error
-        emptyList()
+        null
     }
 
     suspend fun itemActivity(taskId: String? = null, habitId: String? = null): List<ActivityEvent> = try {
@@ -354,14 +354,14 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         upsertTask(next)
         return try {
             syncable {
-                Api.updateTask(base(), id, existing.title, existing.project?.id, existing.category?.id, dueOn, existing.priority, existing.notes, existing.repeat, existing.remindAt, existing.remindEarly, startOn = existing.startOn)
+                Api.updateTask(base(), id, existing.title, existing.project?.id, existing.category?.id, dueOn, existing.priority, existing.notes, existing.repeat, existing.remindAt, existing.remindEarly, startOn = existing.startOn, doneWhen = existing.doneWhen)
             }
             refresh()
             null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (offline(error)) {
-                LocalStore.enqueue(getApplication(), "updateTask", taskOp(id, existing.title, existing.project?.id, existing.category?.id, dueOn, existing.priority, existing.notes, existing.repeat, existing.remindAt, existing.remindEarly, existing.assignee?.id, null, false, existing.startOn))
+                LocalStore.enqueue(getApplication(), "updateTask", taskOp(id, existing.title, existing.project?.id, existing.category?.id, dueOn, existing.priority, existing.notes, existing.repeat, existing.remindAt, existing.remindEarly, existing.assignee?.id, null, false, existing.startOn, existing.doneWhen))
                 keepOffline()
             } else {
                 state = previous

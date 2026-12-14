@@ -113,12 +113,12 @@ export function OverdueStrip({
   onOpen: (task: Task) => void;
 }) {
   return (
-    <section className="overdue" aria-label="Overdue">
-      <p className="overdue-head">
-        <i />
+    <details className="overdue">
+      <summary className="overdue-head">
         <span>Overdue</span>
         <strong>{tasks.length}</strong>
-      </p>
+        <span className="overdue-indicator" aria-hidden="true" />
+      </summary>
       <ul>
         {tasks.map((task) => {
           const days = daysBetween(task.dueOn ?? day, day);
@@ -139,7 +139,7 @@ export function OverdueStrip({
           );
         })}
       </ul>
-    </section>
+    </details>
   );
 }
 
@@ -230,18 +230,16 @@ export function DayPulse({
   const total = bands.reduce((sum, band) => sum + band.total, 0);
   const done = bands.reduce((sum, band) => sum + band.done, 0);
   const clear = showMeter && total > 0 && done >= total;
-  const caption = !showMeter || total <= 0 ? summary : done === 0 ? `${total} ahead` : clear ? "All clear" : `${done} of ${total}`;
+  const caption = !showMeter || total <= 0 ? summary : clear ? "All clear" : null;
   return (
     <div className="pulse">
       <div className="pulse-row">
         <div className="pulse-copy">
           <p className="pulse-title" key={title}>{title}</p>
-          <p className="pulse-caption">
-            <span data-clear={clear ? "" : undefined} key={caption}>{caption}</span>
-            {jumpToday && (
-              <button type="button" onClick={onToday}>Today</button>
-            )}
-          </p>
+          {(caption || jumpToday) && <div className="pulse-caption">
+            {caption && <span data-clear={clear ? "" : undefined}>{caption}</span>}
+            {jumpToday && <button type="button" onClick={onToday}>Today</button>}
+          </div>}
         </div>
         {showMeter && total > 0 && (
           <p className="pulse-count">

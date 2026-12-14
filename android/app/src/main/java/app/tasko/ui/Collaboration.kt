@@ -87,8 +87,7 @@ internal fun CollaborationPage(model: TaskoModel, colors: TaskoColors, notice: S
         }
     }
     Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(onBack = onBack).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-        Text("Back", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 14.dp))
-        Text("Collaboration", color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 42.sp, letterSpacing = (-0.8).sp)
+        ScreenHeading("Collaboration", null, colors, "Back", onBack, horizontalPadding = 0.dp)
         Text("People on a shared group can see the work. On each task or habit, Done when chooses Anyone, Everyone, or Each of us.", color = colors.muted, fontFamily = Plex, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 8.dp))
         if (!signedIn) Text("Create an account before sharing. Groups still work on this phone.", color = colors.ink, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
         if (notice.isNotBlank()) Text(notice, color = colors.danger, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))

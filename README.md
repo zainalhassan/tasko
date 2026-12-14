@@ -1,6 +1,6 @@
 # Tasko
 
-A single-person task and habit list for your own network. No accounts. Projects hold tasks. A habit can sit in a project or stand on its own. Categories are a short name and a color.
+A task and habit list for your own network. Use the guest board or sign in to share task and habit groups. A habit can sit in a group or stand on its own. Categories are a short name and a color.
 
 The phone app is native Android (Kotlin and Jetpack Compose). It talks to the same API as the browser. iOS is phase 2: a fully native app, later.
 
@@ -67,7 +67,9 @@ It shows open tasks due today, then overdue open tasks, then today's habits. A h
 
 ## iPhone (PWA)
 
-The browser client is a Progressive Web App. After you deploy this release, open your Tasko HTTPS URL in Safari on iPhone, then Share → Add to Home Screen. That installs Tasko without the App Store. A fully native iOS app remains later work.
+The browser client is a Progressive Web App. Open your Tasko HTTPS URL in Safari on iPhone, then Share → Add to Home Screen. That installs Tasko without the App Store. A fully native iOS app remains later work.
+
+Create an account or sign in from onboarding or Settings. In **Settings → Collaboration**, open a group you own and enter the username of the person you want to share it with. The group appears on their board. Signing in on the web keeps the guest board separate.
 
 ## Design
 

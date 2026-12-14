@@ -548,3 +548,22 @@ test("activity records done and notes, and hides private tasks from others", asy
   assert.equal(item.status, 200);
   assert.ok(item.body.length >= 2);
 });
+
+test("PWA sign-ins preserve the guest board and revoked sessions cannot fall back to it", async () => {
+  const api = app();
+  const guest = await call(api, "/api/tasks", post("/api/tasks", { title: "Guest task" }));
+  assert.equal(guest.status, 201);
+  const account = await call(api, "/api/account", post("/api/account", {
+    username: "pwa_member",
+    email: "pwa@example.com",
+    password: "long-enough-pwa-test",
+  }));
+  assert.equal(account.status, 201);
+  const headers = { "x-tasko-client": "pwa", authorization: `Bearer ${account.body.token}` };
+  const tasks = "/api/tasks?status=open&when=any";
+  assert.deepEqual((await call(api, tasks, { headers })).body, []);
+  assert.equal((await call(api, tasks)).body[0].id, guest.body.id);
+  assert.equal((await call(api, "/api/account/session", { method: "DELETE", headers })).status, 204);
+  assert.equal((await call(api, tasks, { headers })).status, 401);
+  assert.equal((await call(api, tasks)).body[0].id, guest.body.id);
+});

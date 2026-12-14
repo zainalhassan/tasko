@@ -8,10 +8,12 @@ export function HabitDetail({
   habit,
   onEdit,
   onChanged,
+  onClose,
 }: {
   habit: Habit;
   onEdit: () => void;
   onChanged: () => void;
+  onClose: () => void;
 }) {
   const day = today();
   const [month, setMonth] = useState(day.slice(0, 7));
@@ -80,7 +82,10 @@ export function HabitDetail({
   return (
     <div className="panel habit-detail">
       <div className="handle" />
-      <h2>{habit.title}</h2>
+      <div className="editor-heading">
+        <h2>{habit.title}</h2>
+        <button className="page-close" type="button" onClick={onClose}>Close</button>
+      </div>
       <div className="record">
         <p><strong>{habit.streak}</strong><span>Streak</span></p>
         <p><strong>{habit.total}</strong><span>Total</span></p>

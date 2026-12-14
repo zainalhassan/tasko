@@ -47,6 +47,7 @@ class TaskoWidgetService : RemoteViewsService() {
                 return
             }
             val today = Api.deviceToday()
+            var showingSaved = false
             val payload = try {
                 LocalStore.requireSynced(context)
                 val remote = Api.widget(base, today)
@@ -58,9 +59,10 @@ class TaskoWidgetService : RemoteViewsService() {
                     rows.add(Row.Message("Can't reach the server."))
                     return
                 }
+                showingSaved = true
                 LocalStore.widget(saved, today)
             }
-            show(payload)
+            show(payload, showingSaved)
         }
 
         private fun withFinished(base: String, today: String, tasks: List<WidgetTask>): List<WidgetTask> {
@@ -85,8 +87,9 @@ class TaskoWidgetService : RemoteViewsService() {
             return (tasks + extra).distinctBy { it.id }.sortedWith(compareBy<WidgetTask> { it.done }.thenBy { it.dueOn }.thenBy { it.title.lowercase() })
         }
 
-        private fun show(payload: WidgetPayload) {
+        private fun show(payload: WidgetPayload, showingSaved: Boolean) {
             rows.add(Row.Tabs)
+            if (showingSaved) rows.add(Row.Message("Offline · showing saved items."))
             if (habits) {
                 if (payload.habits.isEmpty()) rows.add(Row.Message("Nothing scheduled."))
                 else payload.habits.forEach { rows.add(Row.Habit(it)) }

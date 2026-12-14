@@ -48,6 +48,7 @@ export function Composer({
   const day = today();
   const [text, setText] = useState(task?.title ?? habit?.title ?? "");
   const [hold, setHold] = useState<Hold>({});
+  const [details, setDetails] = useState(false);
   const [panel, setPanel] = useState<"date" | "priority" | "group" | "remind" | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -170,6 +171,10 @@ export function Composer({
     >
       <div className="composer-body">
       <div className="handle" />
+      <div className="editor-heading">
+        <h2>{task ? "Edit task" : habit ? "Edit habit" : kind === "habit" ? "New habit" : "New task"}</h2>
+        <button className="page-close" type="button" onClick={onClose}>Close</button>
+      </div>
       <div className="kind-switch" role="tablist" aria-label="Kind">
         <button type="button" role="tab" aria-selected={kind === "task"} onClick={() => keep({ kind: "task" }, ["kind"])}>Task</button>
         <button type="button" role="tab" aria-selected={kind === "habit"} onClick={() => keep({ kind: "habit", repeat: repeat ?? "daily" }, ["kind"])}>Habit</button>
@@ -195,15 +200,6 @@ export function Composer({
           }}
         />
       </label>
-      <textarea
-        className="notes"
-        aria-label="Description"
-        placeholder="Add a note"
-        value={notes}
-        rows={2}
-        maxLength={2000}
-        onChange={(event) => keep({ notes: event.target.value })}
-      />
       <div className="props">
         <button type="button" className="prop" aria-expanded={panel === "date"} onClick={() => open("date")}>
           <span>When</span>
@@ -242,21 +238,6 @@ export function Composer({
             </div>
           </div>
         )}
-        <button type="button" className="prop" aria-expanded={panel === "priority"} onClick={() => open("priority")}>
-          <span>Priority</span>
-          <strong data-tone={priority ? `pri-${priority}` : undefined}>{priorityText ?? "None"}</strong>
-        </button>
-        {panel === "priority" && (
-          <div className="chooser">
-            <div className="pills">
-              {([0, 1, 2, 3] as Priority[]).map((value) => (
-                <button key={value} type="button" className="pill" data-pri={value} aria-pressed={priority === value} onClick={() => keep({ priority: value }, ["priority"])}>
-                  {priorityLabel(value) ?? "None"}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
         <button type="button" className="prop" aria-expanded={panel === "group"} onClick={() => open("group")}>
           <span>Group</span>
           <strong data-tone="group">
@@ -272,6 +253,40 @@ export function Composer({
                 <button key={item.id} type="button" className="pill" aria-pressed={projectId === item.id} onClick={() => keep({ group: item.id }, ["group"])}>
                   <i className="dot" style={{ background: item.color }} />
                   {item.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      <button type="button" className="edit-details" aria-expanded={details} aria-controls="editor-details"
+        onClick={() => {
+          if (details && (panel === "priority" || panel === "remind")) setPanel(null);
+          setDetails(!details);
+        }}>
+        {details ? "Hide details" : "More details"}
+      </button>
+      <div id="editor-details" hidden={!details}>
+      <textarea
+        className="notes"
+        aria-label="Description"
+        placeholder="Add a note"
+        value={notes}
+        rows={2}
+        maxLength={2000}
+        onChange={(event) => keep({ notes: event.target.value })}
+      />
+      <div className="props">
+        <button type="button" className="prop" aria-expanded={panel === "priority"} onClick={() => open("priority")}>
+          <span>Priority</span>
+          <strong data-tone={priority ? `pri-${priority}` : undefined}>{priorityText ?? "None"}</strong>
+        </button>
+        {panel === "priority" && (
+          <div className="chooser">
+            <div className="pills">
+              {([0, 1, 2, 3] as Priority[]).map((value) => (
+                <button key={value} type="button" className="pill" data-pri={value} aria-pressed={priority === value} onClick={() => keep({ priority: value }, ["priority"])}>
+                  {priorityLabel(value) ?? "None"}
                 </button>
               ))}
             </div>
@@ -309,7 +324,8 @@ export function Composer({
           </div>
         )}
       </div>
-      {message && <p className="sheet-error">{message}</p>}
+      </div>
+      {message && <p className="sheet-error" role="status">{message}</p>}
       </div>
       <div className="composer-foot">
         <button className="add-pill" type="submit" disabled={!title || busy}>{busy ? (task || habit ? "Saving" : "Adding") : task || habit ? "Save" : "Add"}</button>
@@ -322,7 +338,7 @@ export function Composer({
               void remove.then(() => {
                 onSaved();
                 onClose();
-              });
+              }).catch((reason) => setMessage(reason instanceof Error ? reason.message : "Couldn’t delete this entry."));
             }}
           >
             Delete

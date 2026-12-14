@@ -1,5 +1,5 @@
 export type GroupKind = "task" | "habit";
-export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number };
+export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; mine?: boolean };
 export type Category = { id: string; name: string; color: string };
 export type Priority = 0 | 1 | 2 | 3;
 
@@ -22,6 +22,38 @@ export type Task = {
 export type TaskStatus = "open" | "done" | "wontdo" | "deferred";
 export type TaskPatch = Partial<ItemBody> & { startOn?: string | null; wontDo?: boolean; done?: boolean };
 export type Actor = { id: string; username: string; name: string };
+export type AccountSession = Actor & { token: string };
+export const SESSION_KEY = "tasko.account";
+export const SESSION_EXPIRED = "tasko:session-expired";
+
+export function readSession(): AccountSession | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null");
+    if (saved && [saved.token, saved.id, saved.username, saved.name].every((value) => typeof value === "string" && value.length > 0)) {
+      return { token: saved.token, id: saved.id, username: saved.username, name: saved.name };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+let sessionToken = readSession()?.token;
+export function setSessionToken(next: AccountSession | null) {
+  sessionToken = next?.token;
+}
+
+export function saveSession(next: AccountSession | null) {
+  setSessionToken(next);
+  try {
+    if (next) {
+      const { token, id, username, name } = next;
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ token, id, username, name }));
+    } else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // The session remains usable in this tab.
+  }
+}
 export type ActivityEvent = {
   id: string;
   kind: string;
@@ -74,8 +106,15 @@ export function today(): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+async function request<T>(path: string, init?: RequestInit, authenticated = true): Promise<T> {
+  const token = authenticated ? sessionToken : undefined;
+  const headers = new Headers(init?.headers);
+  if (token) {
+    headers.set("authorization", `Bearer ${token}`);
+    headers.set("x-tasko-client", "pwa");
+  }
+  const res = await fetch(path, { ...init, headers, cache: token ? "no-store" : init?.cache });
+  if (res.status === 401 && token && token === sessionToken) window.dispatchEvent(new Event(SESSION_EXPIRED));
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Can't reach Tasko.");
@@ -100,6 +139,14 @@ function query(params: Record<string, string | undefined>): string {
 }
 
 export const api = {
+  register: (body: { username: string; email: string; password: string; displayName?: string }) =>
+    request<AccountSession>("/api/account", send("POST", body), false),
+  login: (username: string, password: string) =>
+    request<AccountSession>("/api/account/login", send("POST", { username, password }), false),
+  logout: () => request<void>("/api/account/session", send("DELETE")),
+  projectShares: (id: string) => request<Actor[]>(`/api/projects/${id}/share`),
+  shareProject: (id: string, username: string) => request<Actor[]>(`/api/projects/${id}/share`, send("POST", { username })),
+  unshareProject: (id: string, userId: string) => request<void>(`/api/projects/${id}/share/${userId}`, send("DELETE")),
   projects: () => request<Project[]>("/api/projects"),
   createProject: (name: string, kind: GroupKind) => request<Project>("/api/projects", send("POST", { name, kind })),
   updateProject: (id: string, body: { name?: string; color?: string }) => request<Project>(`/api/projects/${id}`, send("PATCH", body)),

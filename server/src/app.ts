@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 import type { DatabaseSync } from "node:sqlite";
 import {
   cleanNotes,
@@ -324,10 +325,16 @@ export function createApp(db: DatabaseSync) {
   }
 
   function actor(c: { req: { header: (name: string) => string | undefined } }) {
-    const row = accountFrom(c.req.header("authorization"));
-    if (!row) return { id: "", account: false };
+    const authorization = c.req.header("authorization");
+    const web = c.req.header("x-tasko-client") === "pwa";
+    const row = accountFrom(authorization);
+    if (!row) {
+      if (web && authorization) throw new HTTPException(401, { res: Response.json({ error: "Sign in again to continue." }, { status: 401 }) });
+      return { id: "", account: false };
+    }
     const id = String(row.id);
-    claim(id);
+    // PWA accounts can be created by collaborators. Keep the shared guest data separate.
+    if (!web) claim(id);
     return { id, account: true };
   }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, today, type Habit, type Project, type Task } from "./api";
-import { HabitBand, HabitList, SectionMark, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
+import type { AccountMode } from "./Account";
+import { api, today, type AccountSession, type Habit, type Project, type Task } from "./api";
+import { HabitBand, HabitList, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
 import { DayCalendar, useMarks } from "./calendar";
 import { AddBar, AnytimeToggle, DayPulse, GroupChip, ModePills, OverdueStrip, PostponeDialog, Snackbar, TopBar, type Snack } from "./chrome";
 import { Composer } from "./Composer";
@@ -46,8 +47,12 @@ function deleteCopy(pending: PendingDelete): string {
   return parts.join(" ");
 }
 
+function BoardSectionHeading({ title, count }: { title: string; count: number }) {
+  return <h2 className="board-section-heading">{title} <span>{count}</span></h2>;
+}
+
 function emptyCopy(view: View, group: string, archive: boolean, completed: boolean): { line: string; hint: string } {
-  const hint = archive || completed ? "They will gather here." : "Add one, or leave the day open.";
+  const hint = view === "habits" ? "Use New habit to add a routine." : "Use New task to add something to this date.";
   if (view === "habits") {
     if (archive) return { line: group === "all" ? "No archived habits." : "None archived in this group.", hint };
     return { line: group === "all" ? "Nothing scheduled." : "Nothing scheduled in this group.", hint };
@@ -58,9 +63,12 @@ function emptyCopy(view: View, group: string, archive: boolean, completed: boole
   return { line: "Nothing in this group.", hint };
 }
 
-export function Home({ name, onName }: { name: string; onName: (name: string) => void }) {
+export function Home({ name, onName, session, onAuth, onSignOut }: {
+  name: string; onName: (name: string) => void; session: AccountSession | null;
+  onAuth: (mode: AccountMode) => void; onSignOut: () => Promise<void>;
+}) {
   const roster = useRoster();
-  const { projects, open, done, wont, deferred, habits, archived, ready, error, reload, setError, setOpen, setDone, setWont, setHabits, setArchived } = roster;
+  const { projects, open, done, wont, deferred, habits, archived, ready, hasLoaded, error, reload, setError, setOpen, setDone, setWont, setHabits, setArchived } = roster;
   const day = today();
 
   const [view, setView] = useState<View>(() => readView());
@@ -145,9 +153,9 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
     }
   }
   useEffect(() => {
-    if (group !== "all" && group !== "inbox" && listed.length > 0 && !listed.some((project) => project.id === group)) chooseGroup("all");
+    if (group !== "all" && group !== "inbox" && hasLoaded && !listed.some((project) => project.id === group)) chooseGroup("all");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [group, projects, view]);
+  }, [group, projects, view, hasLoaded]);
 
   function chooseView(next: View) {
     setView(next);
@@ -251,12 +259,12 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
       await api.toggleTask(task.id);
       if (announce) say(next.done ? "Marked done" : "Reopened", { label: "Undo", run: () => void flipTask(next, false) });
     } catch (reason) {
-      setError(failure(reason));
+      say(failure(reason));
     }
     await reload();
   }
 
-  async function toggleHabit(habit: Habit) {
+  async function toggleHabit(habit: Habit, announce = true) {
     const flip = (item: Habit) =>
       item.id === habit.id
         ? { ...item, doneToday: !item.doneToday, streak: Math.max(0, item.streak + (item.doneToday ? -1 : 1)), total: Math.max(0, item.total + (item.doneToday ? -1 : 1)) }
@@ -265,8 +273,9 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
     else setHabits((current) => current.map(flip));
     try {
       await api.toggleHabit(habit.id);
+      if (announce) say(habit.doneToday ? "Check-in removed" : "Checked in", { label: "Undo", run: () => void toggleHabit({ ...habit, doneToday: !habit.doneToday }, false) });
     } catch (reason) {
-      setError(failure(reason));
+      say(failure(reason));
     }
     await reload();
   }
@@ -278,7 +287,7 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
       await api.wontDoTask(task.id, true);
       if (announce) say("Set aside", { label: "Undo", run: () => void restore(task, false) });
     } catch (reason) {
-      setError(failure(reason));
+      say(failure(reason));
     }
     await reload();
   }
@@ -290,7 +299,7 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
       await api.wontDoTask(task.id, false);
       if (announce) say("Restored", { label: "Undo", run: () => void setAside(task, false) });
     } catch (reason) {
-      setError(failure(reason));
+      say(failure(reason));
     }
     await reload();
   }
@@ -304,7 +313,7 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
       await api.archiveHabit(habit.id, next);
       if (next) say("Archived", { label: "Undo", run: () => void archiveAside(habit, false) });
     } catch (reason) {
-      setError(failure(reason));
+      say(failure(reason));
     }
     await reload();
   }
@@ -315,9 +324,9 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
     setOpen((current) => current.map((item) => (item.id === task.id ? { ...item, dueOn } : item)));
     try {
       await api.updateTask(task.id, { dueOn });
-      say(`Moved to ${shortDate(dueOn)}`, { label: "Undo", run: () => void api.updateTask(task.id, { dueOn: before }).then(reload).catch((reason) => setError(failure(reason))) });
+      say(`Moved to ${shortDate(dueOn)}`, { label: "Undo", run: () => void api.updateTask(task.id, { dueOn: before }).then(reload).catch((reason) => say(failure(reason))) });
     } catch (reason) {
-      setError(failure(reason));
+      say(failure(reason));
     }
     await reload();
   }
@@ -442,24 +451,19 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
   }, [view, focus, completed, archive]);
 
   /* ── board ── */
-  const nothing = habitsMode ? habitDay.length === 0 : completed ? finished.length === 0 : due.length === 0 && anytime.length === 0;
+  const overdueToday = regular && focus === day ? overdue : [];
+  const nothing = habitsMode ? habitDay.length === 0 : completed
+    ? finished.length === 0
+    : due.length + anytime.length + wontRows.length + overdueToday.length === 0;
   const canDrag = !archive && !completed;
 
   function board() {
-    if (!ready && nothing) return null;
-    if (error && nothing && open.length === 0 && habits.length === 0) {
-      return (
-        <div className="empty">
-          <p>Can't reach Tasko.</p>
-          <button className="text-btn" type="button" onClick={() => void reload()}>Retry</button>
-        </div>
-      );
-    }
+    if (!ready || !hasLoaded) return null;
     const copy = emptyCopy(view, group, archive, completed);
     const empty = nothing && (
       <div className="empty">
         <p>{copy.line}</p>
-        <p className="hint">{copy.hint}</p>
+        {!archive && !completed && <p className="hint">{copy.hint}</p>}
       </div>
     );
 
@@ -486,66 +490,44 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
 
     const toggle = (task: Task) => void flipTask(task, true);
     const aside = (task: Task) => void setAside(task);
-    const wontSection = wontRows.length > 0 && (
-      <>
-        <SectionMark label="Won't do" tone="var(--muted)" />
-        <ul className="rows wontrows">
-          {wontRows.map((task) => (
-            <WontDoRow key={task.id} task={task} onRestore={() => void restore(task)} />
-          ))}
-        </ul>
-      </>
-    );
-
-    if (completed) {
-      if (group === "all") {
-        const faces: TaskFace[] = finished.map((task) => ({ task, late: false, anytime: false }));
-        return (
-          <>
-            {empty}
-            {stackBands(faces, projects, false, (face) => face.task.project).map((band) => (
-              <TaskBand key={band.id} band={band} day={day} canDrag={false} onToggle={toggle} onReorder={reorderTasks} onOpen={openTask} />
-            ))}
-          </>
-        );
-      }
+    function taskSection(title: string | null, tasks: Task[], allowReorder = false) {
+      if (tasks.length === 0) return null;
+      const rows = group === "all"
+        ? stackBands(tasks.map((task): TaskFace => ({ task, late: false, anytime: false })), projects, false, (face) => face.task.project)
+          .map((band) => (
+            <TaskBand key={band.id} band={band} day={day} canDrag={allowReorder} onToggle={toggle}
+              onReorder={reorderTasks} onWontDo={allowReorder ? aside : undefined} onOpen={openTask} />
+          ))
+        : <TaskList tasks={tasks} day={day} nested={false} canDrag={allowReorder} onToggle={toggle}
+            onReorder={reorderTasks} onWontDo={allowReorder ? aside : undefined} onOpen={openTask} />;
       return (
-        <>
-          {empty}
-          {finished.length > 0 && <TaskList tasks={finished} day={day} nested={false} canDrag={false} onToggle={toggle} onReorder={reorderTasks} onOpen={openTask} />}
-        </>
+        <section className="board-section" aria-label={title ?? "Completed tasks"}>
+          {title && <BoardSectionHeading title={title} count={tasks.length} />}
+          {rows}
+        </section>
       );
     }
-
-    if (group === "all") {
-      const faces: TaskFace[] = [...due.map((task) => ({ task, late: false, anytime: false })), ...anytime.map((task) => ({ task, late: false, anytime: true }))];
-      const bands = stackBands(faces, projects, false, (face) => face.task.project);
-      const hint = bands.some((band) => band.items.filter((face) => !face.task.done).length > 1);
-      return (
-        <>
-          {empty}
-          {hint && <p className="hold-hint">Hold to reorder</p>}
-          {bands.map((band) => (
-            <TaskBand key={band.id} band={band} day={day} canDrag={canDrag} onToggle={toggle} onReorder={reorderTasks} onWontDo={aside} onOpen={openTask} />
-          ))}
-          {wontSection}
-        </>
-      );
-    }
-
     return (
       <>
         {empty}
-        {(dueOpen.length > 1 || anytime.length > 1) && <p className="hold-hint">Hold to reorder</p>}
-        {dueOpen.length > 0 && <TaskList tasks={dueOpen} day={day} nested={false} canDrag={canDrag} onToggle={toggle} onReorder={reorderTasks} onWontDo={aside} onOpen={openTask} />}
-        {dueDone.length > 0 && <TaskList tasks={dueDone} day={day} nested={false} canDrag={false} onToggle={toggle} onReorder={reorderTasks} onOpen={openTask} />}
-        {anytime.length > 0 && (
+        {completed ? taskSection(null, finished) : (
           <>
-            <SectionMark label="Anytime" tone="var(--muted)" />
-            <TaskList tasks={anytime} day={day} nested={false} canDrag={canDrag} anytime onToggle={toggle} onReorder={reorderTasks} onWontDo={aside} onOpen={openTask} />
+            {overdueToday.length > 0 && (
+              <OverdueStrip tasks={overdueToday} day={day} onDone={toggle} onPostpone={setPostponing} onWont={aside} onOpen={openTask} />
+            )}
+            {taskSection(focus === day ? "Due today" : "Due this day", dueOpen, true)}
+            {taskSection("Anytime", anytime, true)}
+            {taskSection("Completed", dueDone)}
+            {wontRows.length > 0 && (
+              <section className="board-section" aria-label="Won’t do">
+                <BoardSectionHeading title="Won’t do" count={wontRows.length} />
+                <ul className="rows wontrows">
+                  {wontRows.map((task) => <WontDoRow key={task.id} task={task} onRestore={() => void restore(task)} />)}
+                </ul>
+              </section>
+            )}
           </>
         )}
-        {wontSection}
       </>
     );
   }
@@ -559,6 +541,9 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
           <SettingsPage
             name={name}
             onName={onName}
+            session={session}
+            onAuth={onAuth}
+            onSignOut={onSignOut}
             taskProjects={taskProjects}
             habitProjects={habitProjects}
             swipeStart={swipeStart}
@@ -607,10 +592,6 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
               onSettings={() => setSettings(true)}
             />
 
-            {browsing && overdue.length > 0 && (
-              <OverdueStrip tasks={overdue} day={day} onDone={(task) => void flipTask(task, true)} onPostpone={setPostponing} onWont={(task) => void setAside(task)} onOpen={openTask} />
-            )}
-
             {browsing && (
               <div ref={calRef}>
                 <DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} />
@@ -645,6 +626,12 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
               <p className="lens">
                 <button type="button" onClick={() => { setCompleted(false); setArchive(false); }}>Show the week</button>
               </p>
+            )}
+            {(!ready || error) && (
+              <div className="board-status" role="status">
+                <p>{!ready ? "Loading your list…" : hasLoaded ? "Couldn’t refresh. Showing the last loaded list." : "Can’t reach Tasko."}</p>
+                {error && <button type="button" onClick={() => void reload()}>Retry</button>}
+              </div>
             )}
             {notice && (
               <div className="notice" role="status">
@@ -741,9 +728,9 @@ export function Home({ name, onName }: { name: string; onName: (name: string) =>
 
         <Snackbar snack={snack} onDismiss={dismissSnack} />
 
-        <dialog className="sheet" ref={dialog} onClose={() => setSheet(null)} onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+        <dialog className="sheet" aria-label={sheet?.kind === "habit" ? "Habit history" : "Task and habit editor"} ref={dialog} onClose={() => setSheet(null)} onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
           {sheet?.kind === "habit" ? (
-            <HabitDetail habit={sheet.habit} onEdit={() => setSheet({ kind: "compose", habit: sheet.habit, prefer: "habit" })} onChanged={() => void reload()} />
+            <HabitDetail habit={sheet.habit} onEdit={() => setSheet({ kind: "compose", habit: sheet.habit, prefer: "habit" })} onChanged={() => void reload()} onClose={() => dialog.current?.close()} />
           ) : sheet?.kind === "compose" ? (
             <Composer
               task={sheet.task}

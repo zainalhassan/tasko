@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, palette, type ActivityEvent, type GroupKind, type Habit, type Project, type SearchHit, type Task } from "./api";
+import { AccountSettings, type AccountMode } from "./Account";
+import { api, palette, type AccountSession, type ActivityEvent, type GroupKind, type Habit, type Project, type SearchHit, type Task } from "./api";
 import { SectionMark, TaskList } from "./board";
 import { Page } from "./chrome";
 import { failure } from "./data";
@@ -12,7 +13,7 @@ const noop = () => {};
 
 /* ───────────── onboarding ───────────── */
 
-export function Onboarding({ onDone }: { onDone: (name: string) => void }) {
+export function Onboarding({ onDone, onAuth }: { onDone: (name: string) => void; onAuth: (mode: AccountMode) => void }) {
   const [name, setName] = useState("");
   const ready = name.trim().length > 0;
   return (
@@ -32,8 +33,12 @@ export function Onboarding({ onDone }: { onDone: (name: string) => void }) {
             onDone(next);
           }}
         >
-          Continue
+          Continue as guest
         </button>
+        <div className="account-actions">
+          <button type="button" className="page-close" onClick={() => onAuth("sign-in")}>Sign in</button>
+          <button type="button" className="page-close" onClick={() => onAuth("create")}>Create an account</button>
+        </div>
       </div>
     </div>
   );
@@ -181,8 +186,12 @@ export function ActivityPage({ onClose, onTask, onHabit }: { onClose: () => void
   const [rows, setRows] = useState<ActivityEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [hasMore, setHasMore] = useState(true);
   useEffect(() => {
     let cancel = false;
+    setLoading(true);
+    setMessage("");
     api.activity().then((next) => {
       if (!cancel) setRows(next);
     }).catch((reason) => {
@@ -193,13 +202,18 @@ export function ActivityPage({ onClose, onTask, onHabit }: { onClose: () => void
     return () => {
       cancel = true;
     };
-  }, []);
+  }, [retry]);
   async function more() {
+    setLoading(true);
+    setMessage("");
     try {
       const older = await api.activity(rows[rows.length - 1]?.createdAt);
+      setHasMore(older.some((next) => rows.every((row) => row.id !== next.id)));
       setRows((current) => [...current, ...older.filter((next) => current.every((item) => item.id !== next.id))]);
     } catch (reason) {
       setMessage(failure(reason));
+    } finally {
+      setLoading(false);
     }
   }
   const today = localDay(Date.now());
@@ -207,7 +221,7 @@ export function ActivityPage({ onClose, onTask, onHabit }: { onClose: () => void
   return (
     <Page title="Activity" caption={loading ? "Loading…" : rows.length === 0 ? "Nothing yet" : `${rows.length} recent`} onClose={onClose}>
       {!loading && rows.length === 0 && !message && <p className="page-empty">When you finish a task or leave a note, it shows up here.</p>}
-      {message && <p className="sheet-error">{message}</p>}
+      {message && <div className="board-status" role="status"><p>Couldn’t load activity.</p><button type="button" onClick={() => rows.length ? void more() : setRetry(retry + 1)}>Retry</button></div>}
       {rows.map((event) => {
         const date = localDay(event.createdAt);
         const head = date !== last;
@@ -234,7 +248,7 @@ export function ActivityPage({ onClose, onTask, onHabit }: { onClose: () => void
           </div>
         );
       })}
-      {rows.length > 0 && (
+      {rows.length > 0 && hasMore && !loading && !message && (
         <button type="button" className="more" onClick={() => void more()}>
           Earlier
         </button>
@@ -249,6 +263,7 @@ export function SearchPanel({ day, onClose, onTask, onHabit }: { day: string; on
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState<SearchHit | null>(null);
   const [searching, setSearching] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [message, setMessage] = useState("");
   useEffect(() => {
     const text = query.trim();
@@ -274,7 +289,7 @@ export function SearchPanel({ day, onClose, onTask, onHabit }: { day: string; on
       cancel = true;
       window.clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, retry]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -293,7 +308,7 @@ export function SearchPanel({ day, onClose, onTask, onHabit }: { day: string; on
       </div>
       <div className="page-body">
         {message ? (
-          <p className="sheet-error">{message}</p>
+          <div className="board-status" role="status"><p>Couldn’t search Tasko.</p><button type="button" onClick={() => setRetry(retry + 1)}>Retry</button></div>
         ) : short ? (
           <p className="page-empty">Type at least two letters.</p>
         ) : searching && !hit ? (
@@ -371,6 +386,7 @@ function GroupEditor({ kind, label, projects, onDelete, onChanged }: { kind: Gro
 
   async function move(index: number, delta: number) {
     const next = projects.slice();
+    if (next[index + delta]?.mine === false) return;
     const [item] = next.splice(index, 1);
     next.splice(index + delta, 0, item);
     try {
@@ -386,12 +402,14 @@ function GroupEditor({ kind, label, projects, onDelete, onChanged }: { kind: Gro
     <section>
       <h3 className="field-label">{label}</h3>
       {projects.length === 0 && <p className="note">None yet.</p>}
-      {projects.map((project, index) => (
+      {projects.map((project, index) => project.mine === false ? (
+        <p className="shared-group" key={project.id}><i className="swatch" style={{ background: project.color }} />{project.name} <small>Shared with you</small></p>
+      ) : (
         <GroupRow
           key={project.id}
           project={project}
-          first={index === 0}
-          last={index === projects.length - 1}
+          first={index === 0 || projects[index - 1].mine === false}
+          last={index === projects.length - 1 || projects[index + 1].mine === false}
           open={paint === project.id}
           onPaint={() => setPaint(paint === project.id ? null : project.id)}
           onMove={(delta) => void move(index, delta)}
@@ -531,6 +549,9 @@ function SwipeChoice({ label, value, onPick }: { label: string; value: SwipeActi
 export function SettingsPage({
   name,
   onName,
+  session,
+  onAuth,
+  onSignOut,
   taskProjects,
   habitProjects,
   swipeStart,
@@ -544,6 +565,9 @@ export function SettingsPage({
 }: {
   name: string;
   onName: (name: string) => void;
+  session: AccountSession | null;
+  onAuth: (mode: AccountMode) => void;
+  onSignOut: () => Promise<void>;
   taskProjects: Project[];
   habitProjects: Project[];
   swipeStart: SwipeAction;
@@ -582,11 +606,12 @@ export function SettingsPage({
         <span>Back</span>
       </button>
       <h1>Settings</h1>
-      <section className="settings-card">
+      <AccountSettings session={session} onAuth={onAuth} onSignOut={onSignOut} projects={[...taskProjects, ...habitProjects]} />
+      {!session && <section className="settings-card">
         <h2>You</h2>
         <label className="field-label" htmlFor="your-name">Your name</label>
         <input id="your-name" className="field" value={draft} maxLength={40} onChange={(event) => setDraft(event.target.value)} onBlur={commit} />
-      </section>
+      </section>}
       <section className="settings-card">
         <h2>Swipes</h2>
         <SwipeChoice label="Swipe right" value={swipeStart} onPick={(action) => onSwipe("start", action)} />

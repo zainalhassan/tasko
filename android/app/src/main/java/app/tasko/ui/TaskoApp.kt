@@ -217,7 +217,7 @@ private fun ServerScreen(model: TaskoModel, colors: TaskoColors) {
     ) {
         Text("Tasko", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 28.sp)
         Spacer(Modifier.height(12.dp))
-        Text("Enter the server address on your network.", color = colors.ink, fontFamily = Plex, fontSize = 18.sp)
+        Text("Enter the server address on your network.", color = colors.muted, fontFamily = Plex, fontSize = 16.sp)
         Spacer(Modifier.height(20.dp))
         Field(value, { value = it }, "http://192.168.1.10:8787", colors, KeyboardType.Uri)
         if (message.isNotBlank()) {
@@ -256,24 +256,24 @@ private fun Onboarding(
         modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(24.dp),
     ) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(20.dp))
         Text("TASKO", color = colors.accent, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
         Spacer(Modifier.height(10.dp))
         when (step) {
             0 -> {
-                Text("Plan the day. Finish it.", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp)
+                Text("Plan the day. Finish it.", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("Tasks and habits, with the day in front of you.", color = colors.muted, fontFamily = Plex, fontSize = 17.sp)
             }
             1 -> {
-                Text("What should we call you?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp)
+                Text("What should we call you?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("This is how your day says hello.", color = colors.muted, fontFamily = Plex, fontSize = 17.sp)
                 Spacer(Modifier.height(22.dp))
                 Field(name, { name = it }, "Your name", colors)
             }
             2 -> {
-                Text(if (making) "Create an account" else "An account, or just you?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp)
+                Text(if (making) "Create an account" else "An account, or just you?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp)
                 Spacer(Modifier.height(12.dp))
                 Text(
                     if (making) "Collaboration needs this account. Skip if you want Tasko only on this phone." else "Skip and Tasko stays on this phone. An account is what collaboration needs.",
@@ -297,7 +297,7 @@ private fun Onboarding(
                 }
             }
             else -> {
-                Text("Where should things live?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 40.sp)
+                Text("Where should things live?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("Inbox holds anything you have not filed. Add groups if you want them.", color = colors.muted, fontFamily = Plex, fontSize = 17.sp)
                 Spacer(Modifier.height(16.dp))
