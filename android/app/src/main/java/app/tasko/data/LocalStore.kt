@@ -116,6 +116,34 @@ object LocalStore {
         save(context, board.copy(tasks = board.tasks.mark(), rosterOpen = open, rosterDone = doneRows.distinctBy { it.id }, rosterDoneToday = board.rosterDoneToday.mark()))
     }
 
+    fun markTaskWontDo(context: Context, id: String) {
+        val board = load(context) ?: return
+        val found = (board.rosterOpen + board.tasks + board.rosterDeferred).find { it.id == id }?.copy(wontDo = true, done = false) ?: return
+        fun List<TaskItem>.without() = filter { it.id != id }
+        save(
+            context,
+            board.copy(
+                tasks = board.tasks.map { if (it.id == id) found else it },
+                rosterOpen = board.rosterOpen.without(),
+                rosterDeferred = board.rosterDeferred.without(),
+                rosterWontDo = listOf(found) + board.rosterWontDo.without(),
+            ),
+        )
+    }
+
+    fun archiveHabitLocal(context: Context, id: String) {
+        val board = load(context) ?: return
+        val found = board.rosterHabits.find { it.id == id }?.copy(archived = true) ?: return
+        save(
+            context,
+            board.copy(
+                habits = board.habits.map { if (it.id == id) found else it },
+                rosterHabits = board.rosterHabits.filter { it.id != id },
+                rosterArchived = listOf(found) + board.rosterArchived.filter { it.id != id },
+            ),
+        )
+    }
+
     fun rememberTask(context: Context, item: TaskItem) {
         val board = load(context) ?: return
         fun List<TaskItem>.put() = listOf(item) + filter { it.id != item.id }

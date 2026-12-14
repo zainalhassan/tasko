@@ -7,6 +7,7 @@ object Prefs {
     private const val KEY_BASE_URL = "base_url"
     private const val KEY_NAME = "name"
     private const val KEY_THEME = "theme"
+    private const val KEY_MOCHY_LAYOUT = "mochy_layout"
     private const val KEY_ASKED = "asked_notifications"
     private const val KEY_POSTPONE_A = "postpone_a"
     private const val KEY_POSTPONE_B = "postpone_b"
@@ -104,6 +105,12 @@ object Prefs {
 
     fun setTheme(context: Context, theme: String) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_THEME, theme).apply()
+    }
+
+    fun mochyLayout(context: Context): Boolean = prefs(context).getBoolean(KEY_MOCHY_LAYOUT, false)
+
+    fun setMochyLayout(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_MOCHY_LAYOUT, on).apply()
     }
 
     fun askedNotifications(context: Context): Boolean =

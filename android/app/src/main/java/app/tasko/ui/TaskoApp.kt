@@ -1,5 +1,6 @@
 package app.tasko.ui
 
+import android.app.Activity
 import android.app.Application
 import app.tasko.MainActivity
 import android.content.BroadcastReceiver
@@ -9,6 +10,7 @@ import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +60,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +77,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -131,6 +135,7 @@ fun TaskoApp() {
         onDispose { context.unregisterReceiver(receiver) }
     }
     var themeMode by remember { mutableStateOf(Prefs.theme(context)) }
+    var mochyLayout by remember { mutableStateOf(Prefs.mochyLayout(context)) }
     var displayName by remember { mutableStateOf(Prefs.name(context)) }
     LaunchedEffect(activity?.composeRequest, displayName, model.state.needsServer) {
         val kind = activity?.composeRequest ?: return@LaunchedEffect
@@ -152,8 +157,13 @@ fun TaskoApp() {
         "dark" -> true
         else -> systemDark
     }
-    val colors = if (dark) DarkColors else LightColors
-    val scheme = if (dark) {
+    val colors = when {
+        mochyLayout -> app.tasko.ui.mochy.MochyDarkColors
+        dark -> DarkColors
+        else -> LightColors
+    }
+    val darkChrome = dark || mochyLayout
+    val scheme = if (darkChrome) {
         darkColorScheme(
             primary = colors.accent,
             onPrimary = colors.onAccent,
@@ -182,6 +192,15 @@ fun TaskoApp() {
             onError = colors.onAccent,
         )
     }
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            // Light bars = dark (black) icons; dark chrome needs light (white) icons.
+            isAppearanceLightStatusBars = !darkChrome
+            isAppearanceLightNavigationBars = !darkChrome
+        }
+    }
     MaterialTheme(colorScheme = scheme) {
         Surface(modifier = Modifier.fillMaxSize(), color = colors.bg) {
             val swipeScope = rememberCoroutineScope()
@@ -193,7 +212,25 @@ fun TaskoApp() {
                 when {
                     model.state.needsServer -> ServerScreen(model, colors)
                     displayName.isBlank() -> Onboarding(model, colors, themeMode, { themeMode = it }, { displayName = it })
-                    else -> DayHome(model, colors, displayName, themeMode, { themeMode = it }, { displayName = it })
+                    mochyLayout -> app.tasko.ui.mochy.MochyDayHome(
+                        model,
+                        colors,
+                        displayName,
+                        themeMode,
+                        { themeMode = it },
+                        { displayName = it },
+                        { mochyLayout = it },
+                    )
+                    else -> DayHome(
+                        model,
+                        colors,
+                        displayName,
+                        themeMode,
+                        { themeMode = it },
+                        { displayName = it },
+                        mochyLayout = false,
+                        onLayout = { mochyLayout = it },
+                    )
                 }
             }
         }
@@ -406,6 +443,27 @@ internal fun ThemeSwitch(themeMode: String, colors: TaskoColors, onChange: (Stri
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         listOf("light" to "Light", "dark" to "Dark", "system" to "System").forEach { (value, label) ->
             val selected = themeMode == value
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) colors.accent else Color.Transparent)
+                    .border(1.dp, if (selected) colors.accent else colors.line, CircleShape)
+                    .clickable { onChange(value) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = if (selected) colors.onAccent else colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LayoutSwitch(mochy: Boolean, colors: TaskoColors, onChange: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        listOf(false to "Classic", true to "Mochy").forEach { (value, label) ->
+            val selected = mochy == value
             Box(
                 modifier = Modifier
                     .weight(1f)

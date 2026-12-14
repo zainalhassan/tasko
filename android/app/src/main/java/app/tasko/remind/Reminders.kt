@@ -155,6 +155,7 @@ object ReminderScheduler {
             "dismiss" -> synchronized(gate) { mark(app, shot.key()) }
             "postpone" -> postpone(app, shot, intent.getIntExtra("minutes", Prefs.postponeFirst(app)))
             "done" -> finish(app, shot)
+            "wontdo" -> aside(app, shot)
         }
     }
 
@@ -267,14 +268,51 @@ private fun finish(context: Context, shot: Shot) {
             LocalStore.markTask(context, shot.id, true)
         }
     }
+    clearShot(context, shot, doneHabit = shot.kind == "habit")
+    refreshAfterAction(context, base)
+}
+
+private fun aside(context: Context, shot: Shot) {
+    Api.attach(context)
+    val base = Prefs.baseUrl(context)
+    if (base.isBlank()) {
+        synchronized(gate) { show(context, shot, "Add a server in Tasko, then try again.") }
+        return
+    }
+    try {
+        if (shot.kind == "habit") Api.archiveHabit(base, shot.id, true)
+        else Api.wontDoTask(base, shot.id, true)
+    } catch (error: Exception) {
+        if (error !is IOException || error is Api.ApiException) {
+            synchronized(gate) { show(context, shot, "Couldn't reach Tasko.") }
+            return
+        }
+        if (shot.kind == "habit") {
+            LocalStore.enqueue(context, "archiveHabit", JSONObject().put("id", shot.id).put("archived", true))
+            LocalStore.archiveHabitLocal(context, shot.id)
+        } else {
+            LocalStore.enqueue(context, "wontTask", JSONObject().put("id", shot.id).put("wontDo", true))
+            LocalStore.markTaskWontDo(context, shot.id)
+        }
+    }
+    clearShot(context, shot, doneHabit = false)
+    refreshAfterAction(context, base)
+}
+
+private fun clearShot(context: Context, shot: Shot, doneHabit: Boolean) {
     synchronized(gate) {
         mark(context, shot.key())
         removeSnoozes(context, shot.kind, shot.id)
         NotificationManagerCompat.from(context).cancel(noteId(token(shot)))
         unpost(context, shot)
         if (shot.kind == "task") forgetTask(context, shot.id)
-        if (shot.kind == "habit") noteHabitDone(context, shot.id)
+        if (shot.kind == "habit") {
+            if (doneHabit) noteHabitDone(context, shot.id) else forgetHabit(context, shot.id)
+        }
     }
+}
+
+private fun refreshAfterAction(context: Context, base: String) {
     try {
         val tasks = Api.tasks(base, null, null, "open", "any")
         val habits = Api.habits(base, null, null, "open") + Api.habits(base, null, null, "done")
@@ -376,7 +414,6 @@ private fun show(context: Context, shot: Shot, bodyOverride: String?): Boolean {
     if (!ReminderScheduler.notificationsAllowed(context)) return false
     ensureChannel(context)
     val first = Prefs.postponeFirst(context)
-    val second = Prefs.postponeSecond(context)
     val open = Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         .putExtra(ReminderScheduler.EXTRA_KEY, shot.key())
@@ -393,7 +430,7 @@ private fun show(context: Context, shot: Shot, bodyOverride: String?): Boolean {
         .setDeleteIntent(actionIntent(context, shot, "dismiss", 0))
         .addAction(0, "Done", actionIntent(context, shot, "done", 0))
         .addAction(0, Prefs.postponeAction(first), actionIntent(context, shot, "postpone", first))
-        .addAction(0, Prefs.postponeAction(second), actionIntent(context, shot, "postpone", second))
+        .addAction(0, "Won't do", actionIntent(context, shot, "wontdo", 0))
         .build()
     return try {
         NotificationManagerCompat.from(context).notify(noteId(token(shot)), notification)
@@ -642,6 +679,11 @@ private fun readCache(context: Context): Cache {
 private fun forgetTask(context: Context, id: String) {
     val cache = readCache(context)
     writeRaw(context, cache.copy(tasks = cache.tasks.filter { it.id != id }))
+}
+
+private fun forgetHabit(context: Context, id: String) {
+    val cache = readCache(context)
+    writeRaw(context, cache.copy(habits = cache.habits.filter { it.id != id }))
 }
 
 private fun noteHabitDone(context: Context, id: String) {

@@ -47,6 +47,61 @@ internal fun View.pulse(kind: Int = HapticFeedbackConstants.CONTEXT_CLICK) {
     performHapticFeedback(resolved)
 }
 
+/** Vertical pull: swipe down opens month calendar, swipe up closes it. */
+@Composable
+internal fun Modifier.calendarPull(
+    enabled: Boolean = true,
+    monthOpen: Boolean,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+): Modifier {
+    if (!enabled) return this
+    val open = rememberUpdatedState(onOpen)
+    val close = rememberUpdatedState(onClose)
+    val expanded = rememberUpdatedState(monthOpen)
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val distance = with(density) { 48.dp.toPx() }
+    return pointerInput(monthOpen) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val tracker = VelocityTracker()
+            tracker.addPointerInputChange(down)
+            var totalX = 0f
+            var totalY = 0f
+            var locked = false
+            val slop = viewConfiguration.touchSlop
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                if (!locked && change.isConsumed) return@awaitEachGesture
+                tracker.addPointerInputChange(change)
+                val delta = change.positionChange()
+                totalX += delta.x
+                totalY += delta.y
+                if (!locked) {
+                    if (abs(totalX) > slop && abs(totalX) > abs(totalY)) return@awaitEachGesture
+                    if (abs(totalY) > slop && abs(totalY) > abs(totalX)) locked = true
+                }
+                if (locked) change.consume()
+            }
+            if (!locked) return@awaitEachGesture
+            val velocity = tracker.calculateVelocity().y
+            when {
+                !expanded.value && (totalY >= distance || (velocity >= 900f && totalY > slop)) -> {
+                    view.pulse()
+                    open.value()
+                }
+                expanded.value && (totalY <= -distance || (velocity <= -900f && totalY < -slop)) -> {
+                    view.pulse()
+                    close.value()
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun Modifier.flick(enabled: Boolean = true, onFlick: (Int) -> Unit): Modifier {
     if (!enabled) return this
@@ -154,35 +209,44 @@ internal fun SwipeCard(
     onComplete: () -> Unit,
     onOpen: () -> Unit,
     onWontDo: (() -> Unit)? = null,
+    asideLabel: String = "Won't do",
     content: @Composable () -> Unit,
 ) {
     val config = LocalSwipes.current
-    val startAction = if (onWontDo == null && config.start == "wontdo") "done" else config.start
-    val endAction = if (onWontDo == null && config.end == "wontdo") "open" else config.end
+    val startAction = config.start
+    val endAction = config.end
     val complete by rememberUpdatedState(onComplete)
     val open by rememberUpdatedState(onOpen)
     val wont by rememberUpdatedState(onWontDo ?: {})
     val allowComplete by rememberUpdatedState(canComplete)
+    val canAside = onWontDo != null
     val view = LocalView.current
     val state = rememberSwipeToDismissBoxState()
+    fun allowed(action: String): Boolean = when (action) {
+        "off" -> false
+        "done" -> allowComplete
+        "wontdo" -> canAside
+        "open" -> true
+        else -> false
+    }
     fun act(action: String) {
         when (action) {
             "done" -> if (allowComplete) complete()
-            "wontdo" -> wont()
+            "wontdo" -> if (canAside) wont()
             "open" -> open()
         }
     }
     LaunchedEffect(state.currentValue) {
         when (state.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
-                if (startAction != "off") {
+                if (allowed(startAction)) {
                     view.pulse(HapticFeedbackConstants.CONFIRM)
                     act(startAction)
                 }
                 state.reset()
             }
             SwipeToDismissBoxValue.EndToStart -> {
-                if (endAction != "off") {
+                if (allowed(endAction)) {
                     view.pulse()
                     act(endAction)
                 }
@@ -192,7 +256,7 @@ internal fun SwipeCard(
         }
     }
     fun label(action: String): String = when (action) {
-        "wontdo" -> "Won't do"
+        "wontdo" -> asideLabel
         "open" -> "Open"
         "done" -> if (done) "Undo" else "Done"
         else -> ""
@@ -201,8 +265,8 @@ internal fun SwipeCard(
     val shape = RoundedCornerShape(if (nested) 0.dp else 16.dp)
     SwipeToDismissBox(
         state = state,
-        enableDismissFromStartToEnd = gesturesEnabled && startAction != "off" && (startAction != "done" || canComplete),
-        enableDismissFromEndToStart = gesturesEnabled && endAction != "off",
+        enableDismissFromStartToEnd = gesturesEnabled && allowed(startAction),
+        enableDismissFromEndToStart = gesturesEnabled && allowed(endAction),
         gesturesEnabled = gesturesEnabled,
         backgroundContent = {
             Row(
