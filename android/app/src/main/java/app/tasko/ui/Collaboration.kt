@@ -1,10 +1,5 @@
 package app.tasko.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -167,9 +162,9 @@ private fun GroupSection(
                     fontSize = 13.sp,
                 )
             }
-            Text(if (open) "▾" else "›", color = colors.faint, fontFamily = Plex, fontSize = 18.sp)
+            DisclosureArrow(open, colors)
         }
-        AnimatedVisibility(visible = open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Reveal(open) {
             Column(Modifier.padding(bottom = 12.dp).fillMaxWidth().background(colors.sunken, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(12.dp)) {
                 if (project.mine) {
                     var renaming by remember(project.id) { mutableStateOf(false) }
@@ -178,7 +173,7 @@ private fun GroupSection(
                         Text(if (renaming) "Close" else "Rename", color = colors.ink, fontFamily = Plex, modifier = Modifier.clickable { renaming = !renaming }.padding(vertical = 4.dp))
                         Text("Delete", color = colors.danger, fontFamily = Plex, modifier = Modifier.clickable { onDelete(project) }.padding(vertical = 4.dp))
                     }
-                    if (renaming) {
+                    Reveal(renaming) {
                         Spacer(Modifier.height(8.dp))
                         Field(name, { name = it }, "Name", colors)
                         if (name.isNotBlank() && name.trim() != project.name) Text("Save name", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { scope.launch { model.renameProject(project.id, name.trim()) } }.padding(top = 8.dp))
@@ -235,9 +230,9 @@ private fun HabitNest(model: TaskoModel, habit: HabitItem, open: Boolean, signed
                     maxLines = 1,
                 )
             }
-            Text(if (open) "▾" else "›", color = colors.faint, fontFamily = Plex)
+            DisclosureArrow(open, colors)
         }
-        AnimatedVisibility(visible = open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Reveal(open) {
             Column(Modifier.padding(top = 8.dp)) {
                 if (habit.partners.isEmpty() && !habit.mine) Text("Shared with you.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
                 if (habit.mine && !signedIn) Text("Create an account to share this habit.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
@@ -340,7 +335,7 @@ internal fun GroupOrderList(model: TaskoModel, kind: String, title: String, colo
                         Spacer(Modifier.width(10.dp))
                         Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
                     }
-                    if (painting == project.id && project.mine) {
+                    Reveal(painting == project.id && project.mine) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(start = if (canDrag) 40.dp else 0.dp, top = 10.dp),

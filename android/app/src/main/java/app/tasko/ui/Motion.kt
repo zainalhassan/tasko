@@ -1,0 +1,159 @@
+package app.tasko.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+
+private const val EnterDuration = 220
+private const val ExitDuration = 160
+
+private fun Modifier.ignoreInputWhileClosing(open: Boolean): Modifier {
+    if (open) return this
+    return clearAndSetSemantics { invisibleToUser() }.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }
+}
+
+@Composable
+internal fun Reveal(open: Boolean, content: @Composable () -> Unit) {
+    val reduce = prefersReducedMotion()
+    AnimatedVisibility(
+        visible = open,
+        modifier = Modifier.ignoreInputWhileClosing(open),
+        enter = if (reduce) fadeIn(snap()) else expandVertically(tween(EnterDuration, easing = FastOutSlowInEasing)) + fadeIn(tween(EnterDuration)),
+        exit = if (reduce) fadeOut(snap()) else shrinkVertically(tween(ExitDuration, easing = FastOutSlowInEasing)) + fadeOut(tween(ExitDuration)),
+    ) { Column { content() } }
+}
+
+@Composable
+internal fun DisclosureArrow(open: Boolean, colors: TaskoColors, modifier: Modifier = Modifier) {
+    val reduce = prefersReducedMotion()
+    val rotation by animateFloatAsState(if (open) 90f else 0f, tween(if (reduce) 0 else ExitDuration), label = "disclosure arrow")
+    Text("›", color = colors.faint, fontFamily = Plex, fontSize = 18.sp, modifier = modifier.rotate(rotation))
+}
+
+@Composable
+internal fun AnimatedMenu(open: Boolean, alignEnd: Boolean = false, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val visibility = remember { MutableTransitionState(false) }
+    visibility.targetState = open
+    if (!visibility.currentState && !visibility.targetState && visibility.isIdle) return
+    val reduce = prefersReducedMotion()
+    val origin = TransformOrigin(if (alignEnd) 1f else 0f, 0f)
+    val offset = with(LocalDensity.current) { 44.dp.roundToPx() }
+    Popup(
+        alignment = if (alignEnd) Alignment.TopEnd else Alignment.TopStart,
+        onDismissRequest = onDismiss,
+        offset = IntOffset(0, offset),
+        properties = PopupProperties(focusable = open),
+    ) {
+        AnimatedVisibility(
+            visibleState = visibility,
+            modifier = Modifier.ignoreInputWhileClosing(open),
+            enter = if (reduce) fadeIn(snap()) else fadeIn(tween(EnterDuration)) +
+                scaleIn(tween(EnterDuration, easing = FastOutSlowInEasing), initialScale = 0.96f, transformOrigin = origin),
+            exit = if (reduce) fadeOut(snap()) else fadeOut(tween(ExitDuration)) +
+                scaleOut(tween(ExitDuration, easing = FastOutSlowInEasing), targetScale = 0.96f, transformOrigin = origin),
+        ) { content() }
+    }
+}
+
+@Composable
+internal fun AnimatedPage(open: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
+    val reduce = prefersReducedMotion()
+    BackHandler(enabled = open, onBack = onClose)
+    AnimatedVisibility(
+        visible = open,
+        modifier = Modifier.fillMaxSize().ignoreInputWhileClosing(open),
+        enter = if (reduce) fadeIn(snap()) else fadeIn(tween(EnterDuration)) +
+            slideInHorizontally(tween(EnterDuration, easing = FastOutSlowInEasing)) { it / 8 },
+        exit = if (reduce) fadeOut(snap()) else fadeOut(tween(ExitDuration)) +
+            slideOutHorizontally(tween(ExitDuration, easing = FastOutSlowInEasing)) { it / 8 },
+    ) { content() }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T : Any> AnimatedSheet(
+    item: T?,
+    colors: TaskoColors,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.(T) -> Unit,
+) {
+    var retained by remember { mutableStateOf<T?>(null) }
+    val shown = item ?: retained ?: return
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var closing by remember { mutableStateOf(false) }
+    SideEffect { if (item != null) retained = item }
+    LaunchedEffect(item != null) {
+        if (item == null) {
+            closing = true
+            state.hide()
+            retained = null
+        } else if (closing) {
+            closing = false
+            state.show()
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = state,
+        containerColor = colors.surface,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.28f), width = 36.dp, height = 4.dp) },
+    ) {
+        val focus = LocalFocusManager.current
+        LaunchedEffect(item != null) {
+            if (item == null) focus.clearFocus(force = true)
+        }
+        Column(Modifier.ignoreInputWhileClosing(item != null)) {
+            content(shown)
+        }
+    }
+}

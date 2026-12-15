@@ -42,6 +42,7 @@ private const val KEY_CACHE = "cache"
 private const val KEY_SNOOZE = "snooze"
 private const val KEY_SEEN = "seen"
 private const val KEY_POSTED = "posted"
+private const val KEY_MUTED_HABITS = "muted_habits"
 private const val GRACE = 5_000L
 private const val SNOOZE_KEEP = 18L * 60 * 60 * 1000
 private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -93,7 +94,8 @@ object ReminderScheduler {
         val today = LocalDate.now().toString()
         val due = board.rosterOpen.count { it.dueOn == today }
         val overdue = board.rosterOpen.count { it.dueOn != null && it.dueOn < today }
-        val habits = board.rosterHabits.count { occursOn(it.repeat, today) && !it.doneToday }
+        val muted = readSet(context, KEY_MUTED_HABITS)
+        val habits = board.rosterHabits.count { occursOn(it.repeat, today) && !it.checked && habitReminderKey(it.id, today) !in muted }
         if (due + overdue + habits == 0) return
         val parts = buildList {
             if (due > 0) add("$due due today")
@@ -145,6 +147,25 @@ object ReminderScheduler {
     fun opened(context: Context, intent: Intent?) {
         val key = intent?.getStringExtra(EXTRA_KEY) ?: return
         synchronized(gate) { mark(context.applicationContext, key) }
+    }
+
+    fun muteHabitReminder(context: Context, id: String, day: String, muted: Boolean = true): Boolean {
+        val app = context.applicationContext
+        return synchronized(gate) {
+            val key = habitReminderKey(id, day)
+            val mutedDays = readSet(app, KEY_MUTED_HABITS)
+            val changed = if (muted) mutedDays.add(key) else mutedDays.remove(key)
+            if (changed) {
+                writeSet(app, KEY_MUTED_HABITS, mutedDays)
+                if (muted) {
+                    NotificationManagerCompat.from(app).cancel(noteId(key))
+                    val posted = readSet(app, KEY_POSTED)
+                    if (posted.remove(key)) writeSet(app, KEY_POSTED, posted)
+                }
+                armLocked(app)
+            }
+            changed
+        }
     }
 
     fun handle(context: Context, intent: Intent) {
@@ -235,6 +256,7 @@ class ReminderBootReceiver : BroadcastReceiver() {
 private fun postpone(context: Context, shot: Shot, minutes: Int) {
     if (minutes <= 0) return
     synchronized(gate) {
+        if (shot.kind == "habit" && token(shot) in readSet(context, KEY_MUTED_HABITS)) return
         mark(context, shot.key())
         removeSnoozes(context, shot.kind, shot.id)
         addSnooze(context, shot, System.currentTimeMillis() + minutes * 60_000L)
@@ -254,7 +276,7 @@ private fun finish(context: Context, shot: Shot) {
     try {
         LocalStore.requireSynced(context)
         if (shot.kind == "habit") Api.markHabitDone(base, shot.id, shot.anchor)
-        else if (Api.tasks(base, null, null, "open", "any").any { it.id == shot.id }) Api.toggleTask(base, shot.id)
+        else if (Api.tasks(base, null, null, "open", "any").any { it.id == shot.id && !it.checked }) Api.toggleTask(base, shot.id, true)
     } catch (error: Exception) {
         if (!Api.isUnavailable(error)) {
             synchronized(gate) { show(context, shot, "Couldn't reach Tasko.") }
@@ -273,6 +295,10 @@ private fun finish(context: Context, shot: Shot) {
 }
 
 private fun aside(context: Context, shot: Shot) {
+    if (shot.kind == "habit") {
+        ReminderScheduler.muteHabitReminder(context, shot.id, shot.anchor)
+        return
+    }
     Api.attach(context)
     val base = Prefs.baseUrl(context)
     if (base.isBlank()) {
@@ -281,20 +307,14 @@ private fun aside(context: Context, shot: Shot) {
     }
     try {
         LocalStore.requireSynced(context)
-        if (shot.kind == "habit") Api.archiveHabit(base, shot.id, true)
-        else Api.wontDoTask(base, shot.id, true)
+        Api.wontDoTask(base, shot.id, true)
     } catch (error: Exception) {
         if (!Api.isUnavailable(error)) {
             synchronized(gate) { show(context, shot, "Couldn't reach Tasko.") }
             return
         }
-        if (shot.kind == "habit") {
-            LocalStore.enqueue(context, "archiveHabit", JSONObject().put("id", shot.id).put("archived", true))
-            LocalStore.archiveHabitLocal(context, shot.id)
-        } else {
-            LocalStore.enqueue(context, "wontTask", JSONObject().put("id", shot.id).put("wontDo", true))
-            LocalStore.markTaskWontDo(context, shot.id)
-        }
+        LocalStore.enqueue(context, "wontTask", JSONObject().put("id", shot.id).put("wontDo", true))
+        LocalStore.markTaskWontDo(context, shot.id)
     }
     clearShot(context, shot, doneHabit = false)
     refreshAfterAction(context, base)
@@ -307,9 +327,7 @@ private fun clearShot(context: Context, shot: Shot, doneHabit: Boolean) {
         NotificationManagerCompat.from(context).cancel(noteId(token(shot)))
         unpost(context, shot)
         if (shot.kind == "task") forgetTask(context, shot.id)
-        if (shot.kind == "habit") {
-            if (doneHabit) noteHabitDone(context, shot.id) else forgetHabit(context, shot.id)
-        }
+        if (doneHabit) noteHabitDone(context, shot.id)
     }
 }
 
@@ -336,7 +354,12 @@ private fun armLocked(context: Context) {
     val today = LocalDate.now(zone).toString()
     val seen = readSet(context, KEY_SEEN)
     pruneSeen(seen, today)
+    val muted = readSet(context, KEY_MUTED_HABITS)
+    val mutedCount = muted.size
+    pruneSeen(muted, today)
+    if (muted.size != mutedCount) writeSet(context, KEY_MUTED_HABITS, muted)
     val shots = plan(readCache(context), readSnoozes(context), zone, today)
+        .filterNot { it.kind == "habit" && token(it) in muted }
     if (ReminderScheduler.notificationsAllowed(context)) {
         for (shot in shots) {
             if (shot.at > now + GRACE || shot.key() in seen || !relevant(shot, now, zone, today)) continue
@@ -543,11 +566,13 @@ private fun ensureChannel(context: Context) {
 
 private fun token(shot: Shot): String = "${shot.kind}:${shot.id}@${shot.anchor}"
 
+private fun habitReminderKey(id: String, day: String) = "habit:$id@$day"
+
 private fun noteId(token: String): Int = token.hashCode()
 
 private fun silence(context: Context, tasks: List<TaskItem>, habits: List<HabitItem>) {
     val today = LocalDate.now().toString()
-    val open = tasks.filter { !it.done }.map { it.id }.toSet()
+    val open = tasks.filter { !it.checked }.map { it.id }.toSet()
     val active = habits.filter { !it.archived }.associateBy { it.id }
     val posted = readSet(context, KEY_POSTED)
     val keep = mutableSetOf<String>()
@@ -560,7 +585,7 @@ private fun silence(context: Context, tasks: List<TaskItem>, habits: List<HabitI
             "task" -> id !in open
             "habit" -> {
                 val habit = active[id]
-                habit == null || (habit.doneToday && anchor == today)
+                habit == null || (habit.checked && anchor == today)
             }
             else -> true
         }
@@ -621,7 +646,7 @@ private fun writeSet(context: Context, key: String, values: Set<String>) {
 
 private fun writeCache(context: Context, tasks: List<TaskItem>, habits: List<HabitItem>) {
     val cachedTasks = tasks.mapNotNull { task ->
-        if (task.done) return@mapNotNull null
+        if (task.checked) return@mapNotNull null
         val due = task.dueOn ?: return@mapNotNull null
         val time = normalizeClock(task.remindAt) ?: return@mapNotNull null
         CachedTask(task.id, task.title, due, time, task.remindEarly ?: 0)
@@ -629,7 +654,7 @@ private fun writeCache(context: Context, tasks: List<TaskItem>, habits: List<Hab
     val cachedHabits = habits.mapNotNull { habit ->
         if (habit.archived) return@mapNotNull null
         val time = normalizeClock(habit.remindAt) ?: return@mapNotNull null
-        CachedHabit(habit.id, habit.title, habit.repeat ?: "daily", time, habit.remindEarly ?: 0, habit.doneToday, habit.createdAt)
+        CachedHabit(habit.id, habit.title, habit.repeat ?: "daily", time, habit.remindEarly ?: 0, habit.checked, habit.createdAt)
     }
     writeRaw(context, Cache(LocalDate.now().toString(), cachedTasks, cachedHabits))
 }
@@ -683,11 +708,6 @@ private fun forgetTask(context: Context, id: String) {
     writeRaw(context, cache.copy(tasks = cache.tasks.filter { it.id != id }))
 }
 
-private fun forgetHabit(context: Context, id: String) {
-    val cache = readCache(context)
-    writeRaw(context, cache.copy(habits = cache.habits.filter { it.id != id }))
-}
-
 private fun noteHabitDone(context: Context, id: String) {
     val cache = readCache(context)
     if (cache.asOf != LocalDate.now().toString()) return
@@ -733,14 +753,14 @@ private fun removeSnoozes(context: Context, kind: String, id: String) {
 }
 
 private fun pruneSnoozes(context: Context, tasks: List<TaskItem>, habits: List<HabitItem>) {
-    val open = tasks.filter { !it.done }.map { it.id }.toSet()
+    val open = tasks.filter { !it.checked }.map { it.id }.toSet()
     val active = habits.filter { !it.archived }.associateBy { it.id }
     val today = LocalDate.now().toString()
     val kept = readSnoozes(context).filter { snooze ->
         if (snooze.kind == "task") snooze.id in open
         else {
             val habit = active[snooze.id]
-            habit != null && !(habit.doneToday && snooze.anchor == today)
+            habit != null && !(habit.checked && snooze.anchor == today)
         }
     }
     writeSnoozes(context, kept)

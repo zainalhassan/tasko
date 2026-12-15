@@ -1,4 +1,16 @@
+import { habitIcons } from "../../shared/habit-icons.ts";
+
 type IconProps = { size?: number; className?: string };
+
+export function HabitIcon({ id }: { id: string | null }) {
+  const icon = habitIcons.find((entry) => entry.id === id);
+  if (!icon) return null;
+  return (
+    <svg className="habit-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={icon.path} />
+    </svg>
+  );
+}
 
 function Glyph({ path, size = 22, className }: IconProps & { path: string }) {
   return (
@@ -7,6 +19,10 @@ function Glyph({ path, size = 22, className }: IconProps & { path: string }) {
     </svg>
   );
 }
+
+export const CalendarIcon = (props: IconProps) => (
+  <Glyph {...props} path="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14zM7 12h2v2H7zm4 0h2v2h-2zm4 0h2v2h-2z" />
+);
 
 export const SearchIcon = (props: IconProps) => (
   <Glyph {...props} path="M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5C16,5.91 13.09,3 9.5,3S3,5.91 3,9.5S5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19L15.5,14zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5S14,7.01 14,9.5S11.99,14 9.5,14z" />

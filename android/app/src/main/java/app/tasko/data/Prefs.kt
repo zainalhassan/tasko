@@ -1,6 +1,10 @@
 package app.tasko.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 object Prefs {
     private const val FILE = "tasko"
@@ -44,6 +48,19 @@ object Prefs {
     fun clearAccount(context: Context) {
         prefs(context).edit().remove(KEY_TOKEN).apply()
     }
+
+    fun boardConnection(context: Context) = callbackFlow {
+        val store = prefs(context)
+        fun sendConnection() {
+            trySend(baseUrl(context) to accountToken(context))
+        }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == KEY_BASE_URL || key == KEY_TOKEN) sendConnection()
+        }
+        store.registerOnSharedPreferenceChangeListener(listener)
+        sendConnection()
+        awaitClose { store.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
 
     fun widgetTab(context: Context): String =
         if (prefs(context).getString(KEY_WIDGET_TAB, "task") == "habit") "habit" else "task"

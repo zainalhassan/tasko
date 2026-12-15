@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { api, today, type Habit, type Project, type Task } from "./api";
+import { api, today, watchBoardUpdates, type BoardRoster, type Habit, type Project, type Task } from "./api";
 import { addDays, fireAt, occursOn } from "../../shared/schedule.ts";
+import { isChecked } from "./shared-completion";
 
 export type Roster = {
   projects: Project[];
@@ -26,8 +27,22 @@ export function failure(reason: unknown): string {
   return reason instanceof Error ? reason.message : "Can't reach Tasko.";
 }
 
-/** Everything the home screen draws, loaded with the same calls the previous App.tsx used. */
-export function useRoster(): Roster {
+async function loadBoard(): Promise<BoardRoster> {
+  const board = await api.board();
+  if (board) return board;
+  const [open, done, wont, deferred, habitsOpen, habitsDone, archived] = await Promise.all([
+    api.tasks({ status: "open", when: "any" }),
+    api.tasks({ status: "done", when: "any" }),
+    api.tasks({ status: "wontdo", when: "any" }),
+    api.tasks({ status: "deferred", when: "any" }),
+    api.habits({ status: "open" }),
+    api.habits({ status: "done" }),
+    api.habits({ status: "open", archived: true }),
+  ]);
+  return { open, done, wont, deferred, habits: [...habitsOpen, ...habitsDone], archived };
+}
+
+export function useRoster(token?: string): Roster {
   const [projects, setProjects] = useState<Project[]>([]);
   const [open, setOpen] = useState<Task[]>([]);
   const [done, setDone] = useState<Task[]>([]);
@@ -44,24 +59,15 @@ export function useRoster(): Roster {
     const id = ++generation.current;
     setError(null);
     try {
-      const [nextProjects, nextOpen, nextDone, nextWont, nextDeferred, habitsOpen, habitsDone, nextArchived] = await Promise.all([
-        api.projects(),
-        api.tasks({ status: "open", when: "any" }),
-        api.tasks({ status: "done", when: "any" }),
-        api.tasks({ status: "wontdo", when: "any" }),
-        api.tasks({ status: "deferred", when: "any" }),
-        api.habits({ status: "open" }),
-        api.habits({ status: "done" }),
-        api.habits({ status: "open", archived: true }),
-      ]);
+      const [nextProjects, board] = await Promise.all([api.projects(), loadBoard()]);
       if (generation.current !== id) return;
       setProjects(nextProjects);
-      setOpen(nextOpen);
-      setDone(nextDone);
-      setWont(nextWont);
-      setDeferred(nextDeferred);
-      setHabits([...habitsOpen, ...habitsDone]);
-      setArchived(nextArchived);
+      setOpen(board.open);
+      setDone(board.done);
+      setWont(board.wont);
+      setDeferred(board.deferred);
+      setHabits(board.habits);
+      setArchived(board.archived);
       setHasLoaded(true);
     } catch (reason) {
       if (generation.current !== id) return;
@@ -73,26 +79,75 @@ export function useRoster(): Roster {
 
   useEffect(() => {
     void reload();
+    return () => { generation.current += 1; };
   }, [reload]);
 
   useEffect(() => {
-    const wake = () => {
-      if (document.visibilityState === "visible") void reload();
+    let connection: AbortController | undefined;
+    let timer: number | undefined;
+    let pending = false;
+    let loading = false;
+
+    const change = () => {
+      pending = true;
+      if (loading || timer !== undefined) return;
+      timer = window.setTimeout(async () => {
+        timer = undefined;
+        loading = true;
+        pending = false;
+        await reload();
+        loading = false;
+        if (pending) change();
+      }, 100);
     };
+    const wake = () => {
+      connection?.abort();
+      window.clearTimeout(timer);
+      timer = undefined;
+      pending = false;
+      if (document.visibilityState !== "visible") return;
+      if (!token) {
+        void reload();
+        return;
+      }
+      connection = new AbortController();
+      void watchBoardUpdates(token, connection.signal, change);
+    };
+    if (token) wake();
     document.addEventListener("visibilitychange", wake);
-    return () => document.removeEventListener("visibilitychange", wake);
-  }, [reload]);
+    window.addEventListener("online", wake);
+    return () => {
+      connection?.abort();
+      window.clearTimeout(timer);
+      pending = false;
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
+    };
+  }, [reload, token]);
 
   return { projects, open, done, wont, deferred, habits, archived, ready, hasLoaded, error, setError, setOpen, setDone, setWont, setHabits, setArchived, reload };
 }
 
-function readReminded(): Set<string> {
+function readReminderKeys(key: string): Set<string> {
   try {
-    const value = JSON.parse(localStorage.getItem("tasko.reminded") || "[]");
+    const value = JSON.parse(localStorage.getItem(key) || "[]");
     return new Set(Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
   } catch {
     return new Set();
   }
+}
+
+const mutedHabitRemindersKey = "tasko.mutedHabitReminders";
+
+export function muteHabitReminder(id: string, day: string, muted = true): boolean {
+  const key = `${id}@${day}`;
+  const mutedDays = readReminderKeys(mutedHabitRemindersKey);
+  if (muted === mutedDays.has(key)) return false;
+  if (muted) mutedDays.add(key);
+  else mutedDays.delete(key);
+  const yesterday = addDays(today(), -1);
+  localStorage.setItem(mutedHabitRemindersKey, JSON.stringify([...mutedDays].filter((entry) => entry.slice(-10) >= yesterday)));
+  return true;
 }
 
 function writeReminded(seen: Set<string>, day: string) {
@@ -109,7 +164,8 @@ export function useReminders(open: Task[], habits: Habit[], onNotice: (text: str
       const now = new Date();
       const current = today();
       const clock = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-      const seen = readReminded();
+      const seen = readReminderKeys("tasko.reminded");
+      const muted = readReminderKeys(mutedHabitRemindersKey);
       const fresh: string[] = [];
       const lines: string[] = [];
       const consider = (id: string, title: string, anchor: string, time: string, early: number) => {
@@ -121,14 +177,14 @@ export function useReminders(open: Task[], habits: Habit[], onNotice: (text: str
         lines.push(title);
       };
       for (const task of open) {
-        if (task.done || !task.dueOn || !task.remindAt || task.remindEarly == null) continue;
+        if (isChecked(task) || !task.dueOn || !task.remindAt || task.remindEarly == null) continue;
         consider(task.id, task.title, task.dueOn, task.remindAt, task.remindEarly);
       }
       const tomorrow = addDays(current, 1);
       for (const habit of habits) {
         if (!habit.remindAt || habit.remindEarly == null || habit.archived) continue;
-        if (occursOn(habit.repeat, current) && !habit.doneToday) consider(habit.id, habit.title, current, habit.remindAt, habit.remindEarly);
-        if (occursOn(habit.repeat, tomorrow)) consider(habit.id, habit.title, tomorrow, habit.remindAt, habit.remindEarly);
+        if (occursOn(habit.repeat, current) && !isChecked(habit) && !muted.has(`${habit.id}@${current}`)) consider(habit.id, habit.title, current, habit.remindAt, habit.remindEarly);
+        if (occursOn(habit.repeat, tomorrow) && !muted.has(`${habit.id}@${tomorrow}`)) consider(habit.id, habit.title, tomorrow, habit.remindAt, habit.remindEarly);
       }
       if (fresh.length === 0) return;
       writeReminded(seen, current);

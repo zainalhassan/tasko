@@ -6,6 +6,7 @@ data class Partner(
     val name: String,
     val doneToday: Boolean = false,
     val streak: Int = 0,
+    val removable: Boolean = false,
 )
 
 data class Project(
@@ -47,7 +48,16 @@ data class TaskItem(
     val partners: List<Partner> = emptyList(),
     val subtasks: List<TaskItem> = emptyList(),
     val position: Int = 0,
-)
+    val checkedByMe: Boolean? = null,
+) {
+    val checked get() = if (doneWhen == "anyone") done else checkedByMe ?: done
+
+    fun withCheck(value: Boolean) = copy(
+        done = value && (doneWhen != "everyone" || partners.all { it.doneToday }),
+        checkedByMe = value,
+        partners = if (doneWhen == "anyone" && !value) partners.map { it.copy(doneToday = false) } else partners,
+    )
+}
 
 data class HabitItem(
     val id: String,
@@ -69,7 +79,23 @@ data class HabitItem(
     val position: Int = 0,
     val mine: Boolean = true,
     val partners: List<Partner> = emptyList(),
-)
+    val checkedByMe: Boolean? = null,
+    val icon: String? = null,
+) {
+    val checked get() = if (doneWhen == "anyone") doneToday else checkedByMe ?: doneToday
+
+    fun withCheck(value: Boolean): HabitItem {
+        val before = checkedByMe ?: checked
+        val change = (if (value) 1 else 0) - (if (before) 1 else 0)
+        return copy(
+            doneToday = value && (doneWhen != "everyone" || partners.all { it.doneToday }),
+            checkedByMe = value,
+            partners = if (doneWhen == "anyone" && !value) partners.map { it.copy(doneToday = false) } else partners,
+            total = (total + change).coerceAtLeast(0),
+            streak = (streak + change).coerceAtLeast(0),
+        )
+    }
+}
 
 data class WidgetTask(
     val id: String,

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, today, type Habit } from "./api";
 import { addDays, iso, occursOn, remindLabel, weekday } from "../../shared/schedule.ts";
+import { HabitIcon } from "./icons";
+import { SharedPanel } from "./shared-completion";
 
 const HEADS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -43,7 +45,7 @@ export function HabitDetail({
     const next = marked.has(date) ? marks.filter((item) => item !== date) : [...marks, date].sort();
     setMarks(next);
     try {
-      await api.toggleHabit(habit.id, date);
+      await api.toggleHabit(habit.id, date, !marked.has(date));
       onChanged();
     } catch (reason) {
       setMarks(marks);
@@ -83,9 +85,10 @@ export function HabitDetail({
     <div className="panel habit-detail">
       <div className="handle" />
       <div className="editor-heading">
-        <h2>{habit.title}</h2>
+        <h2 className="habit-title">{habit.icon && <HabitIcon id={habit.icon} />}{habit.title}</h2>
         <button className="page-close" type="button" onClick={onClose}>Close</button>
       </div>
+      <SharedPanel item={habit} />
       <div className="record">
         <p><strong>{habit.streak}</strong><span>Streak</span></p>
         <p><strong>{habit.total}</strong><span>Total</span></p>
@@ -120,11 +123,11 @@ export function HabitDetail({
         })}
       </div>
       {message && <p className="sheet-error">{message}</p>}
-      <div className="detail-actions">
+      {habit.mine !== false && <div className="detail-actions">
         <button className="add-pill" type="button" onClick={onEdit}>Edit</button>
         <button className="text-btn" type="button" onClick={() => void archive()}>{habit.archived ? "Restore" : "Archive"}</button>
         <button className="text-btn" type="button" onClick={() => void remove()}>{confirmDelete ? "Delete this habit" : "Delete"}</button>
-      </div>
+      </div>}
       {confirmDelete && <p className="note">This removes the habit and its history.</p>}
     </div>
   );

@@ -16,10 +16,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -71,6 +73,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -78,15 +81,15 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -96,11 +99,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,8 +118,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.focus.FocusRequester
@@ -134,8 +138,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
@@ -150,13 +156,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import app.tasko.data.ActivityEvent
 import app.tasko.data.Api
 import app.tasko.data.Draft
@@ -227,12 +230,14 @@ internal fun DayHome(
     var menu by remember { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
     var aiming by remember { mutableStateOf(false) }
-    var aimHover by remember { mutableStateOf<String?>(null) }
-    var aimPoint by remember { mutableStateOf(Offset.Zero) }
+    val aimPoint = remember { mutableStateOf(Offset.Zero) }
     var placeOverride by remember { mutableStateOf(false) }
     var placeId by remember { mutableStateOf<String?>(null) }
     var addBarHeight by remember { mutableStateOf(0.dp) }
     val aimZones = remember { mutableStateMapOf<String, Rect>() }
+    val aimHover by remember {
+        derivedStateOf { aimZones.entries.firstOrNull { it.value.contains(aimPoint.value) }?.key }
+    }
     var taskGroup by remember { mutableStateOf(if (state.projectId.isNullOrBlank() || state.projectId == "all") "all" else state.projectId!!) }
     var habitGroup by remember { mutableStateOf("all") }
     val habitsMode = state.screen == "habits"
@@ -247,12 +252,6 @@ internal fun DayHome(
     var monthOpen by remember { mutableStateOf(false) }
     val monthPull = remember { mutableFloatStateOf(0f) }
     val calendarHaptic = LocalView.current
-    val openMonthLatest = rememberUpdatedState({
-        if (!monthOpen) {
-            monthOpen = true
-            calendarHaptic.pulse()
-        }
-    })
     val closeMonthLatest = rememberUpdatedState({
         if (monthOpen) {
             monthOpen = false
@@ -274,22 +273,13 @@ internal fun DayHome(
                     }
                     return Offset.Zero
                 }
-                if (available.y > 0f) {
-                    monthPull.floatValue += available.y
-                    if (monthPull.floatValue >= 64f) {
-                        openMonthLatest.value()
-                        monthPull.floatValue = 0f
-                    }
-                    return Offset(0f, available.y)
-                }
                 monthPull.floatValue = 0f
                 return Offset.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                when {
-                    !monthOpenLatest.value && (monthPull.floatValue >= 40f || available.y >= 900f) -> openMonthLatest.value()
-                    monthOpenLatest.value && (monthPull.floatValue <= -40f || available.y <= -900f) -> closeMonthLatest.value()
+                if (monthOpenLatest.value && (monthPull.floatValue <= -40f || available.y <= -900f)) {
+                    closeMonthLatest.value()
                 }
                 monthPull.floatValue = 0f
                 return Velocity.Zero
@@ -306,7 +296,7 @@ internal fun DayHome(
         scope.launch {
             if (model.toggleTask(task.id) == null) {
                 val shown = snackbar.showSnackbar(
-                    message = if (task.done) "Reopened" else "Marked done",
+                    message = if (task.checked) "Check removed" else "Marked done",
                     actionLabel = "Undo",
                     duration = SnackbarDuration.Short,
                 )
@@ -320,7 +310,7 @@ internal fun DayHome(
             if (error != null) snackbar.showSnackbar(error)
             else {
                 val result = snackbar.showSnackbar(
-                    if (habit.doneToday) "Check-in removed" else "Checked in",
+                    if (habit.checked) "Check-in removed" else "Checked in",
                     "Undo", duration = SnackbarDuration.Short,
                 )
                 if (result == SnackbarResult.ActionPerformed) model.toggleHabit(habit.id)
@@ -335,16 +325,21 @@ internal fun DayHome(
             }
         }
     }
-    fun archiveAside(habit: HabitItem) {
+    fun muteHabit(habit: HabitItem, date: String) {
         scope.launch {
-            if (model.archiveHabit(habit.id, true) == null) {
-                val shown = snackbar.showSnackbar("Archived", actionLabel = "Undo", duration = SnackbarDuration.Short)
-                if (shown == SnackbarResult.ActionPerformed) model.archiveHabit(habit.id, false)
+            val changed = withContext(Dispatchers.IO) { ReminderScheduler.muteHabitReminder(context, habit.id, date) }
+            val whenLabel = if (date == day) "today" else "for ${postponeWhen(date)}"
+            val shown = snackbar.showSnackbar(
+                "Reminder muted $whenLabel",
+                actionLabel = if (changed) "Undo" else null,
+                duration = SnackbarDuration.Short,
+            )
+            if (shown == SnackbarResult.ActionPerformed) {
+                withContext(Dispatchers.IO) { ReminderScheduler.muteHabitReminder(context, habit.id, date, muted = false) }
             }
         }
     }
     val wontDo: (TaskItem) -> Unit = { setAside(it) }
-    val habitAside: (HabitItem) -> Unit = { archiveAside(it) }
     LaunchedEffect(searchQuery) {
         val text = searchQuery.trim()
         if (text.length < 2) {
@@ -426,7 +421,7 @@ internal fun DayHome(
         label = "settings",
     ) { open ->
         if (open) {
-            SettingsPage(model, colors, displayName, onNamed, {
+            SettingsPage(model, colors, displayName, onNamed, settings, {
                 settings = false
             }, {
                 completed = true
@@ -447,7 +442,7 @@ internal fun DayHome(
         archive = false
     }.statusBarsPadding()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (habitsMode) "Habits" else "Tasks",
                     color = colors.ink,
@@ -459,6 +454,36 @@ internal fun DayHome(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                val showToday = !completed && !archive && (focus != day || monthOpen)
+                AnimatedVisibility(
+                    visible = showToday,
+                    enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(220)) + expandHorizontally(tween(220, easing = FastOutSlowInEasing), expandFrom = Alignment.End),
+                    exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(160)) + shrinkHorizontally(tween(160, easing = FastOutSlowInEasing), shrinkTowards = Alignment.End),
+                ) {
+                    Box(
+                        Modifier.heightIn(min = 48.dp)
+                            .semantics { contentDescription = "Back to today" }
+                            .clip(CircleShape)
+                            .clickable(enabled = showToday, role = Role.Button) {
+                                menu = false
+                                overflow = false
+                                monthOpen = false
+                                focus = day
+                                view.pulse()
+                            }
+                            .padding(horizontal = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            Modifier.clip(CircleShape).background(colors.today).padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(CalendarMark, contentDescription = null, tint = colors.bg, modifier = Modifier.size(14.dp))
+                            Text("Today", color = colors.bg, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                }
                 Icon(
                     Look,
                     contentDescription = "Search",
@@ -475,46 +500,38 @@ internal fun DayHome(
                             overflow = !overflow
                         }.padding(10.dp).size(22.dp),
                     )
-                    if (overflow) {
-                        val density = LocalDensity.current
-                        Popup(
-                            alignment = Alignment.TopEnd,
-                            onDismissRequest = { overflow = false },
-                            offset = IntOffset(0, with(density) { 44.dp.roundToPx() }),
-                            properties = PopupProperties(focusable = true),
-                        ) {
-                            OverflowMenu(
-                                colors = colors,
-                                archive = archive,
-                                showBrowse = !completed && !archive,
-                                onUpcoming = {
-                                    overflow = false
-                                    upcoming = true
-                                },
-                                onTimeline = {
-                                    overflow = false
-                                    timeline = true
-                                },
-                                onActivity = {
-                                    overflow = false
-                                    activityOpen = true
-                                },
-                                onArchive = {
-                                    overflow = false
-                                    if (archive) {
-                                        archive = false
-                                    } else {
-                                        archive = true
-                                        completed = false
-                                        model.setScreen("habits")
-                                    }
-                                },
-                                onSettings = {
-                                    overflow = false
-                                    settings = true
-                                },
-                            )
-                        }
+                    AnimatedMenu(overflow, alignEnd = true, onDismiss = { overflow = false }) {
+                        OverflowMenu(
+                            colors = colors,
+                            archive = archive,
+                            showBrowse = !completed && !archive,
+                            onUpcoming = {
+                                overflow = false
+                                upcoming = true
+                            },
+                            onTimeline = {
+                                overflow = false
+                                timeline = true
+                            },
+                            onActivity = {
+                                overflow = false
+                                activityOpen = true
+                            },
+                            onArchive = {
+                                overflow = false
+                                if (archive) {
+                                    archive = false
+                                } else {
+                                    archive = true
+                                    completed = false
+                                    model.setScreen("habits")
+                                }
+                            },
+                            onSettings = {
+                                overflow = false
+                                settings = true
+                            },
+                        )
                     }
                 }
             }
@@ -541,7 +558,6 @@ internal fun DayHome(
                 onMonthOpen = { monthOpen = true },
                 onMonthClose = { monthOpen = false },
                 onFocus = { focus = it },
-                onToday = { focus = day },
                 onMenu = { overflow = false; menu = !menu },
                 onDismissMenu = { menu = false },
                 onGroup = { id -> if (habitsMode) habitGroup = id else taskGroup = id },
@@ -698,7 +714,7 @@ internal fun DayHome(
                                 ::toggleHabit,
                                 { ids -> model.reorderHabits(ids) },
                                 modifier = settle(reduceMotion),
-                                onWontDo = if (showArchive) null else habitAside,
+                                onWontDo = if (showArchive) null else { habit -> muteHabit(habit, shown) },
                             ) { habit -> model.showHabit(habit.id) }
                         }
                     } else if (mode) {
@@ -717,7 +733,7 @@ internal fun DayHome(
                                 spaced = true,
                                 onToggle = ::toggleHabit,
                                 onReorder = { model.reorderHabits(it) },
-                                onWontDo = if (showArchive) null else habitAside,
+                                onWontDo = if (showArchive) null else { habit -> muteHabit(habit, shown) },
                                 onOpen = { model.showHabit(it.id) },
                             )
                         }
@@ -725,7 +741,9 @@ internal fun DayHome(
                         fun taskSection(label: String?, tasks: List<TaskItem>, allowReorder: Boolean = false) {
                             if (tasks.isEmpty()) return
                             if (label != null) item(key = "section-$label") {
-                                BoardHeading(label, tasks.size, colors)
+                                key(selected, showAnytime) {
+                                    BoardHeading(label, tasks.size, colors, animateCount = allowReorder || label == "Completed")
+                                }
                             }
                             val groups = if (selected == "all") stackBands(tasks, state.projects, false) { it.project }
                                 else listOf(StackBand(selected, "", null, tasks))
@@ -786,15 +804,12 @@ internal fun DayHome(
             }
             if (!archive) AddBar(
                 habitsMode,
-                state.projects,
                 aiming,
-                aimHover,
                 colors,
                 aimZones,
                 onHeight = { addBarHeight = it },
                 onAim = { aiming = it },
-                onHover = { aimHover = it },
-                onPoint = { aimPoint = it },
+                onPoint = { aimPoint.value = it },
                 onAdd = { menu = false; placeOverride = false; model.openNew() },
                 onPlace = { id ->
                     menu = false
@@ -804,10 +819,22 @@ internal fun DayHome(
                 },
             )
         }
-        if (aiming && !archive) {
-            GroupAim(habitsMode, state.projects, aimHover, aimPoint, addBarHeight, colors, aimZones)
+        AnimatedVisibility(
+            visible = aiming && !archive,
+            modifier = Modifier.zIndex(4f),
+            enter = fadeIn(tween(if (reduceMotion) 0 else 220)),
+            exit = fadeOut(tween(if (reduceMotion) 0 else 160)),
+        ) {
+            val travel = with(LocalDensity.current) { if (reduceMotion) 0 else 6.dp.roundToPx() }
+            GroupAim(
+                aiming, habitsMode, state.projects, aimHover, aimPoint, addBarHeight, colors, aimZones,
+                Modifier.animateEnterExit(
+                    enter = slideInVertically(tween(if (reduceMotion) 0 else 220, easing = FastOutSlowInEasing)) { travel },
+                    exit = slideOutVertically(tween(if (reduceMotion) 0 else 160, easing = FastOutSlowInEasing)) { travel },
+                ),
+            )
         }
-        if (upcoming) {
+        AnimatedPage(upcoming, onClose = { upcoming = false }) {
             UpcomingPage(
                 tasks = openTasks,
                 deferred = state.rosterDeferred,
@@ -819,7 +846,7 @@ internal fun DayHome(
                 onWontDo = { setAside(it) },
             )
         }
-        if (timeline) {
+        AnimatedPage(timeline, onClose = { timeline = false }) {
             TimelinePage(
                 tasks = openTasks + state.rosterDeferred,
                 day = day,
@@ -828,7 +855,7 @@ internal fun DayHome(
                 onOpen = { task -> timeline = false; model.openTask(task.id) },
             )
         }
-        if (activityOpen) {
+        AnimatedPage(activityOpen, onClose = { activityOpen = false }) {
             ActivityPage(
                 model = model,
                 colors = colors,
@@ -837,26 +864,23 @@ internal fun DayHome(
                 onHabit = { id -> activityOpen = false; model.showHabit(id) },
             )
         }
-        if (searchOpen) {
+        AnimatedPage(searchOpen, onClose = { searchOpen = false }) {
             SearchPanel(
+                active = searchOpen,
                 query = searchQuery,
                 onQuery = { searchQuery = it },
                 hit = searchHit,
                 searching = searching,
                 showingSavedResults = showingSavedResults,
                 colors = colors,
-                onClose = { searchOpen = false; searchQuery = ""; searchHit = null },
+                onClose = { searchOpen = false },
                 onTask = { task ->
                     searchOpen = false
-                    searchQuery = ""
-                    searchHit = null
                     if (task.dueOn != null) focus = task.dueOn
                     model.openTask(task.id)
                 },
                 onHabit = { habit ->
                     searchOpen = false
-                    searchQuery = ""
-                    searchHit = null
                     model.showHabit(habit.id)
                 },
             )
@@ -878,33 +902,44 @@ internal fun DayHome(
         }
     }
     LaunchedEffect(state.sheet) { if (state.sheet == null) placeOverride = false }
-    if (state.sheet == "compose" || state.sheet == "detail") {
+    val editor = state.sheet?.takeIf { it == "compose" || it == "detail" }?.let { kind ->
         val task = (openTasks + doneTasks + state.rosterWontDo + state.rosterDeferred).find { it.id == state.editingTaskId }
         val habit = (habits + archived).find { it.id == state.editingHabitId }
-        ModalBottomSheet(
-            onDismissRequest = { model.closeSheet() },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = colors.surface,
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.28f), width = 36.dp, height = 4.dp) },
-        ) {
-            AnimatedContent(
-                targetState = state.sheet,
-                transitionSpec = {
-                    fadeIn(tween(if (reduceMotion) 0 else 180)) togetherWith fadeOut(tween(if (reduceMotion) 0 else 120))
-                },
-                label = "sheet",
-            ) { sheet ->
-                if (sheet == "detail" && habit != null) {
-                    HabitDetail(model, habit, colors) { model.editShown() }
-                } else {
-                    ComposerSheet(model, task, if (state.editingTaskId != null) null else habit, state.projects, if (habitsMode) "habit" else "task", focus, if (placeOverride) placeId?.takeIf { it != "inbox" } else if (group == "all" || group == "inbox") null else group, colors, tone, onTone)
-                }
+        DayEditor(
+            kind = kind,
+            task = task,
+            habit = if (state.editingTaskId != null) null else habit,
+            preferredKind = if (habitsMode) "habit" else "task",
+            date = focus,
+            groupId = if (placeOverride) placeId?.takeIf { it != "inbox" } else group.takeUnless { it == "all" || it == "inbox" },
+        )
+    }
+    AnimatedSheet(editor, colors, model::closeSheet) { shown ->
+        AnimatedContent(
+            targetState = shown.kind,
+            transitionSpec = {
+                fadeIn(tween(if (reduceMotion) 0 else 180)) togetherWith fadeOut(tween(if (reduceMotion) 0 else 120))
+            },
+            label = "sheet",
+        ) { kind ->
+            val habit = shown.habit
+            if (kind == "detail" && habit != null) {
+                HabitDetail(model, habit, colors) { model.editShown() }
+            } else {
+                ComposerSheet(model, shown.task, habit, state.projects, shown.preferredKind, shown.date, shown.groupId, colors, tone, onTone)
             }
         }
     }
 }
+
+private data class DayEditor(
+    val kind: String,
+    val task: TaskItem?,
+    val habit: HabitItem?,
+    val preferredKind: String,
+    val date: String,
+    val groupId: String?,
+)
 
 @Composable
 private fun DayCalendar(
@@ -1302,7 +1337,6 @@ private fun StrikeTitle(text: String, done: Boolean, color: Color) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, late: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, gesture: Modifier = Modifier, raised: Boolean = false, nested: Boolean = false, anytime: Boolean = false, animateEntry: Boolean = !nested, onWontDo: (() -> Unit)? = null, onOpen: () -> Unit) {
     val reminder = remindLabel(task.remindAt, task.remindEarly)
@@ -1317,7 +1351,7 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
         if (animateEntry) settle.animateTo(1f, mochySpring(reduce))
     }
     val frame = if (nested) Modifier.fillMaxWidth().background(colors.surface) else Modifier.fillMaxWidth().paper(colors, raised)
-    SwipeCard(task.done, true, groupColor, onGroup, colors, nested, gesturesEnabled = !raised, onComplete = onToggle, onOpen = onOpen, onWontDo = onWontDo) {
+    SwipeCard(task.checked, true, groupColor, onGroup, colors, nested, gesturesEnabled = !raised, onComplete = onToggle, onOpen = onOpen, onWontDo = onWontDo) {
     Row(
         modifier
             .graphicsLayer {
@@ -1332,34 +1366,38 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
             .padding(horizontal = 14.dp, vertical = if (nested) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CheckBox(task.done, groupColor, onGroup, onToggle)
+        CheckBox(task.checked, groupColor, onGroup, onToggle)
         Spacer(Modifier.width(12.dp))
         val titleColor by animateColorAsState(if (task.done) colors.muted else colors.ink, tween(if (prefersReducedMotion()) 0 else 420), label = "title")
         Column(Modifier.weight(1f)) {
             StrikeTitle(task.title, task.done, titleColor)
             val detail = listOfNotNull(
                 task.assignee?.name,
-                task.partners.takeIf { it.isNotEmpty() }?.joinToString("  ·  ") { "${it.name} ${if (it.doneToday) "done" else "not yet"}" },
                 task.subtasks.takeIf { it.isNotEmpty() }?.let { steps -> "${steps.count { it.done }} of ${steps.size}" },
             )
             if (detail.isNotEmpty()) Text(detail.joinToString("  ·  "), color = colors.muted, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            SharedCompletionBadge(task.sharedCompletion(), groupColor, colors)
             noteGlance(task.notes)?.let { Text(it, color = colors.muted, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            if (late || anytime || startsLater || showGroup || priority != null || reminder != null) {
-                FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (late) MetaChip("Late", colors, tint = colors.high, fill = colors.high.copy(alpha = 0.12f))
-                    if (startsLater) MetaChip("Starts", colors)
-                    if (anytime) MetaChip("Anytime", colors)
-                    if (showGroup) MetaChip(groupName, colors, dot = groupColor)
-                    if (priority != null) {
-                        val tint = when (task.priority) {
-                            3 -> colors.high
-                            2 -> colors.today
-                            else -> colors.task
-                        }
-                        MetaChip(priority, colors, tint = tint)
+            if (showGroup) MetaChip(groupName, colors, modifier = Modifier.padding(top = 4.dp), dot = groupColor)
+        }
+        if (priority != null || late || startsLater || anytime || reminder != null) {
+            Column(
+                Modifier.padding(start = 10.dp).widthIn(max = 134.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (priority != null) {
+                    val tint = when (task.priority) {
+                        3 -> colors.high
+                        2 -> colors.today
+                        else -> colors.task
                     }
-                    if (reminder != null) MetaChip(reminder, colors)
+                    MetaChip(priority, colors, tint = tint)
                 }
+                if (late) MetaChip("Late", colors, tint = colors.high, fill = colors.high.copy(alpha = 0.12f))
+                if (startsLater) MetaChip("Starts", colors)
+                if (anytime) MetaChip("Anytime", colors)
+                if (reminder != null) MetaChip(reminder, colors, maxLines = 2)
             }
         }
     }
@@ -1377,7 +1415,6 @@ private fun UpcomingPage(
     onToggle: (TaskItem) -> Unit,
     onWontDo: (TaskItem) -> Unit,
 ) {
-    BackHandler { onClose() }
     val open = tasks.filter { !it.done && !it.wontDo }
     val overdue = open.filter { it.dueOn != null && it.dueOn < day }.sortedBy { it.dueOn }
     val start = LocalDate.parse(day)
@@ -1435,7 +1472,6 @@ private fun ActivityPage(
     onTask: (String) -> Unit,
     onHabit: (String) -> Unit,
 ) {
-    BackHandler { onClose() }
     var rows by remember { mutableStateOf(listOf<ActivityEvent>()) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
@@ -1598,7 +1634,6 @@ private fun TimelinePage(
     onClose: () -> Unit,
     onOpen: (TaskItem) -> Unit,
 ) {
-    BackHandler { onClose() }
     val today = LocalDate.parse(day)
     val start = today.minusWeeks(1)
     val days = (0 until 42).map { start.plusDays(it.toLong()) }
@@ -1669,6 +1704,7 @@ private fun TimelinePage(
 
 @Composable
 private fun SearchPanel(
+    active: Boolean,
     query: String,
     onQuery: (String) -> Unit,
     hit: SearchHit?,
@@ -1679,10 +1715,12 @@ private fun SearchPanel(
     onTask: (TaskItem) -> Unit,
     onHabit: (HabitItem) -> Unit,
 ) {
-    BackHandler { onClose() }
     val results = hit ?: SearchHit()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(active) {
+        if (active) focus.requestFocus() else focusManager.clearFocus(force = true)
+    }
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).paper(colors, radius = 12.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Look, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
@@ -1779,7 +1817,7 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
     }
     val frame = if (nested) Modifier.fillMaxWidth().background(colors.surface) else Modifier.fillMaxWidth().paper(colors, raised)
     SwipeCard(
-        habit.doneToday,
+        habit.checked,
         canCheck,
         groupColor,
         onGroup,
@@ -1789,7 +1827,7 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
         onComplete = onToggle,
         onOpen = onOpen,
         onWontDo = onWontDo,
-        asideLabel = "Archive",
+        asideLabel = "Mute reminder",
     ) {
     Row(
         modifier
@@ -1806,21 +1844,15 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canCheck) {
-            CheckBox(habit.doneToday, groupColor, onGroup, onToggle)
+            CheckBox(habit.checked, groupColor, onGroup, onToggle)
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.3).sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (habit.partners.isNotEmpty()) {
-                Text(
-                    habit.partners.joinToString("  ·  ") { "${it.name} ${if (it.doneToday) "done" else "not yet"}" },
-                    color = colors.muted,
-                    fontFamily = Plex,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                HabitIconBadge(habit.icon, groupColor)
+                Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.3).sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            SharedCompletionBadge(habit.sharedCompletion(), groupColor, colors)
         }
         if (showGroup && !nested) {
             Spacer(Modifier.width(8.dp))
@@ -1828,9 +1860,9 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
         }
         if (reminder != null) {
             Spacer(Modifier.width(8.dp))
-            Text(reminder, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1)
+            Text(reminder, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 96.dp))
         }
-        StreakPill(habit.streak, habit.doneToday, colors)
+        StreakPill(habit.streak, habit.checkedByMe ?: habit.doneToday, colors)
     }
     }
 }
@@ -1887,7 +1919,7 @@ private fun StreakPill(streak: Int, done: Boolean, colors: TaskoColors) {
 }
 
 @Composable
-private fun MetaChip(text: String, colors: TaskoColors, modifier: Modifier = Modifier, dot: Color? = null, tint: Color = colors.muted, fill: Color = colors.sunken) {
+private fun MetaChip(text: String, colors: TaskoColors, modifier: Modifier = Modifier, dot: Color? = null, tint: Color = colors.muted, fill: Color = colors.sunken, maxLines: Int = 1) {
     Row(
         modifier.clip(RoundedCornerShape(6.dp)).background(fill).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1896,7 +1928,7 @@ private fun MetaChip(text: String, colors: TaskoColors, modifier: Modifier = Mod
             Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
             Spacer(Modifier.width(5.dp))
         }
-        Text(text, color = tint, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, color = tint, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1979,18 +2011,29 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
     var marks by remember(habit.id) { mutableStateOf(emptyList<String>()) }
     var confirmDelete by remember(habit.id) { mutableStateOf(false) }
     var message by remember(habit.id) { mutableStateOf("") }
+    var sharingMessage by remember(habit.id) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(habit.id, habit.total, habit.doneToday) { marks = runCatching { model.habitMarks(habit.id) }.getOrDefault(emptyList()) }
+    LaunchedEffect(habit.id, habit.total, habit.checked) { marks = runCatching { model.habitMarks(habit.id) }.getOrDefault(emptyList()) }
     val marked = marks.toSet()
     val created = if (habit.createdAt > 0) Instant.ofEpochMilli(habit.createdAt).atZone(ZoneId.systemDefault()).toLocalDate().toString() else day
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 22.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            HabitIconBadge(habit.icon, colors.habit, Modifier.padding(end = 10.dp))
             Text(habit.title, color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, letterSpacing = (-0.4).sp, lineHeight = 36.sp, modifier = Modifier.weight(1f))
             if (habit.mine) Text("Edit", color = colors.habit, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.padding(start = 12.dp).clickable(onClick = onEdit).padding(vertical = 8.dp))
         }
         val rhythm = repeatLabel(habit.repeat)
         if (rhythm != "Every day") Text(rhythm, color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(top = 4.dp))
         remindLabel(habit.remindAt, habit.remindEarly)?.let { Text(it, color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(top = 4.dp)) }
+        SharedCompletionPanel(
+            habit.sharedCompletion(),
+            colors.habit,
+            colors,
+            onRemove = if (habit.mine) { person ->
+                scope.launch { sharingMessage = model.unshareHabit(habit.id, person.id).orEmpty() }
+            } else null,
+        )
+        if (sharingMessage.isNotBlank()) Text(sharingMessage, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.sunken).padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             Stat("Streak", habit.streak, colors)
@@ -2081,22 +2124,10 @@ private fun Together(model: TaskoModel, habit: HabitItem, colors: TaskoColors) {
     var note by remember(habit.id) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val signedIn = Prefs.accountToken(context).isNotBlank()
-    if (habit.partners.isEmpty() && !habit.mine) return
+    if (!habit.mine) return
     Spacer(Modifier.height(16.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.sunken).padding(14.dp)) {
-    Text("With", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-    Text(when (habit.doneWhen) { "everyone" -> "Everyone needs to check for this to count." ; "anyone" -> "Anyone checking finishes it for the group." ; else -> "Each person keeps their own streak." }, color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
-    habit.partners.forEach { person ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(person.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text(if (person.doneToday) "Done" else "Not yet", color = if (person.doneToday) colors.habit else colors.muted, fontFamily = Plex, fontSize = 13.sp)
-            Text("${person.streak}", color = colors.faint, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp))
-            if (habit.mine) Text("Remove", color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.clickable {
-                scope.launch { note = model.unshareHabit(habit.id, person.id).orEmpty() }
-            }.padding(start = 12.dp))
-        }
-    }
-    if (!habit.mine) return
+    Text("Sharing", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
     if (!signedIn) {
         Text("Create an account to share this habit.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         return
@@ -2161,6 +2192,8 @@ private fun ComposerSheet(
     var gapCount by remember(task?.id, habit?.id) { mutableIntStateOf(intervalOf(task?.repeat ?: habit?.repeat)?.count ?: 2) }
     var assignee by remember(task?.id) { mutableStateOf(task?.assignee) }
     var doneWhen by remember(task?.id, habit?.id) { mutableStateOf(task?.doneWhen ?: habit?.doneWhen ?: "anyone") }
+    var selectedHabitIcon by remember(habit?.id) { mutableStateOf(habit?.icon) }
+    var habitIconChanged by remember(habit?.id) { mutableStateOf(false) }
     var steps by remember(task?.id) {
         mutableStateOf<List<StepLine>>(task?.subtasks?.map { step -> StepLine(step.id, step.id, step.title) }.orEmpty())
     }
@@ -2265,13 +2298,43 @@ private fun ComposerSheet(
             if (kind == "task" && loaded.isNotEmpty() && loaded.none { it.id == assignee?.id }) assignee = null
         }
     }
+    val taskFields: @Composable () -> Unit = {
+        if (kind == "task") {
+            SubtaskEditor(
+                steps,
+                { steps = it },
+                stepDraft,
+                { stepDraft = it },
+                stepFocus,
+                { stepFocus = it },
+                task,
+                colors,
+                { id -> scope.launch { model.toggleTask(id) } },
+                onCommit = { line ->
+                    if (task != null && line.id == null && line.title.isNotBlank() &&
+                        model.addSubtask(task.id, line.key, line.title.trim())
+                    ) line.copy(id = line.key, title = line.title.trim()) else line
+                },
+            ) { line ->
+                if (line.id != null) removedSteps = removedSteps + line.id
+                steps = steps.filterNot { it.key == line.key }
+            }
+        }
+        NoteEditor(notes, { next ->
+            heldNotes = true
+            holdNotes = next
+            if (task != null) model.editTaskNote(task.id, storedNote(next))
+        }, colors, tone, onTone, rich = kind == "task")
+    }
     Column(Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 2.dp)) {
         Text(if (kind == "habit") "Habit" else "Task", color = tone, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         SentenceField(text, draft, colors, tone, if (kind == "habit") "Habit name" else "Task name", if (fresh) titleFocus else null) { text = it }
+        if (task != null) SharedCompletionPanel(task.sharedCompletion(), colors.task, colors)
+        if (task != null) taskFields()
         Column(Modifier.padding(top = 14.dp).fillMaxWidth().paper(colors)) {
             if (kind == "task") {
                 DetailRow(CalendarMark, "When", whenValue, colors.today, panel == "when", colors) { panel = if (panel == "when") null else "when" }
-                Chooser(panel == "when") {
+                Reveal(panel == "when") {
                     Column(Modifier.fillMaxWidth().background(colors.sunken).padding(horizontal = 12.dp, vertical = 10.dp)) {
                         ChipRow(listOf("Today", "Tomorrow", "Next week", "No date"), when {
                             dueOn == day && schedule == null -> "Today"
@@ -2302,7 +2365,7 @@ private fun ComposerSheet(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
             }
             DetailRow(GroupMark, "Group", groupName, colors.ink, panel == "group", colors) { panel = if (panel == "group") null else "group" }
-            Chooser(panel == "group") {
+            Reveal(panel == "group") {
                 Column(Modifier.fillMaxWidth().background(colors.sunken).padding(horizontal = 8.dp, vertical = 6.dp)) {
                     PickRow("Inbox", projectId == null, colors.muted, colors) {
                         heldGroup = true
@@ -2318,9 +2381,21 @@ private fun ComposerSheet(
                     }
                 }
             }
-            if (kind == "habit" || details) {
+            if (kind == "habit") {
+                val icon = habitIcon(selectedHabitIcon)
+                DetailRow(icon.mark, "Icon", icon.label, tone, panel == "icon", colors) { panel = if (panel == "icon") null else "icon" }
+                Reveal(panel == "icon") {
+                    HabitIconPicker(selectedHabitIcon, tone, colors) {
+                        selectedHabitIcon = it
+                        habitIconChanged = true
+                        panel = null
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+            }
+            Reveal(kind == "habit" || details) {
                 DetailRow(RepeatMark, "Repeat", repeatValue, tone, panel == "repeat", colors) { panel = if (panel == "repeat") null else "repeat" }
-                Chooser(panel == "repeat") {
+                Reveal(panel == "repeat") {
                     val gap = intervalOf(schedule)
                     val shownCount = gap?.count ?: gapCount
                     fun applyGap(count: Int, unit: String) {
@@ -2418,28 +2493,12 @@ private fun ComposerSheet(
         }
         TextButton(onClick = {
             details = !details
-            if (!details && panel !in listOf("when", "group") && !(kind == "habit" && panel == "repeat")) panel = null
+            if (!details && panel !in listOf("when", "group") && !(kind == "habit" && panel in listOf("repeat", "icon"))) panel = null
         }) {
             Text(if (details) "Hide details" else "More details", color = colors.accent, fontFamily = Plex)
         }
-        if (details) {
-            if (kind == "task") {
-                SubtaskEditor(
-                    steps,
-                    { steps = it },
-                    stepDraft,
-                    { stepDraft = it },
-                    stepFocus,
-                    { stepFocus = it },
-                    task,
-                    colors,
-                    { id -> scope.launch { model.toggleTask(id) } },
-                ) { line ->
-                    if (line.id != null) removedSteps = removedSteps + line.id
-                    steps = steps.filterNot { it.key == line.key }
-                }
-            }
-            NoteEditor(notes, { heldNotes = true; holdNotes = it }, colors, tone, onTone, rich = kind == "task")
+        Reveal(details) {
+            if (task == null) taskFields()
             Column(Modifier.padding(top = 10.dp).fillMaxWidth().paper(colors)) {
                     if (kind == "task") {
                         val startChoice = when (val start = startOn) {
@@ -2448,7 +2507,7 @@ private fun ComposerSheet(
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
                         DetailRow(CalendarMark, "Start", startChoice, tone, panel == "start", colors) { panel = if (panel == "start") null else "start" }
-                        Chooser(panel == "start") {
+                        Reveal(panel == "start") {
                             Column(Modifier.fillMaxWidth().background(colors.sunken).padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 ChipRow(listOf("Now", "Tomorrow", "Next week", "In a month"), when (val start = startOn) {
                                     null -> "Now"
@@ -2473,7 +2532,7 @@ private fun ComposerSheet(
                         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
                     }
             DetailRow(FlagMark, "Priority", priorityLabel(priority) ?: "None", priorityTint, panel == "priority", colors) { panel = if (panel == "priority") null else "priority" }
-            Chooser(panel == "priority") {
+            Reveal(panel == "priority") {
                 val choices = listOf(0 to ("None" to colors.faint), 1 to ("Low" to colors.task), 2 to ("Medium" to colors.today), 3 to ("High" to colors.high))
                 Column(Modifier.fillMaxWidth().background(colors.sunken).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     choices.chunked(2).forEach { pair ->
@@ -2511,7 +2570,7 @@ private fun ComposerSheet(
             if (kind == "task" && people.size > 1) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
                 DetailRow(PersonMark, "Assign", assignee?.name ?: "Anyone", tone, panel == "assign", colors) { panel = if (panel == "assign") null else "assign" }
-                Chooser(panel == "assign") {
+                Reveal(panel == "assign") {
                     Column(Modifier.fillMaxWidth().background(colors.sunken).padding(horizontal = 8.dp, vertical = 6.dp)) {
                         PickRow("Anyone", assignee == null, colors.muted, colors) { assignee = null }
                         people.forEach { person ->
@@ -2520,14 +2579,14 @@ private fun ComposerSheet(
                     }
                 }
             }
-            if (people.size > 1 || habit?.partners?.isNotEmpty() == true) {
+            if (people.size > 1 || habit?.partners?.isNotEmpty() == true || task?.partners?.isNotEmpty() == true) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
                 DetailRow(PersonMark, "Done when", when (doneWhen) {
                     "everyone" -> "Everyone"
                     "each" -> "Each of us"
                     else -> "Anyone"
                 }, tone, panel == "doneWhen", colors) { panel = if (panel == "doneWhen") null else "doneWhen" }
-                Chooser(panel == "doneWhen") {
+                Reveal(panel == "doneWhen") {
                     Column(Modifier.fillMaxWidth().background(colors.sunken).padding(horizontal = 12.dp, vertical = 10.dp)) {
                         ChipRow(listOf("Anyone", "Everyone", "Each of us"), when (doneWhen) {
                             "everyone" -> "Everyone"
@@ -2557,7 +2616,7 @@ private fun ComposerSheet(
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
             DetailRow(BellMark, "Remind", remindLabel(remindAt, remindEarly) ?: "Off", tone, panel == "remind", colors) { panel = if (panel == "remind") null else "remind" }
-            Chooser(panel == "remind") {
+            Reveal(panel == "remind") {
                 Column(Modifier.fillMaxWidth().background(colors.sunken).padding(horizontal = 8.dp, vertical = 6.dp)) {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { pickingTime = true }.padding(horizontal = 8.dp, vertical = 12.dp),
@@ -2593,7 +2652,7 @@ private fun ComposerSheet(
         Text(if (task != null || habit != null) "Save" else "Add", color = onTone, fontFamily = Plex, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tone.copy(alpha = if (title.isBlank()) 0.4f else 1f)).clickable(enabled = title.isNotBlank()) {
             view.pulse(HapticFeedbackConstants.CONFIRM)
             scope.launch {
-                val error = if (kind == "habit") model.saveHabit(title, projectId, null, habit?.category?.id, null, categoryColors.first(), priority, notes.ifBlank { null }, schedule ?: "daily", remindAt, remindEarly, doneWhen = doneWhen)
+                val error = if (kind == "habit") model.saveHabit(title, projectId, null, habit?.category?.id, null, categoryColors.first(), priority, notes.ifBlank { null }, schedule ?: "daily", remindAt, remindEarly, doneWhen = doneWhen, icon = selectedHabitIcon, setIcon = habitIconChanged)
                 else model.saveTask(title, projectId, null, task?.category?.id, null, categoryColors.first(), if (remindAt != null && dueOn == null) day else dueOn, priority, storedNote(notes), repeat, remindAt, remindEarly, assignee, stepPairs, removedSteps, if (kind == "task") startOn else null, doneWhen = doneWhen)
                 message = error.orEmpty()
             }
@@ -2665,6 +2724,7 @@ private fun SubtaskEditor(
     task: TaskItem?,
     colors: TaskoColors,
     onToggle: (String) -> Unit,
+    onCommit: (StepLine) -> StepLine,
     onRemove: (StepLine) -> Unit,
 ) {
     val view = LocalView.current
@@ -2701,7 +2761,7 @@ private fun SubtaskEditor(
                         { created, title ->
                             val index = rows.indexOfFirst { it.key == line.key }
                             val next = rows.toMutableList()
-                            next[index] = line.copy(title = title)
+                            next[index] = onCommit(line.copy(title = title))
                             next.add(index + 1, created)
                             onSteps(next)
                             onFocus(created.key)
@@ -2712,17 +2772,23 @@ private fun SubtaskEditor(
             }
         }
     }
+    fun addStep(title: String) {
+        if (title.isNotBlank()) onSteps(steps + onCommit(StepLine(UUID.randomUUID().toString(), null, title.trim())))
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.Top) {
         Spacer(Modifier.size(22.dp))
         Box(Modifier.padding(start = 4.dp, top = 3.dp).size(22.dp).border(1.5.dp, colors.line, CircleShape))
-        StepField(draft, null, colors, Modifier.weight(1f).padding(start = 8.dp), "Subtask") { next ->
+        StepField(draft, null, colors, Modifier.weight(1f).padding(start = 8.dp), "Add a subtask", onSubmit = {
+            addStep(draft)
+            onDraft("")
+        }) { next ->
             val breakAt = next.indexOf('\n')
             if (breakAt < 0) {
                 onDraft(next)
             } else {
                 val head = next.substring(0, breakAt).trim()
                 val tail = next.substring(breakAt + 1).replace("\n", "").trimStart()
-                if (head.isNotBlank()) onSteps(steps + StepLine(UUID.randomUUID().toString(), null, head))
+                addStep(head)
                 onDraft(tail)
             }
         }
@@ -2782,13 +2848,25 @@ private fun StepRow(
 }
 
 @Composable
-private fun StepField(value: String, requester: FocusRequester?, colors: TaskoColors, modifier: Modifier = Modifier, placeholder: String, onChange: (String) -> Unit) {
+private fun StepField(
+    value: String,
+    requester: FocusRequester?,
+    colors: TaskoColors,
+    modifier: Modifier = Modifier,
+    placeholder: String,
+    onSubmit: (() -> Unit)? = null,
+    onChange: (String) -> Unit,
+) {
     BasicTextField(
         value,
         onChange,
         textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp),
         cursorBrush = SolidColor(colors.ink),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = if (onSubmit == null) ImeAction.Default else ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { onSubmit?.invoke() }),
         maxLines = 6,
         modifier = modifier.fillMaxWidth().padding(top = 2.dp).then(if (requester != null) Modifier.focusRequester(requester) else Modifier),
         decorationBox = { inner ->
@@ -2803,8 +2881,10 @@ private fun StepField(value: String, requester: FocusRequester?, colors: TaskoCo
 @Composable
 private fun DetailRow(icon: ImageVector, label: String, value: String, tint: Color, open: Boolean, colors: TaskoColors, onClick: () -> Unit) {
     val view = LocalView.current
+    val reduce = prefersReducedMotion()
+    val fill by animateColorAsState(if (open) colors.sunken else Color.Transparent, tween(if (reduce) 0 else 160), label = "chooser background")
     Row(
-        Modifier.fillMaxWidth().background(if (open) colors.sunken else Color.Transparent).clickable {
+        Modifier.fillMaxWidth().background(fill).semantics { stateDescription = if (open) "Expanded" else "Collapsed" }.clickable {
             view.pulse()
             onClick()
         }.padding(horizontal = 14.dp, vertical = 14.dp),
@@ -2814,7 +2894,7 @@ private fun DetailRow(icon: ImageVector, label: String, value: String, tint: Col
         Spacer(Modifier.width(12.dp))
         Text(label, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
         Text(value, color = if (open) tint else colors.muted, fontFamily = Plex, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp).widthIn(max = 132.dp))
-        Text("›", color = colors.faint, fontFamily = Plex, fontSize = 18.sp, modifier = Modifier.padding(start = 4.dp).rotate(if (open) 90f else 0f))
+        DisclosureArrow(open, colors, Modifier.padding(start = 4.dp))
     }
 }
 
@@ -2906,6 +2986,7 @@ private fun SettingsPage(
     colors: TaskoColors,
     displayName: String,
     onNamed: (String) -> Unit,
+    active: Boolean,
     onBack: () -> Unit,
     onCompleted: () -> Unit,
     onArchived: () -> Unit,
@@ -2919,100 +3000,118 @@ private fun SettingsPage(
     var collaboration by remember { mutableStateOf(false) }
     var statistics by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = pending == null) {
+    BackHandler(enabled = active && pending == null) {
         when {
             statistics -> statistics = false
             collaboration -> collaboration = false
             else -> onBack()
         }
     }
-    if (collaboration) {
-        CollaborationPage(model, colors, message, onBack = { collaboration = false }, onDelete = { pending = it })
-    } else if (statistics) {
-        StatsPage(model, colors, onBack = { statistics = false })
-    } else Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(onBack = onBack).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-        ScreenHeading("Settings", null, colors, "Back", onBack, horizontalPadding = 0.dp)
-        SettingsCard("You", colors) {
-            Field(name, { name = it }, "Your name", colors)
-            Text("Save name", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
-                val next = name.trim().replace(Regex("\\s+"), " ")
-                if (next.isNotBlank()) { Prefs.setName(context, next); onNamed(next) }
-            }.padding(top = 12.dp, bottom = 4.dp))
-        }
-        SettingsCard("Account", colors) {
-            AccountPanel(colors, displayName) { next ->
-                onNamed(next)
-                scope.launch { model.load() }
+    val reduce = prefersReducedMotion()
+    AnimatedContent(
+        targetState = when {
+            collaboration -> "collaboration"
+            statistics -> "statistics"
+            else -> "settings"
+        },
+        transitionSpec = {
+            if (reduce) fadeIn(snap()) togetherWith fadeOut(snap())
+            else {
+                val direction = if (targetState == "settings") -1 else 1
+                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { direction * it / 8 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { -direction * it / 8 } + fadeOut(tween(160)))
             }
-        }
-        SettingsCard("Swipes", colors) {
-            Text("Swipe right", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
-            ChipRow(Prefs.SWIPE_ACTIONS.map { Prefs.swipeLabel(it) }, Prefs.swipeLabel(model.state.swipeStart), colors.ink, colors.bg, colors) { label ->
-                model.setSwipe(start = Prefs.SWIPE_ACTIONS.first { Prefs.swipeLabel(it) == label })
+        },
+        label = "settings sections",
+    ) { section ->
+        if (section == "collaboration") {
+            CollaborationPage(model, colors, message, onBack = { collaboration = false }, onDelete = { pending = it })
+        } else if (section == "statistics") {
+            StatsPage(model, colors, onBack = { statistics = false })
+        } else Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(active && !collaboration && !statistics, onBack).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+            ScreenHeading("Settings", null, colors, "Back", onBack, horizontalPadding = 0.dp)
+            SettingsCard("You", colors) {
+                Field(name, { name = it }, "Your name", colors)
+                Text("Save name", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+                    val next = name.trim().replace(Regex("\\s+"), " ")
+                    if (next.isNotBlank()) { Prefs.setName(context, next); onNamed(next) }
+                }.padding(top = 12.dp, bottom = 4.dp))
             }
-            Text("Swipe left", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-            ChipRow(Prefs.SWIPE_ACTIONS.map { Prefs.swipeLabel(it) }, Prefs.swipeLabel(model.state.swipeEnd), colors.ink, colors.bg, colors) { label ->
-                model.setSwipe(end = Prefs.SWIPE_ACTIONS.first { Prefs.swipeLabel(it) == label })
-            }
-            Text("Same swipes on tasks and habits. Won't do archives a habit.", color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-        }
-        SettingsCard("Reminders", colors) { ReminderSettings(colors) }
-        SettingsCard("Groups", colors) {
-            Text("Hold a grip to reorder. Tap a color to change it.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
-            GroupOrderList(model, "task", "Task groups", colors) { orderMessage = it }
-            Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(colors.line))
-            GroupOrderList(model, "habit", "Habit groups", colors) { orderMessage = it }
-            if (orderMessage.isNotBlank()) Text(orderMessage, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-        }
-        SettingsCard("Collaboration", colors) {
-            Text("Task groups and habit groups.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
-            Text("Open  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { collaboration = true }.padding(top = 10.dp, bottom = 2.dp))
-        }
-        SettingsCard("Library", colors) {
-            Text("Statistics  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { statistics = true }.padding(vertical = 8.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-            Text("Completed tasks  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable(onClick = onCompleted).padding(vertical = 8.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-            Text("Archived habits  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable(onClick = onArchived).padding(vertical = 8.dp))
-        }
-        SettingsCard("Server", colors) {
-            var link by remember { mutableStateOf<Boolean?>(null) }
-            fun probe() {
-                scope.launch {
-                    link = null
-                    val target = Prefs.normalize(server)
-                    link = if (target == null) false else withContext(Dispatchers.IO) { Api.reachable(target) }
+            SettingsCard("Account", colors) {
+                AccountPanel(colors, displayName) { next ->
+                    onNamed(next)
+                    scope.launch { model.load() }
                 }
             }
-            LaunchedEffect(Unit) { probe() }
-            val tone = when (link) {
-                true -> colors.habit
-                false -> colors.danger
-                null -> colors.faint
-            }
-            val label = when (link) {
-                true -> "Connected"
-                false -> "Not connected"
-                null -> "Checking"
-            }
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { probe() }.padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.width(4.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(tone))
-                Spacer(Modifier.width(8.dp))
-                Text(label, color = if (link == null) colors.muted else tone, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-            Field(server, { server = it }, "http://192.168.4.31:8787", colors, androidx.compose.ui.text.input.KeyboardType.Uri)
-            Text("Save server", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
-                scope.launch {
-                    message = model.saveServer(server).orEmpty()
-                    probe()
+            SettingsCard("Swipes", colors) {
+                Text("Swipe right", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+                ChipRow(Prefs.SWIPE_ACTIONS.map { Prefs.swipeLabel(it) }, Prefs.swipeLabel(model.state.swipeStart), colors.ink, colors.bg, colors) { label ->
+                    model.setSwipe(start = Prefs.SWIPE_ACTIONS.first { Prefs.swipeLabel(it) == label })
                 }
-            }.padding(top = 12.dp))
-            if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp))
+                Text("Swipe left", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+                ChipRow(Prefs.SWIPE_ACTIONS.map { Prefs.swipeLabel(it) }, Prefs.swipeLabel(model.state.swipeEnd), colors.ink, colors.bg, colors) { label ->
+                    model.setSwipe(end = Prefs.SWIPE_ACTIONS.first { Prefs.swipeLabel(it) == label })
+                }
+                Text("Won't do mutes a habit's reminder for the selected day.", color = colors.faint, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            SettingsCard("Reminders", colors) { ReminderSettings(colors) }
+            SettingsCard("Groups", colors) {
+                Text("Hold a grip to reorder. Tap a color to change it.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
+                GroupOrderList(model, "task", "Task groups", colors) { orderMessage = it }
+                Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(colors.line))
+                GroupOrderList(model, "habit", "Habit groups", colors) { orderMessage = it }
+                if (orderMessage.isNotBlank()) Text(orderMessage, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+            SettingsCard("Collaboration", colors) {
+                Text("Task groups and habit groups.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+                Text("Open  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { collaboration = true }.padding(top = 10.dp, bottom = 2.dp))
+            }
+            SettingsCard("Library", colors) {
+                Text("Statistics  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { statistics = true }.padding(vertical = 8.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+                Text("Completed tasks  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable(onClick = onCompleted).padding(vertical = 8.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+                Text("Archived habits  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable(onClick = onArchived).padding(vertical = 8.dp))
+            }
+            SettingsCard("Server", colors) {
+                var link by remember { mutableStateOf<Boolean?>(null) }
+                fun probe() {
+                    scope.launch {
+                        link = null
+                        val target = Prefs.normalize(server)
+                        link = if (target == null) false else withContext(Dispatchers.IO) { Api.reachable(target) }
+                    }
+                }
+                LaunchedEffect(Unit) { probe() }
+                val tone = when (link) {
+                    true -> colors.habit
+                    false -> colors.danger
+                    null -> colors.faint
+                }
+                val label = when (link) {
+                    true -> "Connected"
+                    false -> "Not connected"
+                    null -> "Checking"
+                }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { probe() }.padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(4.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(tone))
+                    Spacer(Modifier.width(8.dp))
+                    Text(label, color = if (link == null) colors.muted else tone, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+                Field(server, { server = it }, "http://192.168.4.31:8787", colors, androidx.compose.ui.text.input.KeyboardType.Uri)
+                Text("Save server", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+                    scope.launch {
+                        message = model.saveServer(server).orEmpty()
+                        probe()
+                    }
+                }.padding(top = 12.dp))
+                if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp))
+            }
+            Spacer(Modifier.height(28.dp))
         }
-        Spacer(Modifier.height(28.dp))
     }
     val target = pending
     if (target != null) {
@@ -3033,14 +3132,11 @@ private fun SettingsPage(
 @Composable
 private fun AddBar(
     habitsMode: Boolean,
-    projects: List<Project>,
     aiming: Boolean,
-    hover: String?,
     colors: TaskoColors,
     zones: Map<String, Rect>,
     onHeight: (Dp) -> Unit,
     onAim: (Boolean) -> Unit,
-    onHover: (String?) -> Unit,
     onPoint: (Offset) -> Unit,
     onAdd: () -> Unit,
     onPlace: (String) -> Unit,
@@ -3053,28 +3149,19 @@ private fun AddBar(
     val scale by animateFloatAsState(if (aiming) 0.97f else 1f, tween(if (reduce) 0 else 140, easing = FastOutSlowInEasing), label = "add-press")
     val latestAdd = rememberUpdatedState(onAdd)
     val latestAim = rememberUpdatedState(onAim)
-    val latestHover = rememberUpdatedState(onHover)
     val latestPoint = rememberUpdatedState(onPoint)
     val latestPlace = rememberUpdatedState(onPlace)
     val latestZones = rememberUpdatedState(zones)
     var coordinates by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     val latestCoordinates = rememberUpdatedState(coordinates)
-    val kind = if (habitsMode) "habit" else "task"
-    val label = when {
-        !aiming -> if (habitsMode) "Add habit" else "Add task"
-        hover == null -> "Release to cancel"
-        hover == "inbox" -> "Add to Inbox"
-        else -> "Add to ${projects.find { it.id == hover && it.kind == kind }?.name ?: "group"}"
-    }
+    val label = if (habitsMode) "Add habit" else "Add task"
     Row(
         Modifier
+            .onSizeChanged { onHeight(with(density) { it.height.toDp() }) }
             .padding(horizontal = 16.dp)
             .padding(top = 6.dp, bottom = 10.dp)
             .navigationBarsPadding()
-            .onGloballyPositioned {
-                coordinates = it
-                onHeight(with(density) { it.size.height.toDp() })
-            }
+            .onGloballyPositioned { coordinates = it }
             .pointerInput(habitsMode) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -3082,9 +3169,10 @@ private fun AddBar(
                         var tap = false
                         while (true) {
                             val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null || !change.pressed) {
-                                tap = change != null && (change.position - down.position).getDistance() < viewConfiguration.touchSlop
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed || (change.position - down.position).getDistance() >= viewConfiguration.touchSlop) break
+                            if (!change.pressed) {
+                                tap = true
                                 break
                             }
                         }
@@ -3098,23 +3186,18 @@ private fun AddBar(
                         return@awaitEachGesture
                     }
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    latestCoordinates.value?.localToRoot(down.position)?.let { latestPoint.value(it) }
                     latestAim.value(true)
-                    var chosen: String? = null
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             val root = latestCoordinates.value?.localToRoot(change.position)
-                            if (root != null) {
-                                latestPoint.value(root)
-                                val hit = latestZones.value.entries.firstOrNull { it.value.contains(root) }?.key
-                                if (hit != chosen) {
-                                    chosen = hit
-                                    if (hit != null) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    latestHover.value(hit)
-                                }
-                            }
+                            if (root != null) latestPoint.value(root)
                             if (!change.pressed) {
+                                val chosen = root?.let { point ->
+                                    latestZones.value.entries.firstOrNull { it.value.contains(point) }?.key
+                                }
                                 if (chosen != null) latestPlace.value(chosen)
                                 break
                             }
@@ -3122,7 +3205,6 @@ private fun AddBar(
                         }
                     } finally {
                         latestAim.value(false)
-                        latestHover.value(null)
                     }
                 }
             }
@@ -3144,35 +3226,37 @@ private fun AddBar(
 
 @Composable
 private fun GroupAim(
+    open: Boolean,
     habitsMode: Boolean,
     projects: List<Project>,
     hover: String?,
-    finger: Offset,
+    finger: State<Offset>,
     barHeight: Dp,
     colors: TaskoColors,
     zones: MutableMap<String, Rect>,
+    panelMotion: Modifier,
 ) {
     val kind = if (habitsMode) "habit" else "task"
     val accent = if (habitsMode) colors.habit else colors.task
-    val onAccent = if (habitsMode) colors.onAccent else colors.onTask
     val groups = projects.filter { it.kind == kind }.sortedBy { it.position }
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    val point = rememberUpdatedState(finger)
-    var menuBounds by remember { mutableStateOf<Rect?>(null) }
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (prefersReducedMotion()) 0 else 140), label = "aim")
-    DisposableEffect(Unit) { onDispose { zones.clear() } }
-    LaunchedEffect(Unit) {
+    val view = LocalView.current
+    var listBounds by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(open, hover) {
+        if (open && hover != null) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+    LaunchedEffect(open, scroll, density) {
+        if (!open) return@LaunchedEffect
+        val edge = with(density) { 40.dp.toPx() }
+        val step = with(density) { 12.dp.toPx() }
         while (true) {
-            val bounds = menuBounds
-            val y = point.value.y
-            if (bounds != null && scroll.maxValue > 0 && y in bounds.top..bounds.bottom) {
-                val edge = with(density) { 56.dp.toPx() }
+            val bounds = listBounds
+            val position = finger.value
+            if (bounds != null && scroll.maxValue > 0 && bounds.contains(position)) {
                 val delta = when {
-                    y < bounds.top + edge -> -42f
-                    y > bounds.bottom - edge -> 42f
+                    position.y < bounds.top + edge && scroll.canScrollBackward -> -step
+                    position.y > bounds.bottom - edge && scroll.canScrollForward -> step
                     else -> 0f
                 }
                 if (delta != 0f) scroll.scroll { scrollBy(delta) }
@@ -3180,25 +3264,37 @@ private fun GroupAim(
             delay(16)
         }
     }
-    Box(Modifier.fillMaxSize().zIndex(4f).graphicsLayer { this.alpha = alpha }) {
-        Box(Modifier.fillMaxSize().padding(bottom = barHeight).background(colors.ink.copy(alpha = 0.22f)))
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().padding(bottom = barHeight).background(colors.bg.copy(alpha = 0.7f)))
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = barHeight)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 8.dp)
+                .padding(start = 20.dp, end = 20.dp, bottom = barHeight + 8.dp)
+                .then(panelMotion)
+                .widthIn(max = 360.dp)
                 .fillMaxWidth()
-                .heightIn(max = 420.dp)
-                .onGloballyPositioned { menuBounds = it.boundsInRoot() }
-                .paper(colors),
+                .heightIn(max = 360.dp)
+                .paper(colors, raised = true, radius = 20.dp)
+                .border(1.dp, colors.line, RoundedCornerShape(20.dp))
+                .padding(8.dp),
         ) {
-            Text("Release on a group", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.2.sp, modifier = Modifier.padding(start = 18.dp, top = 12.dp, bottom = 2.dp))
-            Column(Modifier.verticalScroll(scroll).padding(bottom = 6.dp)) {
+            Text(
+                "Slide to a group and release",
+                color = colors.muted,
+                fontFamily = Plex,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 10.dp),
+            )
+            Column(
+                Modifier.onGloballyPositioned { listBounds = it.boundsInRoot() }.verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 groups.forEach { project ->
-                    AimRow(project.id, project.name, project.color, hover == project.id, accent, onAccent, colors, zones)
+                    key(project.id) {
+                        AimRow(project.id, project.name, project.color, hover == project.id, accent, colors, zones)
+                    }
                 }
-                AimRow("inbox", "Inbox", null, hover == "inbox", accent, onAccent, colors, zones)
+                AimRow("inbox", "Inbox", null, hover == "inbox", accent, colors, zones)
             }
         }
     }
@@ -3211,18 +3307,20 @@ private fun AimRow(
     color: String?,
     selected: Boolean,
     accent: Color,
-    onAccent: Color,
     colors: TaskoColors,
     zones: MutableMap<String, Rect>,
 ) {
     val reduce = prefersReducedMotion()
-    val fill by animateColorAsState(if (selected) accent else Color.Transparent, tween(if (reduce) 0 else 90), label = "aim-row")
+    val fill by animateColorAsState(if (selected) accent.copy(alpha = 0.22f) else colors.sunken, tween(if (reduce) 0 else 120), label = "group highlight")
+    val textColor by animateColorAsState(if (selected) accent else colors.ink, tween(if (reduce) 0 else 120), label = "group label")
+    val scale by animateFloatAsState(if (selected || reduce) 1f else 0.97f, tween(if (reduce) 0 else 140, easing = FastOutSlowInEasing), label = "group selection")
+    DisposableEffect(id) { onDispose { zones.remove(id) } }
     Row(
         Modifier
-            .padding(horizontal = 6.dp, vertical = 2.dp)
             .fillMaxWidth()
             .height(46.dp)
             .onGloballyPositioned { zones[id] = it.boundsInRoot() }
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(14.dp))
             .background(fill)
             .padding(horizontal = 12.dp),
@@ -3231,10 +3329,11 @@ private fun AimRow(
         if (color != null) {
             Dot(color)
         } else {
-            Box(Modifier.size(8.dp).border(1.5.dp, if (selected) onAccent else colors.faint, CircleShape))
+            Box(Modifier.size(8.dp).border(1.5.dp, if (selected) accent else colors.faint, CircleShape))
         }
         Spacer(Modifier.width(10.dp))
-        Text(name, color = if (selected) onAccent else colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, color = textColor, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (selected) Text("+", color = accent, fontFamily = Plex, fontSize = 20.sp, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
@@ -3269,24 +3368,26 @@ private fun OverdueStrip(
             Text(tasks.size.toString(), color = colors.today, fontFamily = Plex, modifier = Modifier.padding(end = 8.dp))
             Text(if (expanded) "−" else "+", color = colors.today, fontFamily = Plex)
         }
-        if (expanded) Column(Modifier.heightIn(max = 228.dp).verticalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
-            tasks.forEach { task ->
-                val due = task.dueOn ?: today
-                val days = ChronoUnit.DAYS.between(LocalDate.parse(due), LocalDate.parse(today))
-                val whenLabel = if (days <= 1) "Yesterday" else "${days}d late"
-                Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(task.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { onOpen(task) })
-                        Text(whenLabel, color = colors.today, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp))
-                    }
-                    Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OverdueAction("Done", colors.ink, HapticFeedbackConstants.CONFIRM) {
-                            onDone(task)
+        Reveal(expanded) {
+            Column(Modifier.heightIn(max = 228.dp).verticalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
+                tasks.forEach { task ->
+                    val due = task.dueOn ?: today
+                    val days = ChronoUnit.DAYS.between(LocalDate.parse(due), LocalDate.parse(today))
+                    val whenLabel = if (days <= 1) "Yesterday" else "${days}d late"
+                    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(task.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { onOpen(task) })
+                            Text(whenLabel, color = colors.today, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp))
                         }
-                        OverdueAction("Postpone", colors.ink) {
-                            postponing = task
+                        Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OverdueAction("Done", colors.ink, HapticFeedbackConstants.CONFIRM) {
+                                onDone(task)
+                            }
+                            OverdueAction("Postpone", colors.ink) {
+                                postponing = task
+                            }
+                            OverdueAction("Won’t do", colors.muted) { onWont(task) }
                         }
-                        OverdueAction("Won’t do", colors.muted) { onWont(task) }
                     }
                 }
             }
@@ -3382,8 +3483,7 @@ private fun DayPulse(
     accent: Color,
     colors: TaskoColors,
     reduceMotion: Boolean,
-    jumpToday: Boolean,
-    onToday: () -> Unit,
+    countKey: String?,
     modifier: Modifier = Modifier,
 ) {
     val total = bands.sumOf { it.total }
@@ -3416,25 +3516,15 @@ private fun DayPulse(
                         modifier = Modifier.semantics { heading() },
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 4.dp),
-                ) {
-                    if (caption != null) {
-                        Text(caption, color = if (clear) accent else colors.muted, fontFamily = Plex,
-                            fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    }
-                    if (jumpToday) {
-                        if (caption != null) Spacer(Modifier.width(12.dp))
-                        Text(
-                            "Today",
-                            color = colors.faint,
-                            fontFamily = Plex,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            modifier = Modifier.clickable(onClick = onToday).padding(vertical = 2.dp),
-                        )
-                    }
+                if (caption != null) {
+                    Text(
+                        caption,
+                        color = if (clear) accent else colors.muted,
+                        fontFamily = Plex,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
             if (showMeter && total > 0) {
@@ -3442,23 +3532,23 @@ private fun DayPulse(
                     verticalAlignment = Alignment.Bottom,
                     modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
                 ) {
-                    Text(
-                        done.toString(),
-                        color = colors.ink,
-                        fontFamily = Display,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 28.sp,
-                        letterSpacing = (-0.8).sp,
-                        lineHeight = 30.sp,
-                    )
-                    Text(
-                        " / $total",
-                        color = colors.faint,
-                        fontFamily = Plex,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(bottom = 3.dp),
-                    )
+                    key(countKey) {
+                        val animateCount = countKey != null && !reduceMotion
+                        RollingCount(
+                            done,
+                            colors.ink,
+                            TextStyle(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, letterSpacing = (-0.8).sp, lineHeight = 30.sp, fontFeatureSettings = "tnum"),
+                            animateCount,
+                        )
+                        RollingCount(
+                            total,
+                            colors.faint,
+                            TextStyle(fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, fontFeatureSettings = "tnum"),
+                            animateCount,
+                            modifier = Modifier.padding(bottom = 3.dp),
+                            format = { " / $it" },
+                        )
+                    }
                 }
             }
         }
@@ -3537,7 +3627,6 @@ private fun HomeChrome(
     habits: List<HabitItem>,
     archived: List<HabitItem>,
     onFocus: (String) -> Unit,
-    onToday: () -> Unit,
     onMenu: () -> Unit,
     onDismissMenu: () -> Unit,
     onGroup: (String) -> Unit,
@@ -3577,8 +3666,7 @@ private fun HomeChrome(
         accent = accent,
         colors = colors,
         reduceMotion = reduceMotion,
-        jumpToday = !completed && !archive && focus != day,
-        onToday = onToday,
+        countKey = if (habitsMode) null else "$focus|$group|$showAnytime",
         modifier = Modifier
             .calendarPull(
                 enabled = !completed && !archive,
@@ -3625,19 +3713,10 @@ private fun HomeChrome(
                 Text(label, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 88.dp))
                 Text("  ▾", color = colors.faint, fontFamily = Plex, fontSize = 12.sp)
             }
-            if (menu) {
-                val density = LocalDensity.current
-                Popup(alignment = Alignment.TopStart, onDismissRequest = onDismissMenu, offset = IntOffset(0, with(density) { 44.dp.roundToPx() }), properties = PopupProperties(focusable = true)) {
-                    var appear by remember { mutableStateOf(false) }
-                    LaunchedEffect(Unit) { appear = true }
-                    val scale by animateFloatAsState(if (appear) 1f else 0.94f, tween(if (reduceMotion) 0 else 160, easing = FastOutSlowInEasing), label = "menu")
-                    val alpha by animateFloatAsState(if (appear) 1f else 0f, tween(if (reduceMotion) 0 else 120), label = "menu-alpha")
-                    Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }) {
-                        GroupMenu(projects, habitsMode, group, accent, colors, archive, completed, focus, day, openTasks, doneTasks, habits, archived) { id ->
-                            onGroup(id)
-                            onDismissMenu()
-                        }
-                    }
+            AnimatedMenu(menu, onDismiss = onDismissMenu) {
+                GroupMenu(projects, habitsMode, group, accent, colors, archive, completed, focus, day, openTasks, doneTasks, habits, archived) { id ->
+                    onGroup(id)
+                    onDismissMenu()
                 }
             }
         }
@@ -3910,14 +3989,41 @@ internal fun ScreenHeading(
 }
 
 @Composable
-private fun BoardHeading(label: String, count: Int, colors: TaskoColors) {
+private fun BoardHeading(label: String, count: Int, colors: TaskoColors, animateCount: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 5.dp).semantics { heading() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(label, color = colors.ink, fontFamily = Plex, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Text(count.toString(), color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+        RollingCount(count, colors.muted, TextStyle(fontFamily = Plex, fontSize = 13.sp, fontFeatureSettings = "tnum"), animateCount && !prefersReducedMotion())
+    }
+}
+
+@Composable
+private fun RollingCount(
+    count: Int,
+    color: Color,
+    style: TextStyle,
+    animate: Boolean,
+    modifier: Modifier = Modifier,
+    format: (Int) -> String = { it.toString() },
+) {
+    if (!animate) {
+        Text(format(count), color = color, style = style, modifier = modifier)
+        return
+    }
+    AnimatedContent(
+        targetState = count,
+        modifier = modifier.clipToBounds().clearAndSetSemantics { contentDescription = format(count) },
+        transitionSpec = {
+            val direction = if (targetState > initialState) 1 else -1
+            (slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it * direction } + fadeIn(tween(220))) togetherWith
+                (slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { -it * direction } + fadeOut(tween(180)))
+        },
+        label = "count",
+    ) { value ->
+        Text(format(value), color = color, style = style)
     }
 }
 
@@ -4043,7 +4149,6 @@ private fun StatsPage(model: TaskoModel, colors: TaskoColors, onBack: () -> Unit
         loading = false
     }
     LaunchedEffect(Unit) { load() }
-    BackHandler { onBack() }
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
         ScreenHeading("Statistics", null, colors, "Back", onBack, horizontalPadding = 0.dp)
         val data = stats
@@ -4138,7 +4243,7 @@ private fun ReminderSettings(colors: TaskoColors) {
     }
     val labels = Prefs.POSTPONE_CHOICES.map { Prefs.postponeLabel(it) }
     Text("Rings on this phone at the time you set, even when Tasko is closed.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
-    Text("Postpone rings again later. Won't do sets a task aside or archives a habit.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+    Text("Postpone rings again later. Won't do sets a task aside or mutes a habit's reminder for that day.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
     Text(Prefs.postponeAction(shorter), color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
     ChipRow(labels, Prefs.postponeLabel(shorter), colors.ink, colors.bg, colors) { label ->
         val minutes = Prefs.minutesForLabel(label) ?: return@ChipRow
@@ -4293,7 +4398,7 @@ private val TasksMark = glyph("Tasks", "M19,3H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2
 private val HabitsMark = glyph("Habits", "M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4l-2.35,2.35z")
 
 @Composable
-private fun prefersReducedMotion(): Boolean {
+internal fun prefersReducedMotion(): Boolean {
     val context = LocalContext.current
     return remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -4307,14 +4412,4 @@ private fun LazyItemScope.settle(reduce: Boolean): Modifier {
         placementSpec = tween(340, easing = FastOutSlowInEasing),
         fadeOutSpec = tween(140),
     )
-}
-
-@Composable
-private fun Chooser(open: Boolean, content: @Composable () -> Unit) {
-    val reduce = prefersReducedMotion()
-    AnimatedVisibility(
-        visible = open,
-        enter = if (reduce) fadeIn(snap()) else expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-        exit = if (reduce) fadeOut(snap()) else shrinkVertically(tween(180)) + fadeOut(tween(120)),
-    ) { content() }
 }

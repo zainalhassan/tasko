@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import type { Habit, Task } from "./api";
 import { Chevron } from "./icons";
 import { pulse } from "./gestures";
+import { Disclosure } from "./motion";
 import { daysBetween, monthCells, monthTitle, reducedMotion, shiftMonth, weekOffset, weekStart, weekdayLetter } from "./util";
 import { addDays, occursOn } from "../../shared/schedule.ts";
 
@@ -34,7 +35,7 @@ export function useMarks(open: Task[], done: Task[], habits: Habit[], day: strin
 const PAGES = 104;
 const BACK = 52;
 
-const WeekRail = memo(function WeekRail({ focus, day, marks, onPick }: { focus: string; day: string; marks: (date: string) => Mark; onPick: (date: string) => void }) {
+const WeekRail = memo(function WeekRail({ focus, day, marks, onPick, active }: { focus: string; day: string; marks: (date: string) => Mark; onPick: (date: string) => void; active: boolean }) {
   const anchor = useMemo(() => addDays(weekStart(day), -7 * BACK), [day]);
   const pageOf = (iso: string) => Math.max(0, Math.min(PAGES - 1, Math.floor(daysBetween(anchor, weekStart(iso)) / 7)));
   const ref = useRef<HTMLDivElement>(null);
@@ -43,12 +44,12 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick }: { focus: 
   const quiet = useRef(false);
   const settle = useRef<number | undefined>(undefined);
   const release = useRef<number | undefined>(undefined);
-  const latest = useRef({ focus, onPick, anchor });
-  latest.current = { focus, onPick, anchor };
+  const latest = useRef({ focus, onPick, anchor, active });
+  latest.current = { focus, onPick, anchor, active };
 
   useLayoutEffect(() => {
     const element = ref.current;
-    if (!element || element.clientWidth === 0) return;
+    if (!active || !element || element.clientWidth === 0) return;
     const next = pageOf(focus);
     setPage(next);
     const target = next * element.clientWidth;
@@ -64,7 +65,7 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick }: { focus: 
     }, mounted.current ? 480 : 60);
     mounted.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus]);
+  }, [focus, active]);
 
   useEffect(
     () => () => {
@@ -76,11 +77,12 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick }: { focus: 
 
   function onScroll() {
     const element = ref.current;
-    if (!element || quiet.current || element.clientWidth === 0) return;
+    if (!active || !element || quiet.current || element.clientWidth === 0) return;
     const current = Math.round(element.scrollLeft / element.clientWidth);
     setPage((value) => (value === current ? value : current));
     window.clearTimeout(settle.current);
     settle.current = window.setTimeout(() => {
+      if (!latest.current.active) return;
       const settled = Math.max(0, Math.min(PAGES - 1, Math.round(element.scrollLeft / Math.max(1, element.clientWidth))));
       const start = addDays(latest.current.anchor, settled * 7);
       const focused = latest.current.focus;
@@ -200,8 +202,10 @@ export function DayCalendar({
   onFocus: (date: string) => void;
 }) {
   const [month, setMonth] = useState(focus.slice(0, 7));
-  useEffect(() => {
-    if (!monthOpen) setMonth(focus.slice(0, 7));
+  const wasOpen = useRef(monthOpen);
+  useLayoutEffect(() => {
+    if (monthOpen && !wasOpen.current) setMonth(focus.slice(0, 7));
+    wasOpen.current = monthOpen;
   }, [focus, monthOpen]);
   useEffect(() => {
     if (!monthOpen) return;
@@ -213,11 +217,12 @@ export function DayCalendar({
   }, [monthOpen, onMonthClose]);
   return (
     <div className="calendar" data-open={monthOpen}>
-      {monthOpen ? (
+      <Disclosure open={monthOpen}>
         <MonthPanel month={month} focus={focus} day={day} marks={marks} onMonth={setMonth} onPick={onFocus} />
-      ) : (
-        <WeekRail focus={focus} day={day} marks={marks} onPick={onFocus} />
-      )}
+      </Disclosure>
+      <Disclosure open={!monthOpen}>
+        <WeekRail focus={focus} day={day} marks={marks} onPick={onFocus} active={!monthOpen} />
+      </Disclosure>
       <button
         type="button"
         className="cal-toggle"

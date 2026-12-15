@@ -5,6 +5,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -17,6 +24,66 @@ object Api {
     }
 
     fun deviceToday(): String = LocalDate.now().toString()
+
+    data class BoardRoster(
+        val open: List<TaskItem>,
+        val done: List<TaskItem>,
+        val wont: List<TaskItem>,
+        val deferred: List<TaskItem>,
+        val habits: List<HabitItem>,
+        val archived: List<HabitItem>,
+    )
+
+    fun board(base: String, today: String): BoardRoster? {
+        val json = try {
+            JSONObject(request(base, "GET", "/api/board${query("today" to today)}"))
+        } catch (error: ApiException) {
+            if (error.code == 404) return null
+            throw error
+        }
+        fun rows(key: String) = json.getJSONArray(key).let { items ->
+            List(items.length()) { items.getJSONObject(it) }
+        }
+        return BoardRoster(
+            rows("open").map(::task),
+            rows("done").map(::task),
+            rows("wont").map(::task),
+            rows("deferred").map(::task),
+            rows("habits").map(::habit),
+            rows("archived").map(::habit),
+        )
+    }
+
+    fun boardUpdates(base: String, token: String) = callbackFlow {
+        val connection = URL(base.trimEnd('/') + "/api/board/updates").openConnection() as HttpURLConnection
+        connection.connectTimeout = 4000
+        connection.readTimeout = 35_000
+        connection.instanceFollowRedirects = false
+        connection.setRequestProperty("accept", "text/event-stream")
+        connection.setRequestProperty("authorization", "Bearer $token")
+        val reader = launch {
+            try {
+                val code = connection.responseCode
+                if (code != 200) throw ApiException(code, "Board updates are unavailable.")
+                if (connection.contentType?.startsWith("text/event-stream") != true) throw IOException("Board updates are unavailable.")
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use { stream ->
+                    while (isActive) {
+                        val line = stream.readLine() ?: break
+                        if (line.trimEnd() == "data: refresh") trySend(Unit)
+                    }
+                }
+                close()
+            } catch (error: IOException) {
+                close(error)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        awaitClose {
+            reader.cancel()
+            connection.disconnect()
+        }
+    }.conflate().flowOn(Dispatchers.IO)
 
     fun register(base: String, username: String, email: String, password: String, displayName: String?, avatarJpeg: String?): AccountSession {
         val json = JSONObject(request(base, "POST", "/api/account", accountBody(username, email, password, displayName, avatarJpeg)))
@@ -132,6 +199,10 @@ object Api {
         return task(JSONObject(request(base, "PATCH", "/api/tasks/${encode(id)}", body)))
     }
 
+    fun updateTaskNote(base: String, id: String, notes: String?) {
+        request(base, "PATCH", "/api/tasks/${encode(id)}", JSONObject().put("notes", notes ?: JSONObject.NULL))
+    }
+
     fun stats(base: String): StatsPayload {
         val json = JSONObject(request(base, "GET", "/api/stats${query("today" to deviceToday())}"))
         val days = json.optJSONArray("days")?.let { rows ->
@@ -200,14 +271,18 @@ object Api {
         request(base, "DELETE", "/api/tasks/${encode(id)}")
     }
 
-    fun createHabit(base: String, title: String, projectId: String?, categoryId: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null, doneWhen: String = "anyone"): HabitItem {
+    fun createHabit(base: String, title: String, projectId: String?, categoryId: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null, doneWhen: String = "anyone", icon: String? = null): HabitItem {
         val body = habitBody(title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly, doneWhen)
         if (id != null) body.put("id", id)
+        if (icon != null) body.put("icon", icon)
         return habit(JSONObject(request(base, "POST", "/api/habits", body)))
     }
 
-    fun updateHabit(base: String, id: String, title: String, projectId: String?, categoryId: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, doneWhen: String? = null): HabitItem =
-        habit(JSONObject(request(base, "PATCH", "/api/habits/${encode(id)}${query("today" to deviceToday())}", habitBody(title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly, doneWhen))))
+    fun updateHabit(base: String, id: String, title: String, projectId: String?, categoryId: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, doneWhen: String? = null, icon: String? = null, setIcon: Boolean = false): HabitItem {
+        val body = habitBody(title, projectId, categoryId, priority, notes, repeat, remindAt, remindEarly, doneWhen)
+        if (setIcon) body.put("icon", icon ?: JSONObject.NULL)
+        return habit(JSONObject(request(base, "PATCH", "/api/habits/${encode(id)}${query("today" to deviceToday())}", body)))
+    }
 
     fun archiveHabit(base: String, id: String, archived: Boolean): HabitItem =
         habit(JSONObject(request(base, "PATCH", "/api/habits/${encode(id)}${query("today" to deviceToday())}", JSONObject().put("archived", archived))))
@@ -397,6 +472,7 @@ object Api {
         assignee = json.optJSONObject("assignee")?.let(::partner),
         partners = json.optJSONArray("partners")?.let { list -> List(list.length()) { partner(list.getJSONObject(it)) } } ?: emptyList(),
         subtasks = json.optJSONArray("subtasks")?.let { list -> List(list.length()) { task(list.getJSONObject(it)) } } ?: emptyList(),
+        checkedByMe = if (json.isNull("checkedByMe")) null else json.optBoolean("checkedByMe"),
         position = json.optInt("position", 0),
     )
 
@@ -420,6 +496,8 @@ object Api {
         position = json.optInt("position", 0),
         mine = json.optBoolean("mine", true),
         partners = json.optJSONArray("partners")?.let { list -> List(list.length()) { partner(list.getJSONObject(it)) } } ?: emptyList(),
+        checkedByMe = if (json.isNull("checkedByMe")) null else json.optBoolean("checkedByMe"),
+        icon = json.optStringOrNull("icon"),
     )
 
     private fun partner(json: JSONObject) = Partner(
@@ -428,6 +506,7 @@ object Api {
         name = json.optString("name", json.getString("username")),
         doneToday = json.optBoolean("doneToday"),
         streak = json.optInt("streak", 0),
+        removable = json.optBoolean("removable"),
     )
 
     private fun activityEvent(json: JSONObject) = ActivityEvent(
@@ -455,6 +534,7 @@ object Api {
         .put("dueOn", task.dueOn ?: JSONObject.NULL)
         .put("startOn", task.startOn ?: JSONObject.NULL)
         .put("done", task.done)
+        .put("checkedByMe", task.checkedByMe ?: JSONObject.NULL)
         .put("wontDo", task.wontDo)
         .put("doneWhen", task.doneWhen)
         .put("project", task.project?.let(::writeProject) ?: JSONObject.NULL)
@@ -473,6 +553,8 @@ object Api {
         .put("id", habit.id)
         .put("title", habit.title)
         .put("doneToday", habit.doneToday)
+        .put("checkedByMe", habit.checkedByMe ?: JSONObject.NULL)
+        .put("icon", habit.icon ?: JSONObject.NULL)
         .put("doneWhen", habit.doneWhen)
         .put("project", habit.project?.let(::writeProject) ?: JSONObject.NULL)
         .put("category", habit.category?.let(::writeCategory) ?: JSONObject.NULL)
@@ -509,4 +591,5 @@ object Api {
         .put("name", partner.name)
         .put("doneToday", partner.doneToday)
         .put("streak", partner.streak)
+        .put("removable", partner.removable)
 }

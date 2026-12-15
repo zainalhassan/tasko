@@ -128,12 +128,16 @@ object LocalStore {
     fun markTask(context: Context, id: String, done: Boolean) {
         val board = load(context) ?: return
         fun List<TaskItem>.mark(): List<TaskItem> = map { task ->
-            val self = if (task.id == id) task.copy(done = done) else task
-            self.copy(subtasks = task.subtasks.map { if (it.id == id) it.copy(done = done) else it })
+            val self = if (task.id == id) task.withCheck(done) else task
+            self.copy(subtasks = task.subtasks.map { if (it.id == id) it.withCheck(done) else it })
         }
-        val open = board.rosterOpen.mark().filter { !it.done }
-        val doneRows = board.rosterDone.mark().filter { it.done } + board.rosterOpen.mark().filter { it.id == id && done }
-        save(context, board.copy(tasks = board.tasks.mark(), rosterOpen = open, rosterDone = doneRows.distinctBy { it.id }, rosterDoneToday = board.rosterDoneToday.mark()))
+        val (finished, open) = (board.rosterOpen + board.rosterDone).distinctBy { it.id }.mark().partition { it.done }
+        save(context, board.copy(
+            tasks = board.tasks.mark(),
+            rosterOpen = open,
+            rosterDone = finished,
+            rosterDoneToday = finished.filter { it.dueOn == Api.deviceToday() },
+        ))
     }
 
     fun markTaskWontDo(context: Context, id: String) {
@@ -147,19 +151,6 @@ object LocalStore {
                 rosterOpen = board.rosterOpen.without(),
                 rosterDeferred = board.rosterDeferred.without(),
                 rosterWontDo = listOf(found) + board.rosterWontDo.without(),
-            ),
-        )
-    }
-
-    fun archiveHabitLocal(context: Context, id: String) {
-        val board = load(context) ?: return
-        val found = board.rosterHabits.find { it.id == id }?.copy(archived = true) ?: return
-        save(
-            context,
-            board.copy(
-                habits = board.habits.map { if (it.id == id) found else it },
-                rosterHabits = board.rosterHabits.filter { it.id != id },
-                rosterArchived = listOf(found) + board.rosterArchived.filter { it.id != id },
             ),
         )
     }
@@ -178,7 +169,7 @@ object LocalStore {
 
     fun markHabit(context: Context, id: String, done: Boolean) {
         val board = load(context) ?: return
-        fun List<HabitItem>.mark() = map { if (it.id == id) it.copy(doneToday = done, total = (it.total + if (done) 1 else -1).coerceAtLeast(0), streak = (it.streak + if (done) 1 else -1).coerceAtLeast(0)) else it }
+        fun List<HabitItem>.mark() = map { if (it.id == id) it.withCheck(done) else it }
         save(context, board.copy(habits = board.habits.mark(), rosterHabits = board.rosterHabits.mark()))
     }
 
@@ -194,14 +185,14 @@ object LocalStore {
                 project = task.project?.name ?: "",
                 category = task.category?.name ?: "",
                 color = task.project?.color ?: "#6B6560",
-                done = task.done,
+                done = task.checked,
             )
         }
         val habits = board.rosterHabits.filter { occursOn(it.repeat, date) }.map { habit ->
             WidgetHabit(
                 id = habit.id,
                 title = habit.title,
-                done = habit.doneToday && date == LocalDate.now().toString(),
+                done = habit.checked && date == LocalDate.now().toString(),
                 project = habit.project?.name ?: "",
                 category = habit.category?.name ?: "",
                 color = habit.project?.color ?: "#6B6560",
@@ -232,6 +223,7 @@ object LocalStore {
                 if (body.optBoolean("setAssignee") && text(body, "assigneeId") != saved.assignee?.id) throw java.io.IOException("The server ignored the assignee.")
             }
             "toggleTask" -> Api.toggleTask(base, body.getString("id"), body.getBoolean("done"))
+            "updateTaskNote" -> Api.updateTaskNote(base, body.getString("id"), text(body, "notes"))
             "wontTask" -> Api.wontDoTask(base, body.getString("id"), body.getBoolean("wontDo"))
             "deleteTask" -> Api.deleteTask(base, body.getString("id"))
             "createHabit" -> {
@@ -239,6 +231,7 @@ object LocalStore {
                     base, body.getString("title"), text(body, "projectId"), text(body, "categoryId"),
                     body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
                     id = text(body, "id"), doneWhen = text(body, "doneWhen") ?: "anyone",
+                    icon = text(body, "icon"),
                 )
                 if (text(body, "id") != null && saved.id != text(body, "id")) throw java.io.IOException("The server ignored the habit id.")
             }
@@ -246,6 +239,7 @@ object LocalStore {
                 base, body.getString("id"), body.getString("title"), text(body, "projectId"), text(body, "categoryId"),
                 body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
                 doneWhen = text(body, "doneWhen"),
+                icon = text(body, "icon"), setIcon = body.has("icon"),
             )
             "toggleHabit" -> Api.toggleHabit(base, body.getString("id"), body.getString("day"), body.getBoolean("done"))
             "deleteHabit" -> Api.deleteHabit(base, body.getString("id"))

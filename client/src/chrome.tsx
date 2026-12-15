@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Project, Task } from "./api";
 import { pulse } from "./gestures";
-import { Caret, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon } from "./icons";
+import { CalendarIcon, Caret, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon } from "./icons";
 import { daysBetween, plusMonth, shortDate, type MeterBand, type View } from "./util";
 import { addDays } from "../../shared/schedule.ts";
+import { Disclosure, MotionDialog, useExitValue } from "./motion";
 
 export function useDismiss(ref: RefObject<HTMLElement | null>, active: boolean, onClose: () => void) {
   const latest = useRef(onClose);
@@ -14,7 +15,11 @@ export function useDismiss(ref: RefObject<HTMLElement | null>, active: boolean, 
       if (!ref.current?.contains(event.target as Node)) latest.current();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") latest.current();
+      if (event.key === "Escape") {
+        const root = ref.current;
+        if (root?.contains(document.activeElement)) root.querySelector<HTMLButtonElement>("button[aria-expanded]")?.focus();
+        latest.current();
+      }
     };
     window.addEventListener("pointerdown", down);
     window.addEventListener("keydown", key);
@@ -32,6 +37,8 @@ export function TopBar({
   archive,
   completed,
   overflow,
+  showToday,
+  onToday,
   onSearch,
   onOverflow,
   onCloseOverflow,
@@ -45,6 +52,8 @@ export function TopBar({
   archive: boolean;
   completed: boolean;
   overflow: boolean;
+  showToday: boolean;
+  onToday: () => void;
   onSearch: () => void;
   onOverflow: () => void;
   onCloseOverflow: () => void;
@@ -56,6 +65,8 @@ export function TopBar({
 }) {
   const root = useRef<HTMLDivElement>(null);
   useDismiss(root, overflow, onCloseOverflow);
+  const showMenu = useExitValue(overflow ? true : null);
+  const todayButton = useExitValue(showToday ? true : null);
   const browse = !completed && !archive;
   const item = (label: string, action: () => void) => (
     <button
@@ -74,6 +85,18 @@ export function TopBar({
   return (
     <div className="topbar">
       <h1>{view === "habits" ? "Habits" : "Tasks"}</h1>
+      {todayButton && (
+        <button
+          type="button"
+          className="today-action"
+          aria-label="Back to today"
+          data-closing={!showToday ? "" : undefined}
+          inert={!showToday}
+          onClick={() => { pulse(); onToday(); }}
+        >
+          <span><CalendarIcon size={14} />Today</span>
+        </button>
+      )}
       <button type="button" className="icon-btn" aria-label="Search" onClick={onSearch}>
         <SearchIcon />
       </button>
@@ -81,8 +104,8 @@ export function TopBar({
         <button type="button" className="icon-btn" aria-label="More" aria-haspopup="menu" aria-expanded={overflow} data-on={overflow ? "" : undefined} onClick={onOverflow}>
           <MoreIcon />
         </button>
-        {overflow && (
-          <div className="menu right" role="menu">
+        {showMenu && (
+          <div className="menu right" role="menu" data-closing={!overflow ? "" : undefined} inert={!overflow}>
             {browse && item("Upcoming", onUpcoming)}
             {browse && item("Timeline", onTimeline)}
             {browse && item("Activity", onActivity)}
@@ -112,13 +135,15 @@ export function OverdueStrip({
   onWont: (task: Task) => void;
   onOpen: (task: Task) => void;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <details className="overdue">
-      <summary className="overdue-head">
+    <section className="overdue" data-open={open || undefined}>
+      <button type="button" className="overdue-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>Overdue</span>
         <strong>{tasks.length}</strong>
         <span className="overdue-indicator" aria-hidden="true" />
-      </summary>
+      </button>
+      <Disclosure open={open}>
       <ul>
         {tasks.map((task) => {
           const days = daysBetween(task.dueOn ?? day, day);
@@ -139,23 +164,19 @@ export function OverdueStrip({
           );
         })}
       </ul>
-    </details>
+      </Disclosure>
+    </section>
   );
 }
 
 export function PostponeDialog({ task, day, onPick, onClose }: { task: Task | null; day: string; onPick: (task: Task, dueOn: string) => void; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [picking, setPicking] = useState(false);
   const [date, setDate] = useState(addDays(day, 1));
   useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (task && !element.open) {
+    if (task) {
       setPicking(false);
       setDate(addDays(day, 1));
-      element.showModal();
     }
-    if (!task && element.open) element.close();
   }, [task, day]);
   const choices: Array<[string, string]> = [
     ["Tomorrow", addDays(day, 1)],
@@ -164,31 +185,32 @@ export function PostponeDialog({ task, day, onPick, onClose }: { task: Task | nu
     ["Next month", plusMonth(day, 1)],
   ];
   return (
-    <dialog className="confirm postpone" ref={dialog} onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
-      {task && (
+    <MotionDialog value={task} className="confirm postpone" label="Postpone" onClose={onClose}>
+      {(shown) => (
         <div>
           <h2>Postpone till</h2>
-          <p className="postpone-task">{task.title}</p>
-          {!picking ? (
-            <>
+          <p className="postpone-task">{shown.title}</p>
+          <Disclosure open={!picking}>
+            <div>
               {choices.map(([label, due]) => (
-                <button key={label} type="button" className="choice" onClick={() => { pulse(12); onPick(task, due); }}>
+                <button key={label} type="button" className="choice" onClick={() => { pulse(12); onPick(shown, due); }}>
                   <span>{label}</span>
                   <span className="when">{shortDate(due)}</span>
                 </button>
               ))}
               <button type="button" className="choice pick" onClick={() => setPicking(true)}>Pick a date</button>
-            </>
-          ) : (
+            </div>
+          </Disclosure>
+          <Disclosure open={picking}>
             <div className="pick-row">
               <input className="field" type="date" aria-label="Postpone to" min={addDays(day, 0)} value={date} onChange={(event) => setDate(event.target.value)} />
-              <button type="button" className="add-pill" disabled={!date || date < day} onClick={() => onPick(task, date)}>Set</button>
+              <button type="button" className="add-pill" disabled={!date || date < day} onClick={() => onPick(shown, date)}>Set</button>
             </div>
-          )}
-          <button type="button" className="cancel" onClick={() => (picking ? setPicking(false) : dialog.current?.close())}>{picking ? "Back" : "Cancel"}</button>
+          </Disclosure>
+          <button type="button" className="cancel" onClick={() => (picking ? setPicking(false) : onClose())}>{picking ? "Back" : "Cancel"}</button>
         </div>
       )}
-    </dialog>
+    </MotionDialog>
   );
 }
 
@@ -212,20 +234,39 @@ export function GroupMeter({ bands }: { bands: MeterBand[] }) {
   );
 }
 
+export function RollingCount({ value, animate = true }: { value: number; animate?: boolean }) {
+  const last = useRef(value);
+  const [from, setFrom] = useState<number>();
+  useLayoutEffect(() => {
+    const previous = last.current;
+    last.current = value;
+    if (previous !== value) {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      setFrom(animate && !reduce ? previous : undefined);
+    }
+  }, [value, animate]);
+
+  if (!animate || from === undefined || from === value) return value;
+  return (
+    <span className="rolling-count" data-direction={value > from ? "up" : "down"} key={`${from}:${value}`}>
+      <span className="rolling-count-out" aria-hidden="true">{from}</span>
+      <span className="rolling-count-in" onAnimationEnd={() => setFrom(undefined)}>{value}</span>
+    </span>
+  );
+}
+
 export function DayPulse({
   title,
   summary,
   showMeter,
   bands,
-  jumpToday,
-  onToday,
+  countKey,
 }: {
   title: string;
   summary: string;
   showMeter: boolean;
   bands: MeterBand[];
-  jumpToday: boolean;
-  onToday: () => void;
+  countKey?: string;
 }) {
   const total = bands.reduce((sum, band) => sum + band.total, 0);
   const done = bands.reduce((sum, band) => sum + band.done, 0);
@@ -236,15 +277,12 @@ export function DayPulse({
       <div className="pulse-row">
         <div className="pulse-copy">
           <p className="pulse-title" key={title}>{title}</p>
-          {(caption || jumpToday) && <div className="pulse-caption">
-            {caption && <span data-clear={clear ? "" : undefined}>{caption}</span>}
-            {jumpToday && <button type="button" onClick={onToday}>Today</button>}
-          </div>}
+          {caption && <div className="pulse-caption"><span data-clear={clear ? "" : undefined}>{caption}</span></div>}
         </div>
         {showMeter && total > 0 && (
           <p className="pulse-count">
-            <strong>{done}</strong>
-            <span> / {total}</span>
+            <strong><RollingCount key={countKey} value={done} animate={countKey !== undefined} /></strong>
+            <span> / <RollingCount key={countKey} value={total} animate={countKey !== undefined} /></span>
           </p>
         )}
       </div>
@@ -274,6 +312,7 @@ export function GroupChip({
 }) {
   const root = useRef<HTMLDivElement>(null);
   useDismiss(root, open, onClose);
+  const showMenu = useExitValue(open ? true : null);
   const current = groups.find((project) => project.id === group);
   const label = group === "inbox" ? "Inbox" : current?.name ?? "All";
   const options: Array<{ id: string; label: string; color?: string }> = [
@@ -288,8 +327,8 @@ export function GroupChip({
         <span className="name">{label}</span>
         <Caret />
       </button>
-      {open && (
-        <div className="menu left wide" role="listbox" aria-label="Groups">
+      {showMenu && (
+        <div className="menu left wide" role="listbox" aria-label="Groups" data-closing={!open ? "" : undefined} inert={!open}>
           {options.map((option) => (
             <button
               key={option.id}
@@ -348,6 +387,7 @@ export function AddBar({
   onPlace: (groupId: string | null) => void;
 }) {
   const [aiming, setAiming] = useState(false);
+  const showPicker = useExitValue(aiming ? true : null);
   const [hover, setHover] = useState<string | null>(null);
   const press = useRef<{ x: number; y: number; timer: number | null; long: boolean } | null>(null);
   const suppress = useRef(false);
@@ -379,10 +419,10 @@ export function AddBar({
 
   return (
     <div className="addwrap">
-      {aiming && (
+      {showPicker && (
         <>
-          <div className="aim-scrim" />
-          <div className="aim" role="listbox" aria-label="Add to group">
+          <div className="aim-scrim" data-closing={!aiming ? "" : undefined} />
+          <div className="aim" role="listbox" aria-label="Add to group" data-closing={!aiming ? "" : undefined} inert={!aiming}>
             <p>Release on a group</p>
             <div className="aim-list">
               {groups.map((project) => (
@@ -464,20 +504,21 @@ export function Snackbar({ snack, onDismiss }: { snack: Snack | null; onDismiss:
     const timer = window.setTimeout(onDismiss, 4200);
     return () => window.clearTimeout(timer);
   }, [snack, onDismiss]);
-  if (!snack) return null;
+  const shown = useExitValue(snack);
+  if (!shown) return null;
   return (
-    <div className="snack" role="status" key={snack.id}>
-      <span>{snack.message}</span>
-      {snack.action && (
+    <div className="snack" role="status" key={shown.id} data-closing={!snack ? "" : undefined} inert={!snack}>
+      <span>{shown.message}</span>
+      {shown.action && (
         <button
           type="button"
           onClick={() => {
-            const run = snack.action!.run;
+            const run = shown.action!.run;
             onDismiss();
             run();
           }}
         >
-          {snack.action.label}
+          {shown.action.label}
         </button>
       )}
     </div>
@@ -487,7 +528,7 @@ export function Snackbar({ snack, onDismiss }: { snack: Snack | null; onDismiss:
 export function Page({ title, caption, onClose, children }: { title: string; caption: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) onClose();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);

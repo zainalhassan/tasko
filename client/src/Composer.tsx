@@ -2,6 +2,10 @@ import { useState } from "react";
 import { api, today, type Habit, type Priority, type Project, type Task } from "./api";
 import { omit, parse, type Kind, type MarkField } from "../../shared/parse.ts";
 import { addDays, daysOf, earlyLabel, onOrAfter, priorityLabel, REMIND_EARLY, remindLabel, repeatFromDays, repeatLabel } from "../../shared/schedule.ts";
+import { habitIcons } from "../../shared/habit-icons.ts";
+import { HabitIcon } from "./icons";
+import { isChecked, SharedPanel } from "./shared-completion";
+import { Disclosure } from "./motion";
 
 type Hold = {
   date?: string | null;
@@ -43,15 +47,17 @@ export function Composer({
   anchorDay?: string;
   defaultProjectId: string | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: () => Promise<void>;
 }) {
   const day = today();
   const [text, setText] = useState(task?.title ?? habit?.title ?? "");
   const [hold, setHold] = useState<Hold>({});
   const [details, setDetails] = useState(false);
-  const [panel, setPanel] = useState<"date" | "priority" | "group" | "remind" | null>(null);
+  const [panel, setPanel] = useState<"date" | "priority" | "group" | "remind" | "icon" | null>(null);
+  const [icon, setIcon] = useState<string | null | undefined>(undefined);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pendingChecks, setPendingChecks] = useState<Record<string, boolean>>({});
   const kept = (key: keyof Hold) => Object.prototype.hasOwnProperty.call(hold, key);
   const leaning = parse(text, { today: day, prefer: task ? "task" : habit ? "habit" : prefer });
   const kind: Kind = kept("kind") ? hold.kind! : leaning.kind;
@@ -89,6 +95,7 @@ export function Composer({
   const schedule = kind === "habit" ? repeat ?? "daily" : repeat;
   const title = draft.title;
   const project = allowed.find((item) => item.id === projectId) ?? null;
+  const activeIcon = icon === undefined ? habit?.icon ?? null : icon;
 
   function keep(patch: Hold, fields: MarkField[] = []) {
     if (fields.length) setText(omit(text, draft.marks, fields));
@@ -103,6 +110,24 @@ export function Composer({
     keep({ repeat: rule, kind: rule ? kind : "task" }, ["repeat"]);
   }
 
+  async function toggleSubtask(step: Task) {
+    if (pendingChecks[step.id] !== undefined) return;
+    const checked = !isChecked(step);
+    setPendingChecks((current) => ({ ...current, [step.id]: checked }));
+    try {
+      await api.toggleTask(step.id, checked);
+      await onSaved();
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Couldn't update the subtask.");
+    } finally {
+      setPendingChecks((current) => {
+        const next = { ...current };
+        delete next[step.id];
+        return next;
+      });
+    }
+  }
+
   async function save() {
     if (!title || busy) return;
     setBusy(true);
@@ -115,6 +140,7 @@ export function Composer({
           categoryId: habit?.category?.id ?? null,
           priority,
           notes: notes.trim() ? notes.trim() : null,
+          icon,
           repeat: schedule ?? "daily",
           remindAt,
           remindEarly,
@@ -137,7 +163,7 @@ export function Composer({
         if (task) await api.updateTask(task.id, body);
         else await api.createTask(body);
       }
-      onSaved();
+      void onSaved();
       onClose();
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : "Can't reach Tasko.");
@@ -148,7 +174,7 @@ export function Composer({
   const dateText = dateSummary(kind, dueOn, schedule, day);
   const priorityText = priorityLabel(priority);
   const remindText = remindLabel(remindAt, remindEarly);
-  const open = (next: "date" | "priority" | "group" | "remind") => setPanel(panel === next ? null : next);
+  const open = (next: NonNullable<typeof panel>) => setPanel(panel === next ? null : next);
 
   function chooseReminder(early: number | null) {
     if (early == null) {
@@ -188,7 +214,7 @@ export function Composer({
           aria-label="What do you want to do?"
           placeholder="Buy milk tomorrow, or shower every day"
           value={text}
-          autoFocus
+          autoFocus={!task && !habit}
           rows={2}
           maxLength={500}
           onChange={(event) => setText(event.target.value)}
@@ -200,12 +226,25 @@ export function Composer({
           }}
         />
       </label>
+      {task && <SharedPanel item={task} />}
+      {(task?.subtasks?.length ?? 0) > 0 && (
+        <ul className="composer-subtasks" aria-label="Subtasks">
+          {task?.subtasks?.map((step) => (
+            <li key={step.id}>
+              <label>
+                <input type="checkbox" checked={pendingChecks[step.id] ?? isChecked(step)} disabled={pendingChecks[step.id] !== undefined} onChange={() => void toggleSubtask(step)} />
+                <span>{step.title}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="props">
         <button type="button" className="prop" aria-expanded={panel === "date"} onClick={() => open("date")}>
           <span>When</span>
           <strong data-tone={dateText === "Date" ? undefined : "date"}>{dateText === "Date" ? "Anytime" : dateText}</strong>
         </button>
-        {panel === "date" && (
+        <Disclosure open={panel === "date"}>
           <div className="chooser">
             <p className="chooser-label">Date</p>
             <div className="pills">
@@ -237,7 +276,7 @@ export function Composer({
               ))}
             </div>
           </div>
-        )}
+        </Disclosure>
         <button type="button" className="prop" aria-expanded={panel === "group"} onClick={() => open("group")}>
           <span>Group</span>
           <strong data-tone="group">
@@ -245,7 +284,7 @@ export function Composer({
             {project?.name ?? "Inbox"}
           </strong>
         </button>
-        {panel === "group" && (
+        <Disclosure open={panel === "group"}>
           <div className="chooser">
             <div className="pills">
               <button type="button" className="pill" aria-pressed={projectId == null} onClick={() => keep({ group: null }, ["group"])}>Inbox</button>
@@ -257,6 +296,24 @@ export function Composer({
               ))}
             </div>
           </div>
+        </Disclosure>
+        {kind === "habit" && (
+          <>
+            <button type="button" className="prop" aria-expanded={panel === "icon"} onClick={() => open("icon")}>
+              <span>Icon</span>
+              <strong>{habitIcons.find((choice) => choice.id === activeIcon)?.label ?? "None"}</strong>
+            </button>
+            <Disclosure open={panel === "icon"}>
+              <div className="habit-icon-picker" role="group" aria-label="Habit icon">
+                {habitIcons.map((choice) => (
+                  <button key={choice.id ?? "none"} type="button" aria-pressed={choice.id === activeIcon} onClick={() => { setIcon(choice.id); setPanel(null); }}>
+                    <HabitIcon id={choice.id} />
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+            </Disclosure>
+          </>
         )}
       </div>
       <button type="button" className="edit-details" aria-expanded={details} aria-controls="editor-details"
@@ -266,7 +323,7 @@ export function Composer({
         }}>
         {details ? "Hide details" : "More details"}
       </button>
-      <div id="editor-details" hidden={!details}>
+      <Disclosure id="editor-details" open={details}>
       <textarea
         className="notes"
         aria-label="Description"
@@ -281,7 +338,7 @@ export function Composer({
           <span>Priority</span>
           <strong data-tone={priority ? `pri-${priority}` : undefined}>{priorityText ?? "None"}</strong>
         </button>
-        {panel === "priority" && (
+        <Disclosure open={panel === "priority"}>
           <div className="chooser">
             <div className="pills">
               {([0, 1, 2, 3] as Priority[]).map((value) => (
@@ -291,12 +348,12 @@ export function Composer({
               ))}
             </div>
           </div>
-        )}
+        </Disclosure>
         <button type="button" className="prop" aria-expanded={panel === "remind"} onClick={() => open("remind")}>
           <span>Remind</span>
           <strong data-tone={remindText ? "remind" : undefined}>{remindText ?? "None"}</strong>
         </button>
-        {panel === "remind" && (
+        <Disclosure open={panel === "remind"}>
           <div className="chooser">
             <input
               className="field"
@@ -322,9 +379,9 @@ export function Composer({
             </div>
             <p className="note">Notifies while Tasko is open.</p>
           </div>
-        )}
+        </Disclosure>
       </div>
-      </div>
+      </Disclosure>
       {message && <p className="sheet-error" role="status">{message}</p>}
       </div>
       <div className="composer-foot">
@@ -336,7 +393,7 @@ export function Composer({
             onClick={() => {
               const remove = task ? api.deleteTask(task.id) : api.deleteHabit(habit!.id);
               void remove.then(() => {
-                onSaved();
+                void onSaved();
                 onClose();
               }).catch((reason) => setMessage(reason instanceof Error ? reason.message : "Couldn’t delete this entry."));
             }}

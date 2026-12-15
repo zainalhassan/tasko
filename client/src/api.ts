@@ -2,8 +2,11 @@ export type GroupKind = "task" | "habit";
 export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; mine?: boolean };
 export type Category = { id: string; name: string; color: string };
 export type Priority = 0 | 1 | 2 | 3;
+type CompletionMode = "anyone" | "everyone" | "each";
+export type Partner = { id: string; name: string; username: string; doneToday: boolean; streak: number };
+type SharedCheck = { doneWhen?: CompletionMode; checkedByMe?: boolean; partners?: Partner[] };
 
-export type Task = {
+export type Task = SharedCheck & {
   id: string;
   title: string;
   dueOn: string | null;
@@ -18,6 +21,7 @@ export type Task = {
   remindEarly: number | null;
   project: Project | null;
   category: Category | null;
+  subtasks?: Task[];
 };
 export type TaskStatus = "open" | "done" | "wontdo" | "deferred";
 export type TaskPatch = Partial<ItemBody> & { startOn?: string | null; wontDo?: boolean; done?: boolean };
@@ -66,7 +70,7 @@ export type ActivityEvent = {
   actor: Actor;
 };
 export type SearchHit = { tasks: Task[]; habits: Habit[] };
-export type Habit = {
+export type Habit = SharedCheck & {
   id: string;
   title: string;
   doneToday: boolean;
@@ -83,6 +87,17 @@ export type Habit = {
   total: number;
   project: Project | null;
   category: Category | null;
+  icon?: string | null;
+  mine?: boolean;
+};
+
+export type BoardRoster = {
+  open: Task[];
+  done: Task[];
+  wont: Task[];
+  deferred: Task[];
+  habits: Habit[];
+  archived: Habit[];
 };
 
 export type ItemBody = {
@@ -91,6 +106,7 @@ export type ItemBody = {
   categoryId?: string | null;
   dueOn?: string | null;
   priority: Priority;
+  icon?: string | null;
   notes: string | null;
   repeat: string | null;
   remindAt?: string | null;
@@ -106,6 +122,12 @@ export function today(): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit, authenticated = true): Promise<T> {
   const token = authenticated ? sessionToken : undefined;
   const headers = new Headers(init?.headers);
@@ -117,8 +139,75 @@ async function request<T>(path: string, init?: RequestInit, authenticated = true
   if (res.status === 401 && token && token === sessionToken) window.dispatchEvent(new Event(SESSION_EXPIRED));
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Can't reach Tasko.");
+  if (!res.ok) throw new ApiError(res.status, typeof data.error === "string" ? data.error : "Can't reach Tasko.");
   return data as T;
+}
+
+export async function watchBoardUpdates(token: string, signal: AbortSignal, onRefresh: () => void) {
+  let retryMs = 1_000;
+  while (!signal.aborted) {
+    const connection = new AbortController();
+    const disconnect = () => connection.abort();
+    signal.addEventListener("abort", disconnect, { once: true });
+    let timeout: number | undefined;
+    const renewTimeout = () => {
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(disconnect, 35_000);
+    };
+    try {
+      renewTimeout();
+      const response = await fetch("/api/board/updates", {
+        headers: { accept: "text/event-stream", authorization: `Bearer ${token}`, "x-tasko-client": "pwa" },
+        cache: "no-store",
+        signal: connection.signal,
+      });
+      if (response.status === 401) {
+        if (token === sessionToken && !signal.aborted) window.dispatchEvent(new Event(SESSION_EXPIRED));
+        return;
+      }
+      if (response.ok && response.body && response.headers.get("content-type")?.startsWith("text/event-stream")) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffered = "";
+        try {
+          while (!signal.aborted) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            renewTimeout();
+            const lines = (buffered + decoder.decode(value, { stream: true })).split("\n");
+            buffered = lines.pop() ?? "";
+            if (buffered.length > 1024) break;
+            for (const line of lines) {
+              if (line.trimEnd() === "data: refresh" && !signal.aborted) {
+                retryMs = 1_000;
+                onRefresh();
+              }
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+    } catch {
+      // A dropped connection falls back to the normal board request while it reconnects.
+    } finally {
+      window.clearTimeout(timeout);
+      signal.removeEventListener("abort", disconnect);
+      disconnect();
+    }
+    if (signal.aborted) return;
+    onRefresh();
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        window.clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      const timer = window.setTimeout(finish, retryMs);
+      signal.addEventListener("abort", finish, { once: true });
+    });
+    retryMs = Math.min(retryMs * 2, 30_000);
+  }
 }
 
 function send(method: string, body?: unknown): RequestInit {
@@ -139,6 +228,10 @@ function query(params: Record<string, string | undefined>): string {
 }
 
 export const api = {
+  board: () => request<BoardRoster>(`/api/board${query({ today: today() })}`).catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 404) return undefined;
+    throw error;
+  }),
   register: (body: { username: string; email: string; password: string; displayName?: string }) =>
     request<AccountSession>("/api/account", send("POST", body), false),
   login: (username: string, password: string) =>
@@ -168,7 +261,7 @@ export const api = {
   activity: (before?: number) => request<ActivityEvent[]>(`/api/activity${query({ limit: "40", before: before ? String(before) : undefined })}`),
   itemActivity: (ref: { taskId?: string; habitId?: string }) => request<ActivityEvent[]>(`/api/activity/item${query(ref)}`),
   postNote: (body: string, ref: { taskId?: string; habitId?: string }) => request<ActivityEvent>("/api/activity", send("POST", { body, ...ref })),
-  toggleTask: (id: string) => request<Task>(`/api/tasks/${id}/toggle`, send("POST", { today: today() })),
+  toggleTask: (id: string, done?: boolean) => request<Task>(`/api/tasks/${id}/toggle`, send("POST", { today: today(), done })),
   deleteTask: (id: string) => request<void>(`/api/tasks/${id}`, send("DELETE")),
   habits: (filter: { projectId?: string; categoryId?: string; status: string; archived?: boolean }) =>
     request<Habit[]>(
@@ -184,6 +277,6 @@ export const api = {
   updateHabit: (id: string, body: ItemBody) => request<Habit>(`/api/habits/${id}`, send("PATCH", body)),
   archiveHabit: (id: string, archived: boolean) => request<Habit>(`/api/habits/${id}`, send("PATCH", { archived })),
   habitMarks: (id: string) => request<{ days: string[] }>(`/api/habits/${id}/marks`),
-  toggleHabit: (id: string, day = today()) => request<Habit>(`/api/habits/${id}/toggle`, send("POST", { day })),
+  toggleHabit: (id: string, day = today(), done?: boolean) => request<Habit>(`/api/habits/${id}/toggle`, send("POST", { day, done })),
   deleteHabit: (id: string) => request<void>(`/api/habits/${id}`, send("DELETE")),
 };

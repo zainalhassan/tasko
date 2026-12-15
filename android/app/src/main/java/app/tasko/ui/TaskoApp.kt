@@ -44,12 +44,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RippleConfiguration
+import androidx.compose.material3.RippleDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -136,6 +140,9 @@ fun TaskoApp() {
             }
         }
     }
+    LaunchedEffect(lifecycle, model) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.watchBoardUpdates() }
+    }
     DisposableEffect(context, model) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -174,6 +181,17 @@ fun TaskoApp() {
         error = colors.danger,
         onError = colors.onAccent,
     )
+    val rippleConfiguration = remember {
+        val defaults = RippleDefaults.RippleAlpha
+        RippleConfiguration(
+            rippleAlpha = RippleAlpha(
+                draggedAlpha = defaults.draggedAlpha,
+                focusedAlpha = defaults.focusedAlpha,
+                hoveredAlpha = defaults.hoveredAlpha,
+                pressedAlpha = 0f,
+            ),
+        )
+    }
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -186,6 +204,7 @@ fun TaskoApp() {
         Surface(modifier = Modifier.fillMaxSize(), color = colors.bg) {
             val swipeScope = rememberCoroutineScope()
             CompositionLocalProvider(
+                LocalRippleConfiguration provides rippleConfiguration,
                 LocalSwipes provides SwipeConfig(model.state.swipeStart, model.state.swipeEnd) { id ->
                     swipeScope.launch { model.setTaskWontDo(id, true) }
                 },
@@ -666,7 +685,7 @@ private fun taskRank(task: TaskItem, day: String): Int {
 @Composable
 private fun TaskRow(task: TaskItem, colors: TaskoColors, showProject: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)) {
-        Check(task.done, colors.task, colors.onTask, onToggle)
+        Check(task.checked, colors.task, colors.onTask, onToggle)
         Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 10.dp)) {
             Text(
                 task.title,
@@ -684,7 +703,7 @@ private fun TaskRow(task: TaskItem, colors: TaskoColors, showProject: Boolean, o
 @Composable
 private fun HabitRow(habit: HabitItem, colors: TaskoColors, onToggle: () -> Unit, onOpen: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)) {
-        Check(habit.doneToday, colors.habit, colors.onAccent, onToggle)
+        Check(habit.checked, colors.habit, colors.onAccent, onToggle)
         Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 10.dp)) {
             Text(
                 habit.title,

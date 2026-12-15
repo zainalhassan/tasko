@@ -21,6 +21,7 @@ import {
   type Task,
 } from "./db.ts";
 import { addDays, habitStats, nextAfter, normalizeClock, normalizeEarly, normalizeRepeat, occursOn } from "../../shared/schedule.ts";
+import { habitIcons } from "../../shared/habit-icons.ts";
 
 type Row = Record<string, unknown>;
 
@@ -53,6 +54,7 @@ function mapTask(row: Row): Task {
     done: Number(row.done) === 1,
     wontDo: Number(row.wont_do) === 1,
     doneWhen: normalizeDoneWhen(row.done_when, "anyone") ?? "anyone",
+    checkedByMe: false,
     priority: Number(row.priority) || 0,
     notes: row.notes == null || row.notes === "" ? null : String(row.notes),
     repeat: row.repeat == null || row.repeat === "" ? null : String(row.repeat),
@@ -99,6 +101,8 @@ function mapHabit(row: Row): Habit {
     title: String(row.title),
     doneToday: Number(row.done_today) === 1,
     doneWhen: normalizeDoneWhen(row.done_when, "anyone") ?? "anyone",
+    checkedByMe: Number(row.done_today) === 1,
+    icon: typeof row.icon === "string" && habitIconIds.has(row.icon) ? row.icon : null,
     priority: Number(row.priority) || 0,
     notes: row.notes == null || row.notes === "" ? null : String(row.notes),
     repeat: row.repeat == null || row.repeat === "" ? "daily" : String(row.repeat),
@@ -152,7 +156,7 @@ const TASK_SELECT = `
 `;
 
 const HABIT_SELECT = `
-  SELECT h.id, h.title, h.priority, h.notes, h.repeat, h.remind_at, h.remind_early, h.archived, h.created_at, h.position, h.owner_id, h.done_when,
+  SELECT h.id, h.title, h.priority, h.notes, h.icon, h.repeat, h.remind_at, h.remind_early, h.archived, h.created_at, h.position, h.owner_id, h.done_when,
          p.id AS project_id, p.name AS project_name, p.kind AS project_kind, p.color AS project_color, p.position AS project_position, p.owner_id AS project_owner_id,
          c.id AS category_id, c.name AS category_name, c.color AS category_color,
          CASE WHEN m.habit_id IS NULL THEN 0 ELSE 1 END AS done_today
@@ -165,6 +169,14 @@ const HABIT_SELECT = `
 function readDay(value: string | undefined): string | null {
   const day = value && value.length > 0 ? value : todayUtc();
   return isDate(day) ? day : null;
+}
+
+const habitIconIds = new Set(habitIcons.map((icon) => icon.id));
+
+function readHabitIcon(body: Record<string, unknown> | null, fallback: string | null): string | null | false {
+  if (!body || !("icon" in body)) return fallback;
+  if (body.icon === null) return null;
+  return typeof body.icon === "string" && habitIconIds.has(body.icon) ? body.icon : false;
 }
 
 async function readJson(c: { req: { json: () => Promise<unknown> } }): Promise<Record<string, unknown> | null> {
@@ -228,6 +240,18 @@ function readReminder(
 export function createApp(db: DatabaseSync) {
   const app = new Hono();
   app.use("/api/*", cors({ origin: "*" }));
+  const boardListeners = new Map<string, Set<() => void>>();
+
+  function publishCompletion(kind: "task" | "habit", id: string) {
+    if (boardListeners.size === 0) return;
+    const visibility = kind === "task" ? seeTask : seeHabit;
+    const table = kind === "task" ? "tasks" : "habits";
+    const readable = db.prepare(`SELECT 1 FROM ${table} item WHERE item.id = ? AND ${visibility("item", "").sql}`);
+    for (const [userId, listeners] of boardListeners) {
+      if (!readable.get(id, ...visibility("item", userId).params)) continue;
+      for (const notify of listeners) notify();
+    }
+  }
 
   function seeProject(alias: string, userId: string) {
     return {
@@ -426,6 +450,63 @@ export function createApp(db: DatabaseSync) {
       .get(tokenHash(token)) as Row | undefined;
     return row ?? null;
   }
+
+  app.get("/api/board/updates", (c) => {
+    const token = bearer(c.req.header("authorization"));
+    const session = db.prepare("SELECT user_id FROM sessions WHERE token_hash = ?");
+    const hash = token ? tokenHash(token) : "";
+    const account = token ? session.get(hash) : undefined;
+    if (!account) return c.json({ error: "Sign in to receive board updates." }, 401);
+    const userId = String(account.user_id);
+    const signal = c.req.raw.signal;
+    const encoder = new TextEncoder();
+    const refresh = encoder.encode("data: refresh\n\n");
+    const heartbeat = encoder.encode(": heartbeat\n\n");
+    const listeners = boardListeners.get(userId) ?? new Set<() => void>();
+    let cleanup = () => {};
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        let closed = false;
+        function send(data: Uint8Array) {
+          if (closed) return;
+          if (!session.get(hash) || (controller.desiredSize ?? 0) <= 0) {
+            stop();
+            return;
+          }
+          controller.enqueue(data);
+        }
+        const notify = () => send(refresh);
+        const timer = setInterval(() => send(heartbeat), 15_000);
+        function stop() {
+          cleanup();
+          controller.close();
+        }
+        cleanup = () => {
+          if (closed) return;
+          closed = true;
+          clearInterval(timer);
+          signal.removeEventListener("abort", stop);
+          listeners.delete(notify);
+          if (listeners.size === 0) boardListeners.delete(userId);
+        };
+        listeners.add(notify);
+        boardListeners.set(userId, listeners);
+        signal.addEventListener("abort", stop, { once: true });
+        if (signal.aborted) stop();
+        else notify();
+      },
+      cancel() {
+        cleanup();
+      },
+    }, { highWaterMark: 8 });
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      },
+    });
+  });
 
   function issueSession(row: Row) {
     const token = randomBytes(32).toString("base64url");
@@ -694,8 +775,13 @@ export function createApp(db: DatabaseSync) {
     const groupShares = projectIds.length
       ? (db.prepare(`SELECT project_id, user_id FROM group_shares WHERE project_id IN (${projectIds.map(() => "?").join(",")})`).all(...projectIds) as Row[])
       : [];
+    const marksByTask = Map.groupBy(marks, (mark) => String(mark.task_id));
+    const sharesByProject = Map.groupBy(groupShares, (share) => String(share.project_id));
     const wanted = new Set<string>();
-    for (const row of rows) if (row.owner_id) wanted.add(String(row.owner_id));
+    for (const row of rows) {
+      if (row.owner_id) wanted.add(String(row.owner_id));
+      if (row.project_owner_id) wanted.add(String(row.project_owner_id));
+    }
     for (const share of groupShares) wanted.add(String(share.user_id));
     const people = loadPeople(wanted);
     return tasks.map((task, index) => {
@@ -703,10 +789,11 @@ export function createApp(db: DatabaseSync) {
       const owner = row.owner_id == null ? "" : String(row.owner_id);
       const memberIds = new Set<string>();
       if (owner) memberIds.add(owner);
-      for (const share of groupShares) if (row.project_id != null && String(share.project_id) === String(row.project_id)) memberIds.add(String(share.user_id));
+      if (row.project_owner_id) memberIds.add(String(row.project_owner_id));
+      for (const share of sharesByProject.get(String(row.project_id)) ?? []) memberIds.add(String(share.user_id));
       if (memberIds.size === 0) memberIds.add(userId);
       const marked = new Set(
-        marks.filter((mark) => String(mark.task_id) === task.id).map((mark) => String(mark.user_id)),
+        (marksByTask.get(task.id) ?? []).map((mark) => String(mark.user_id)),
       );
       const mine = marked.has(userId);
       const any = marked.size > 0 || (task.doneWhen === "anyone" && task.done && marked.size === 0);
@@ -721,6 +808,7 @@ export function createApp(db: DatabaseSync) {
       return {
         ...task,
         done: rollupDone(task.doneWhen, mine, any, memberIds.size > 0 && all),
+        checkedByMe: mine || (task.doneWhen === "anyone" && task.done && marked.size === 0),
         partners,
       };
     });
@@ -765,22 +853,32 @@ export function createApp(db: DatabaseSync) {
     const groupShares = projectIds.length
       ? (db.prepare(`SELECT project_id, user_id FROM group_shares WHERE project_id IN (${projectIds.map(() => "?").join(",")})`).all(...projectIds) as Row[])
       : [];
+    const marksByHabit = Map.groupBy(marks, (mark) => String(mark.habit_id));
+    const sharesByHabit = Map.groupBy(habitShares, (share) => String(share.habit_id));
+    const sharesByProject = Map.groupBy(groupShares, (share) => String(share.project_id));
     const wanted = new Set<string>();
-    for (const row of rows) if (row.owner_id) wanted.add(String(row.owner_id));
+    for (const row of rows) {
+      if (row.owner_id) wanted.add(String(row.owner_id));
+      if (row.project_owner_id) wanted.add(String(row.project_owner_id));
+    }
     for (const share of habitShares) wanted.add(String(share.user_id));
     for (const share of groupShares) wanted.add(String(share.user_id));
     const people = loadPeople(wanted);
     return habits.map((habit, index) => {
       const row = rows[index];
       const owner = row.owner_id == null ? "" : String(row.owner_id);
-      const mineDays = marks.filter((mark) => String(mark.habit_id) === habit.id && String(mark.user_id) === userId).map((mark) => String(mark.day));
-      const memberIds = new Set<string>();
+      const projectOwner = row.project_owner_id == null ? "" : String(row.project_owner_id);
+      const habitMarks = marksByHabit.get(habit.id) ?? [];
+      const marksByUser = Map.groupBy(habitMarks, (mark) => String(mark.user_id));
+      const daysFor = (id: string) => (marksByUser.get(id) ?? []).map((mark) => String(mark.day));
+      const direct = new Set((sharesByHabit.get(habit.id) ?? []).map((share) => String(share.user_id)));
+      const group = new Set((sharesByProject.get(String(row.project_id)) ?? []).map((share) => String(share.user_id)));
+      if (projectOwner) group.add(projectOwner);
+      const memberIds = new Set([...direct, ...group]);
       if (owner) memberIds.add(owner);
-      for (const share of habitShares) if (String(share.habit_id) === habit.id) memberIds.add(String(share.user_id));
-      for (const share of groupShares) if (row.project_id != null && String(share.project_id) === String(row.project_id)) memberIds.add(String(share.user_id));
       if (memberIds.size === 0) memberIds.add(userId);
       const markedToday = new Set(
-        marks.filter((mark) => String(mark.habit_id) === habit.id && String(mark.day) === day).map((mark) => String(mark.user_id)),
+        habitMarks.filter((mark) => String(mark.day) === day).map((mark) => String(mark.user_id)),
       );
       const mineDone = markedToday.has(userId);
       const anyDone = markedToday.size > 0;
@@ -790,20 +888,20 @@ export function createApp(db: DatabaseSync) {
         .flatMap((id) => {
           const person = people.get(id);
           if (!person) return [];
-          const days = marks.filter((mark) => String(mark.habit_id) === habit.id && String(mark.user_id) === id).map((mark) => String(mark.day));
           return [{
             id,
             username: String(person.username),
             name: personName(person),
             doneToday: markedToday.has(id),
-            streak: habitStats(habit.repeat, days, day).streak,
+            streak: habitStats(habit.repeat, daysFor(id), day).streak,
+            removable: owner === userId && direct.has(id) && !group.has(id),
           }];
         });
-      const projectOwner = row.project_owner_id == null ? "" : String(row.project_owner_id);
       return {
         ...habit,
-        ...habitStats(habit.repeat, mineDays, day),
+        ...habitStats(habit.repeat, daysFor(userId), day),
         doneToday: rollupDone(habit.doneWhen, mineDone, anyDone, allDone),
+        checkedByMe: mineDone,
         mine: owner === userId,
         partners,
         project: habit.project ? { ...habit.project, mine: projectOwner === userId } : null,
@@ -836,6 +934,7 @@ export function createApp(db: DatabaseSync) {
     const owner = row.owner_id == null ? "" : String(row.owner_id);
     const members = new Set<string>();
     if (owner) members.add(owner);
+    if (row.project_owner_id) members.add(String(row.project_owner_id));
     if (row.project_id != null) {
       for (const share of db.prepare("SELECT user_id FROM group_shares WHERE project_id = ?").all(String(row.project_id)) as Row[]) {
         members.add(String(share.user_id));
@@ -866,14 +965,7 @@ export function createApp(db: DatabaseSync) {
     return Boolean(db.prepare("SELECT 1 AS ok FROM categories WHERE id = ?").get(id));
   }
 
-  app.get("/api/tasks", (c) => {
-    const who = actor(c);
-    const today = readDay(c.req.query("today"));
-    if (!today) return c.json({ error: "Date is invalid." }, 400);
-    const status = c.req.query("status") ?? "open";
-    const when = c.req.query("when") ?? "any";
-    if (status !== "open" && status !== "done" && status !== "wontdo" && status !== "deferred") return c.json({ error: "Status is invalid." }, 400);
-    if (when !== "any" && when !== "today" && when !== "overdue") return c.json({ error: "Filter is invalid." }, 400);
+  function listTasks(userId: string, today: string, status: string, when = "any", projectId?: string, categoryId?: string) {
     const where =
       status === "wontdo"
         ? ["t.wont_do = 1"]
@@ -893,9 +985,7 @@ export function createApp(db: DatabaseSync) {
                 )`,
               ];
     const params: Array<string | number> =
-      status === "deferred" ? [today] : status === "done" ? [who.id] : status === "open" ? [today, who.id] : [];
-    const projectId = c.req.query("projectId");
-    const categoryId = c.req.query("categoryId");
+      status === "deferred" ? [today] : status === "done" ? [userId] : status === "open" ? [today, userId] : [];
     if (projectId === "none") where.push("t.project_id IS NULL");
     else if (projectId) {
       where.push("t.project_id = ?");
@@ -913,7 +1003,7 @@ export function createApp(db: DatabaseSync) {
       params.push(today);
     }
     where.push("t.parent_id IS NULL");
-    const see = seeTask("t", who.id);
+    const see = seeTask("t", userId);
     where.push(see.sql);
     params.push(...see.params);
     params.push(today);
@@ -924,7 +1014,18 @@ export function createApp(db: DatabaseSync) {
                   t.due_on, t.position, t.priority DESC, t.title COLLATE NOCASE`,
       )
       .all(...params) as Row[];
-    return c.json(withSubtasks(decorateTasks(rows, who.id), who.id));
+    return withSubtasks(decorateTasks(rows, userId), userId);
+  }
+
+  app.get("/api/tasks", (c) => {
+    const who = actor(c);
+    const today = readDay(c.req.query("today"));
+    if (!today) return c.json({ error: "Date is invalid." }, 400);
+    const status = c.req.query("status") ?? "open";
+    const when = c.req.query("when") ?? "any";
+    if (status !== "open" && status !== "done" && status !== "wontdo" && status !== "deferred") return c.json({ error: "Status is invalid." }, 400);
+    if (when !== "any" && when !== "today" && when !== "overdue") return c.json({ error: "Filter is invalid." }, 400);
+    return c.json(listTasks(who.id, today, status, when, c.req.query("projectId"), c.req.query("categoryId")));
   });
 
   app.get("/api/export", (c) => {
@@ -1417,6 +1518,7 @@ export function createApp(db: DatabaseSync) {
     if (nextAssignee !== previousAssignee && nextAssignee != null) {
       recordActivity({ kind: "assigned", actorId: who.id, taskId: current.id, projectId });
     }
+    if ("done" in body) publishCompletion("task", current.id);
     return c.json(taskById(current.id, who.id));
   });
 
@@ -1429,8 +1531,9 @@ export function createApp(db: DatabaseSync) {
     const body = await readJson(c);
     const day = readDay(typeof body?.today === "string" ? body.today : undefined);
     if (!day) return c.json({ error: "Date is invalid." }, 400);
-    const markingDone = typeof body?.done === "boolean" ? body.done : !current.done;
-    if (markingDone === current.done) return c.json(taskById(current.id, who.id));
+    const checked = current.doneWhen === "anyone" ? current.done : current.checkedByMe;
+    const markingDone = typeof body?.done === "boolean" ? body.done : !checked;
+    if (markingDone === checked) return c.json(taskById(current.id, who.id));
     if (markingDone) {
       setTaskMark(current.id, who.id, true);
       db.prepare("UPDATE tasks SET wont_do = 0, updated_at = ? WHERE id = ?").run(Date.now(), current.id);
@@ -1479,6 +1582,7 @@ export function createApp(db: DatabaseSync) {
         );
       }
     }
+    publishCompletion("task", current.id);
     return c.json(after);
   });
 
@@ -1508,17 +1612,9 @@ export function createApp(db: DatabaseSync) {
     return c.body(null, 204);
   });
 
-  app.get("/api/habits", (c) => {
-    const who = actor(c);
-    const today = readDay(c.req.query("today"));
-    if (!today) return c.json({ error: "Date is invalid." }, 400);
-    const archived = c.req.query("archived") === "1";
-    const status = c.req.query("status") ?? "open";
-    if (!archived && status !== "open" && status !== "done") return c.json({ error: "Status is invalid." }, 400);
+  function listHabits(userId: string, today: string, archived: boolean, projectId?: string, categoryId?: string) {
     const where = archived ? ["archived = 1"] : ["archived = 0"];
-    const params: Array<string | number> = [today, who.id];
-    const projectId = c.req.query("projectId");
-    const categoryId = c.req.query("categoryId");
+    const params: Array<string | number> = [today, userId];
     if (projectId === "none") where.push("project_id IS NULL");
     else if (projectId) {
       where.push("project_id = ?");
@@ -1528,7 +1624,7 @@ export function createApp(db: DatabaseSync) {
       where.push("category_id = ?");
       params.push(categoryId);
     }
-    const see = seeHabit("habits", who.id);
+    const see = seeHabit("habits", userId);
     where.push(see.sql);
     params.push(...see.params);
     const rows = db
@@ -1536,9 +1632,41 @@ export function createApp(db: DatabaseSync) {
         `SELECT * FROM (${HABIT_SELECT}) habits WHERE ${where.join(" AND ")} ORDER BY position, title COLLATE NOCASE`,
       )
       .all(...params) as Row[];
-    const habits = decorateHabits(rows, today, who.id);
+    return decorateHabits(rows, today, userId);
+  }
+
+  app.get("/api/habits", (c) => {
+    const who = actor(c);
+    const today = readDay(c.req.query("today"));
+    if (!today) return c.json({ error: "Date is invalid." }, 400);
+    const archived = c.req.query("archived") === "1";
+    const status = c.req.query("status") ?? "open";
+    if (!archived && status !== "open" && status !== "done") return c.json({ error: "Status is invalid." }, 400);
+    const habits = listHabits(who.id, today, archived, c.req.query("projectId"), c.req.query("categoryId"));
     if (archived) return c.json(habits);
     return c.json(habits.filter((habit) => (status === "done" ? habit.doneToday : !habit.doneToday)));
+  });
+
+  app.get("/api/board", (c) => {
+    const { id } = actor(c);
+    const today = readDay(c.req.query("today"));
+    if (!today) return c.json({ error: "Date is invalid." }, 400);
+    db.exec("BEGIN");
+    try {
+      const board = {
+        open: listTasks(id, today, "open"),
+        done: listTasks(id, today, "done"),
+        wont: listTasks(id, today, "wontdo"),
+        deferred: listTasks(id, today, "deferred"),
+        habits: listHabits(id, today, false),
+        archived: listHabits(id, today, true),
+      };
+      db.exec("COMMIT");
+      return c.json(board, 200, { "Cache-Control": "no-store" });
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   });
 
   app.post("/api/habits", async (c) => {
@@ -1566,6 +1694,8 @@ export function createApp(db: DatabaseSync) {
     if (notes === false) return c.json({ error: "Description is invalid." }, 400);
     const repeat = readRepeat(body, "daily");
     if (repeat === false) return c.json({ error: "Repeat is invalid." }, 400);
+    const icon = readHabitIcon(body, null);
+    if (icon === false) return c.json({ error: "Habit icon is invalid." }, 400);
     const reminder = readReminder(body, null, null);
     if (reminder === false) return c.json({ error: "Reminder is invalid." }, 400);
     const supplied = clientUuid(body?.id);
@@ -1580,8 +1710,8 @@ export function createApp(db: DatabaseSync) {
     const id = supplied ?? newId();
     const next = db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM habits").get() as Row;
     db.prepare(
-      "INSERT INTO habits (id, project_id, category_id, title, priority, notes, repeat, remind_at, remind_early, position, owner_id, done_when, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(id, projectId, categoryId, title, priority, notes, repeat || "daily", reminder.at, reminder.early, Number(next.next) || 0, who.id, doneWhen, Date.now());
+      "INSERT INTO habits (id, project_id, category_id, title, priority, notes, icon, repeat, remind_at, remind_early, position, owner_id, done_when, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, projectId, categoryId, title, priority, notes, icon, repeat || "daily", reminder.at, reminder.early, Number(next.next) || 0, who.id, doneWhen, Date.now());
     recordActivity({ kind: "created", actorId: who.id, habitId: id, projectId });
     return c.json(habitById(id, today!, who.id), 201);
   });
@@ -1671,9 +1801,11 @@ export function createApp(db: DatabaseSync) {
     remindAt = reminder.at;
     remindEarly = reminder.early;
     if ("archived" in body) archived = Boolean(body.archived);
+    const icon = readHabitIcon(body, current.icon);
+    if (icon === false) return c.json({ error: "Habit icon is invalid." }, 400);
     db.prepare(
-      "UPDATE habits SET project_id = ?, category_id = ?, title = ?, priority = ?, notes = ?, repeat = ?, remind_at = ?, remind_early = ?, archived = ?, done_when = ? WHERE id = ?",
-    ).run(projectId, categoryId, title, priority, notes, repeat, remindAt, remindEarly, archived ? 1 : 0, doneWhen, current.id);
+      "UPDATE habits SET project_id = ?, category_id = ?, title = ?, priority = ?, notes = ?, icon = ?, repeat = ?, remind_at = ?, remind_early = ?, archived = ?, done_when = ? WHERE id = ?",
+    ).run(projectId, categoryId, title, priority, notes, icon, repeat, remindAt, remindEarly, archived ? 1 : 0, doneWhen, current.id);
     return c.json(habitById(current.id, today, who.id));
   });
 
@@ -1703,8 +1835,9 @@ export function createApp(db: DatabaseSync) {
     if (!day) return c.json({ error: "Date is invalid." }, 400);
     const current = habitById(c.req.param("id"), day, who.id);
     if (!current) return c.json({ error: "Not found." }, 404);
-    const done = typeof body?.done === "boolean" ? body.done : !current.doneToday;
-    if (done !== current.doneToday) {
+    const checked = current.doneWhen === "anyone" ? current.doneToday : current.checkedByMe;
+    const done = typeof body?.done === "boolean" ? body.done : !checked;
+    if (done !== checked) {
       setHabitDone(current.id, day, who.id, done, current.doneWhen);
       recordActivity({
         kind: done ? "habit_done" : "habit_undone",
@@ -1712,6 +1845,7 @@ export function createApp(db: DatabaseSync) {
         habitId: current.id,
         projectId: current.project?.id ?? null,
       });
+      publishCompletion("habit", current.id);
     }
     return c.json(habitById(current.id, day, who.id));
   });
@@ -1723,7 +1857,7 @@ export function createApp(db: DatabaseSync) {
     if (!day) return c.json({ error: "Date is invalid." }, 400);
     const current = habitById(c.req.param("id"), day, who.id);
     if (!current) return c.json({ error: "Not found." }, 404);
-    if (!current.doneToday) {
+    if (!(current.doneWhen === "anyone" ? current.doneToday : current.checkedByMe)) {
       setHabitDone(current.id, day, who.id, true, current.doneWhen);
       recordActivity({
         kind: "habit_done",
@@ -1731,6 +1865,7 @@ export function createApp(db: DatabaseSync) {
         habitId: current.id,
         projectId: current.project?.id ?? null,
       });
+      publishCompletion("habit", current.id);
     }
     return c.json(habitById(current.id, day, who.id));
   });
@@ -1849,8 +1984,7 @@ export function createApp(db: DatabaseSync) {
     const scheduled = habits.filter((row) => occursOn(row.repeat == null ? "daily" : String(row.repeat), date)).slice(0, 24);
     return c.json({
       date,
-      tasks: tasks.map((row) => {
-        const task = mapTask(row);
+      tasks: decorateTasks(tasks, who.id).map((task) => {
         return {
           id: task.id,
           title: task.title,
@@ -1859,15 +1993,14 @@ export function createApp(db: DatabaseSync) {
           project: task.project?.name ?? "",
           category: task.category?.name ?? "",
           color: task.category?.color ?? "",
-          done: task.done,
+          done: task.doneWhen === "anyone" ? task.done : task.checkedByMe,
         };
       }),
-      habits: scheduled.map((row) => {
-        const habit = mapHabit(row);
+      habits: decorateHabits(scheduled, date, who.id).map((habit) => {
         return {
           id: habit.id,
           title: habit.title,
-          done: habit.doneToday,
+          done: habit.doneWhen === "anyone" ? habit.doneToday : habit.checkedByMe,
           project: habit.project?.name ?? "",
           category: habit.category?.name ?? "",
           color: habit.category?.color ?? "",

@@ -6,6 +6,7 @@ import { Page } from "./chrome";
 import { failure } from "./data";
 import { useEdgeBack } from "./gestures";
 import { BackIcon, SearchIcon } from "./icons";
+import { Disclosure } from "./motion";
 import { activityVerb, daysBetween, dayName, localDay, NAME_KEY, relativeTime, SWIPE_ACTIONS, SWIPE_LABEL, type SwipeAction } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 
@@ -292,7 +293,7 @@ export function SearchPanel({ day, onClose, onTask, onHabit }: { day: string; on
   }, [query, retry]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) onClose();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -518,7 +519,7 @@ function GroupRow({
           <button type="button" className="danger" onClick={onDelete}>Delete</button>
         </div>
       </div>
-      {open && (
+      <Disclosure open={open}>
         <div className="swatches group-swatches">
           {palette.map((color) => (
             <button key={color} type="button" className="swatch-btn" aria-label={color} aria-pressed={project.color.toLowerCase() === color.toLowerCase()} onClick={() => void chooseColor(color)}>
@@ -526,7 +527,7 @@ function GroupRow({
             </button>
           ))}
         </div>
-      )}
+      </Disclosure>
     </div>
   );
 }
@@ -616,7 +617,7 @@ export function SettingsPage({
         <h2>Swipes</h2>
         <SwipeChoice label="Swipe right" value={swipeStart} onPick={(action) => onSwipe("start", action)} />
         <SwipeChoice label="Swipe left" value={swipeEnd} onPick={(action) => onSwipe("end", action)} />
-        <p className="note">Same swipes on tasks and habits. Won't do archives a habit.</p>
+        <p className="note">Won't do mutes a habit's reminder for the selected day.</p>
       </section>
       <section className="settings-card">
         <h2>Groups</h2>

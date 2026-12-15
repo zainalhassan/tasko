@@ -1,0 +1,15 @@
+export const habitIcons = [
+  { id: null, label: "None", path: "M5 12H19" },
+  { id: "fitness", label: "Workout", path: "M3 9V15M6 7V17M6 12H18M18 7V17M21 9V15" },
+  { id: "walk", label: "Walk", path: "M12 5a1.5 1.5 0 1 0 0-3a1.5 1.5 0 0 0 0 3zM8 12l3-4l3 2l3 1M11 8l-1 6l-4 6M10 14l5 2l1 4" },
+  { id: "water", label: "Water", path: "M12 3C9 7 6 10 6 14a6 6 0 0 0 12 0c0-4-3-7-6-11zM9 15c0 1.5 1.5 3 3 3" },
+  { id: "book", label: "Read", path: "M12 6C9 4 6 4 3 5v13c3-1 6-1 9 1c3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v13" },
+  { id: "sleep", label: "Sleep", path: "M19 14A8 8 0 0 1 10 5a8 8 0 1 0 9 9zM17 4v4M15 6h4" },
+  { id: "focus", label: "Focus", path: "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z" },
+  { id: "heart", label: "Health", path: "M12 20l-7-7a4.6 4.6 0 0 1 7-6a4.6 4.6 0 0 1 7 6z" },
+  { id: "sun", label: "Morning", path: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" },
+  { id: "plant", label: "Grow", path: "M12 21V12M12 15C7 15 4 12 4 7c5 0 8 3 8 8zM12 13c0-5 3-8 8-8c0 5-3 8-8 8z" },
+  { id: "music", label: "Music", path: "M9 17V6l10-2v11M9 17a2.5 2 0 1 1-5 0a2.5 2 0 0 1 5 0zM19 15a2.5 2 0 1 1-5 0a2.5 2 0 0 1 5 0z" },
+  { id: "journal", label: "Journal", path: "M5 20l4-.8L20 8l-4-4L5 15zM14 6l4 4M5 15l4 4" },
+  { id: "meal", label: "Meals", path: "M5 3v6c0 3 5 3 5 0V3M7.5 3v18M17 3c-2 2-3 5-3 8h4v10M18 3v8" },
+];

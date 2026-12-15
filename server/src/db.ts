@@ -7,7 +7,7 @@ export type GroupKind = "task" | "habit";
 export const groupColors = ["#C05638", "#31436F", "#2F6A4E", "#8A4B3C", "#5C4A78", "#8A6A2A", "#3E5C68", "#6E655C"];
 export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; mine?: boolean };
 export type DoneWhen = "anyone" | "everyone" | "each";
-export type HabitPartner = { id: string; username: string; name: string; doneToday: boolean; streak: number };
+export type HabitPartner = { id: string; username: string; name: string; doneToday: boolean; streak: number; removable?: boolean };
 export type Category = { id: string; name: string; color: string };
 export type Task = {
   id: string;
@@ -17,6 +17,7 @@ export type Task = {
   done: boolean;
   wontDo: boolean;
   doneWhen: DoneWhen;
+  checkedByMe: boolean;
   priority: number;
   notes: string | null;
   repeat: string | null;
@@ -34,6 +35,8 @@ export type Habit = {
   title: string;
   doneToday: boolean;
   doneWhen: DoneWhen;
+  checkedByMe: boolean;
+  icon: string | null;
   priority: number;
   notes: string | null;
   repeat: string | null;
@@ -142,6 +145,7 @@ export function openDatabase(file: string): DatabaseSync {
       title TEXT NOT NULL,
       priority INTEGER NOT NULL DEFAULT 0,
       notes TEXT,
+      icon TEXT,
       repeat TEXT NOT NULL DEFAULT 'daily',
       remind_at TEXT,
       remind_early INTEGER,
@@ -233,6 +237,7 @@ export function openDatabase(file: string): DatabaseSync {
   `);
   ensureColumn(db, "habits", "priority", "priority INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "habits", "notes", "notes TEXT");
+  ensureColumn(db, "habits", "icon", "icon TEXT");
   ensureColumn(db, "habits", "repeat", "repeat TEXT NOT NULL DEFAULT 'daily'");
   ensureColumn(db, "habits", "remind_at", "remind_at TEXT");
   ensureColumn(db, "habits", "remind_early", "remind_early INTEGER");

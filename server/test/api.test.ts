@@ -463,7 +463,12 @@ test("done when anyone finishes a shared chore for everyone", async () => {
   assert.ok(!adaOpen.body.some((item: { id: string }) => item.id === task.id));
   const walk = (await call(api, "/api/habits", asUser(ada.token, { title: "Evening walk", projectId: group.id, repeat: "daily", doneWhen: "everyone" }))).body;
   assert.equal(walk.doneWhen, "everyone");
-  await call(api, `/api/habits/${walk.id}/toggle`, asUser(ada.token, { day: today }));
+  const firstCheck = await call(api, `/api/habits/${walk.id}/toggle`, asUser(ada.token, { day: today }));
+  assert.equal(firstCheck.body.checkedByMe, true);
+  assert.equal(firstCheck.body.doneToday, false);
+  const habitUndo = await call(api, `/api/habits/${walk.id}/toggle`, asUser(ada.token, { day: today, done: false }));
+  assert.equal(habitUndo.body.checkedByMe, false);
+  await call(api, `/api/habits/${walk.id}/toggle`, asUser(ada.token, { day: today, done: true }));
   const mid = await call(api, `/api/habits?today=${today}&status=open`, { headers: { authorization: `Bearer ${beau.token}` } });
   const midWalk = mid.body.find((item: { title: string }) => item.title === "Evening walk");
   assert.equal(midWalk.doneToday, false);
@@ -472,6 +477,11 @@ test("done when anyone finishes a shared chore for everyone", async () => {
   const doneWalk = await call(api, `/api/habits?today=${today}&status=done`, { headers: { authorization: `Bearer ${ada.token}` } });
   assert.ok(doneWalk.body.some((item: { title: string; doneToday: boolean }) => item.title === "Evening walk" && item.doneToday));
   const everyoneTask = (await call(api, "/api/tasks", asUser(ada.token, { title: "Shared walk plan", projectId: taskGroup.id, dueOn: today, doneWhen: "everyone" }))).body;
+  const firstTaskCheck = await call(api, `/api/tasks/${everyoneTask.id}/toggle`, asUser(ada.token, { done: true, today }));
+  assert.equal(firstTaskCheck.body.checkedByMe, true);
+  assert.equal(firstTaskCheck.body.done, false);
+  const taskUndo = await call(api, `/api/tasks/${everyoneTask.id}/toggle`, asUser(ada.token, { done: false, today }));
+  assert.equal(taskUndo.body.checkedByMe, false);
   await call(api, `/api/tasks/${everyoneTask.id}/toggle`, asUser(ada.token, { done: true, today }));
   const half = await call(api, `/api/tasks?status=open&when=any&today=${today}`, { headers: { authorization: `Bearer ${beau.token}` } });
   const halfTask = half.body.find((item: { id: string }) => item.id === everyoneTask.id);
@@ -484,6 +494,107 @@ test("done when anyone finishes a shared chore for everyone", async () => {
   const retarget = await call(api, `/api/habits/${walk.id}`, patch(ada.token, { doneWhen: "each", title: "Evening walk" }));
   assert.equal(retarget.status, 200);
   assert.equal(retarget.body.doneWhen, "each");
+});
+
+test("habit icons survive ordinary edits and can be removed", async () => {
+  const api = app();
+  const created = await call(api, "/api/habits", post("/api/habits", { title: "Morning pages", icon: "journal" }));
+  assert.equal(created.status, 201);
+  assert.equal(created.body.icon, "journal");
+  const edit = (body: unknown) => call(api, `/api/habits/${created.body.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  assert.equal((await edit({ title: "Write morning pages" })).body.icon, "journal");
+  assert.equal((await edit({ icon: "invalid" })).status, 400);
+  const listed = await call(api, "/api/habits");
+  assert.equal(listed.body.find((habit: { id: string }) => habit.id === created.body.id).icon, "journal");
+  assert.equal((await edit({ icon: null })).body.icon, null);
+});
+
+test("board updates reach collaborators for tasks, subtasks, and habits", { timeout: 5_000 }, async () => {
+  const api = app();
+  const day = "2026-12-15";
+  async function register(username: string) {
+    const result = await call(api, "/api/account", post("/api/account", {
+      username, email: `${username}@example.com`, password: "longenough",
+    }));
+    assert.equal(result.status, 201);
+    return result.body.token as string;
+  }
+  function auth(token: string) {
+    return { authorization: `Bearer ${token}`, "x-tasko-client": "pwa" };
+  }
+  function write(token: string, body: unknown) {
+    return {
+      method: "POST",
+      headers: { ...auth(token), "content-type": "application/json" },
+      body: JSON.stringify(body),
+    };
+  }
+  async function subscribe(token: string, pwa: boolean) {
+    const response = await api.request("/api/board/updates", {
+      headers: pwa ? auth(token) : { authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
+    return response.body!.getReader();
+  }
+  async function expectRefresh(reader: ReadableStreamDefaultReader<Uint8Array>) {
+    const event = await reader.read();
+    assert.equal(new TextDecoder().decode(event.value), "data: refresh\n\n");
+  }
+  function snapshot(token: string) {
+    return call(api, `/api/board?today=${day}`, { headers: auth(token) }).then((result) => result.body);
+  }
+  const owner = await register("live_owner");
+  const partner = await register("live_partner");
+  const unrelated = await register("live_unrelated");
+  const denied = await call(api, "/api/board/updates", { headers: auth("expired") });
+  assert.equal(denied.status, 401);
+  const group = (await call(api, "/api/projects", write(owner, { name: "Live chores" }))).body;
+  const parent = (await call(api, "/api/tasks", write(owner, { title: "Wash dishes", projectId: group.id, dueOn: day }))).body;
+  const child = (await call(api, "/api/tasks", write(owner, { title: "Empty the sink", parentId: parent.id }))).body;
+  const habit = (await call(api, "/api/habits", write(owner, { title: "Water plants" }))).body;
+  await call(api, `/api/projects/${group.id}/share`, write(owner, { username: "live_partner" }));
+  await call(api, `/api/habits/${habit.id}/share`, write(owner, { username: "live_partner" }));
+  const pwa = await subscribe(owner, true);
+  const android = await subscribe(partner, false);
+  const outsider = await subscribe(unrelated, true);
+  try {
+    await Promise.all([expectRefresh(pwa), expectRefresh(android), expectRefresh(outsider)]);
+    assert.equal((await call(api, `/api/tasks/${child.id}/toggle`, write(partner, { done: true, today: day }))).status, 200);
+    await Promise.all([expectRefresh(pwa), expectRefresh(android)]);
+    const first = await snapshot(owner);
+    assert.equal(first.open.find((task: { id: string }) => task.id === parent.id).subtasks[0].done, true);
+
+    assert.equal((await call(api, `/api/tasks/${parent.id}/toggle`, write(owner, { done: true, today: day }))).status, 200);
+    await Promise.all([expectRefresh(pwa), expectRefresh(android)]);
+    const second = await snapshot(partner);
+    assert.ok(second.done.some((task: { id: string }) => task.id === parent.id));
+    assert.ok(!second.open.some((task: { id: string }) => task.id === parent.id));
+
+    assert.equal((await call(api, `/api/habits/${habit.id}/done`, write(partner, { day }))).status, 200);
+    await Promise.all([expectRefresh(pwa), expectRefresh(android)]);
+    assert.equal((await snapshot(owner)).habits.find((item: { id: string }) => item.id === habit.id).doneToday, true);
+
+    const leaked = await Promise.race([
+      outsider.read().then(() => true),
+      new Promise<false>((resolve) => setImmediate(() => resolve(false))),
+    ]);
+    assert.equal(leaked, false);
+  } finally {
+    await Promise.all([pwa.cancel(), android.cancel(), outsider.cancel()]);
+  }
+  assert.equal((await call(api, `/api/habits/${habit.id}/toggle`, write(owner, { day, done: false }))).status, 200);
+  const reconnected = await subscribe(partner, false);
+  try {
+    await expectRefresh(reconnected);
+    assert.equal((await snapshot(partner)).habits.find((item: { id: string }) => item.id === habit.id).doneToday, false);
+  } finally {
+    await reconnected.cancel();
+  }
 });
 
 test("a task can be assigned and split into subtasks", async () => {

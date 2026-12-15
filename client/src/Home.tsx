@@ -3,12 +3,14 @@ import type { AccountMode } from "./Account";
 import { api, today, type AccountSession, type Habit, type Project, type Task } from "./api";
 import { HabitBand, HabitList, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
 import { DayCalendar, useMarks } from "./calendar";
-import { AddBar, AnytimeToggle, DayPulse, GroupChip, ModePills, OverdueStrip, PostponeDialog, Snackbar, TopBar, type Snack } from "./chrome";
+import { AddBar, AnytimeToggle, DayPulse, GroupChip, ModePills, OverdueStrip, PostponeDialog, RollingCount, Snackbar, TopBar, type Snack } from "./chrome";
 import { Composer } from "./Composer";
-import { failure, useReminders, useRoster } from "./data";
+import { failure, muteHabitReminder, useReminders, useRoster } from "./data";
 import { useStage } from "./gestures";
 import { HabitDetail } from "./HabitDetail";
 import { ActivityPage, SearchPanel, SettingsPage, TimelinePage, UpcomingPage } from "./pages";
+import { completionAfterCheck, isChecked } from "./shared-completion";
+import { MotionDialog, useExitValue } from "./motion";
 import {
   ANYTIME_KEY,
   byPosition,
@@ -47,8 +49,8 @@ function deleteCopy(pending: PendingDelete): string {
   return parts.join(" ");
 }
 
-function BoardSectionHeading({ title, count }: { title: string; count: number }) {
-  return <h2 className="board-section-heading">{title} <span>{count}</span></h2>;
+function BoardSectionHeading({ title, count, animateCount = false }: { title: string; count: number; animateCount?: boolean }) {
+  return <h2 className="board-section-heading">{title} <span><RollingCount value={count} animate={animateCount} /></span></h2>;
 }
 
 function emptyCopy(view: View, group: string, archive: boolean, completed: boolean): { line: string; hint: string } {
@@ -67,7 +69,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   name: string; onName: (name: string) => void; session: AccountSession | null;
   onAuth: (mode: AccountMode) => void; onSignOut: () => Promise<void>;
 }) {
-  const roster = useRoster();
+  const roster = useRoster(session?.token);
   const { projects, open, done, wont, deferred, habits, archived, ready, hasLoaded, error, reload, setError, setOpen, setDone, setWont, setHabits, setArchived } = roster;
   const day = today();
 
@@ -90,8 +92,6 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const [postponing, setPostponing] = useState<Task | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [snack, setSnack] = useState<Snack | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const confirm = useRef<HTMLDialogElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const calRef = useRef<HTMLDivElement>(null);
@@ -113,19 +113,8 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   }, []);
   const dismissSnack = useCallback(() => setSnack(null), []);
 
-  /* ── sheets & dialogs ── */
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (sheet && !element.open) element.showModal();
-    if (!sheet && element.open) element.close();
-  }, [sheet]);
-  useEffect(() => {
-    const element = confirm.current;
-    if (!element) return;
-    if (pending && !element.open) element.showModal();
-    if (!pending && element.open) element.close();
-  }, [pending]);
+  const shownSettings = useExitValue(settings ? true : null);
+  const shownPage = useExitValue(page);
 
   /* ── group persistence (legacy key migration, same as before) ── */
   useEffect(() => {
@@ -186,17 +175,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
       if (ready) setSheet(null);
       return;
     }
-    const same =
-      next.streak === sheet.habit.streak &&
-      next.best === sheet.habit.best &&
-      next.total === sheet.habit.total &&
-      next.archived === sheet.habit.archived &&
-      next.doneToday === sheet.habit.doneToday &&
-      next.title === sheet.habit.title &&
-      next.remindAt === sheet.habit.remindAt &&
-      next.remindEarly === sheet.habit.remindEarly &&
-      next.repeat === sheet.habit.repeat;
-    if (!same) setSheet({ kind: "habit", habit: next });
+    if (next !== sheet.habit) setSheet({ kind: "habit", habit: next });
   }, [habits, archived, sheet, ready]);
 
   /* ── derived day ── */
@@ -251,13 +230,14 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
   /* ── actions ── */
   async function flipTask(task: Task, announce: boolean) {
-    const next = { ...task, done: !task.done };
+    const checked = !isChecked(task);
+    const next = { ...task, ...completionAfterCheck(task, checked) };
     setOpen((current) => current.filter((item) => item.id !== task.id));
     setDone((current) => (next.done ? [...current.filter((item) => item.id !== task.id), next] : current.filter((item) => item.id !== task.id)));
     if (!next.done) setOpen((current) => [...current.filter((item) => item.id !== task.id), next]);
     try {
-      await api.toggleTask(task.id);
-      if (announce) say(next.done ? "Marked done" : "Reopened", { label: "Undo", run: () => void flipTask(next, false) });
+      const saved = await api.toggleTask(task.id, checked);
+      if (announce) say(checked ? "Checked off" : "Check removed", { label: "Undo", run: () => void flipTask(saved, false) });
     } catch (reason) {
       say(failure(reason));
     }
@@ -265,15 +245,18 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   }
 
   async function toggleHabit(habit: Habit, announce = true) {
-    const flip = (item: Habit) =>
-      item.id === habit.id
-        ? { ...item, doneToday: !item.doneToday, streak: Math.max(0, item.streak + (item.doneToday ? -1 : 1)), total: Math.max(0, item.total + (item.doneToday ? -1 : 1)) }
-        : item;
+    const checked = !isChecked(habit);
+    const flip = (item: Habit) => {
+      if (item.id !== habit.id) return item;
+      const { done, ...progress } = completionAfterCheck(item, checked);
+      const change = Number(checked) - Number(item.checkedByMe ?? isChecked(item));
+      return { ...item, ...progress, doneToday: done, streak: Math.max(0, item.streak + change), total: Math.max(0, item.total + change) };
+    };
     if (habit.archived) setArchived((current) => current.map(flip));
     else setHabits((current) => current.map(flip));
     try {
-      await api.toggleHabit(habit.id);
-      if (announce) say(habit.doneToday ? "Check-in removed" : "Checked in", { label: "Undo", run: () => void toggleHabit({ ...habit, doneToday: !habit.doneToday }, false) });
+      const saved = await api.toggleHabit(habit.id, day, checked);
+      if (announce) say(checked ? "Checked in" : "Check-in removed", { label: "Undo", run: () => void toggleHabit(saved, false) });
     } catch (reason) {
       say(failure(reason));
     }
@@ -304,18 +287,13 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     await reload();
   }
 
-  async function archiveAside(habit: Habit, next = true) {
-    if (next) {
-      setHabits((current) => current.filter((item) => item.id !== habit.id));
-      setArchived((current) => [...current, { ...habit, archived: true }]);
-    }
+  function muteHabit(habit: Habit, date: string) {
     try {
-      await api.archiveHabit(habit.id, next);
-      if (next) say("Archived", { label: "Undo", run: () => void archiveAside(habit, false) });
+      const changed = muteHabitReminder(habit.id, date);
+      say(`Reminder muted ${date === day ? "today" : `for ${shortDate(date)}`}`, changed ? { label: "Undo", run: () => muteHabitReminder(habit.id, date, false) } : undefined);
     } catch (reason) {
       say(failure(reason));
     }
-    await reload();
   }
 
   async function postpone(task: Task, dueOn: string) {
@@ -422,7 +400,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
         closeMenus();
         setFocus((current) => addDays(current, shift));
       },
-      pull: { monthOpen, onOpen: openMonth, onClose: closeMonth, scroller: () => boardRef.current },
+      pull: { monthOpen, onClose: closeMonth, scroller: () => boardRef.current },
     },
     browsing && idle,
   );
@@ -470,7 +448,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     if (habitsMode) {
       const bands = group === "all" ? stackBands(habitDay, projects, true, (habit) => habit.project) : [];
       const canCheck = focus === day && !archive;
-      const aside = archive ? undefined : (habit: Habit) => void archiveAside(habit);
+      const aside = archive ? undefined : (habit: Habit) => muteHabit(habit, focus);
       return (
         <>
           {empty}
@@ -502,7 +480,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             onReorder={reorderTasks} onWontDo={allowReorder ? aside : undefined} onOpen={openTask} />;
       return (
         <section className="board-section" aria-label={title ?? "Completed tasks"}>
-          {title && <BoardSectionHeading title={title} count={tasks.length} />}
+          {title && <BoardSectionHeading key={String(showAnytime)} title={title} count={tasks.length} animateCount={allowReorder || title === "Completed"} />}
           {rows}
         </section>
       );
@@ -537,132 +515,143 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   return (
     <SwipesContext.Provider value={{ start: swipeStart, end: swipeEnd }}>
       <div className="app" data-view={view}>
-        {settings ? (
-          <SettingsPage
-            name={name}
-            onName={onName}
-            session={session}
-            onAuth={onAuth}
-            onSignOut={onSignOut}
-            taskProjects={taskProjects}
-            habitProjects={habitProjects}
-            swipeStart={swipeStart}
-            swipeEnd={swipeEnd}
-            onSwipe={chooseSwipe}
-            onDelete={askDelete}
-            onChanged={() => void reload()}
-            onCompleted={() => {
-              chooseView("tasks");
-              setCompleted(true);
-              setSettings(false);
+        <div className="home" inert={settings || page !== null}>
+          <TopBar
+            view={view}
+            archive={archive}
+            completed={completed}
+            overflow={overflow}
+            showToday={browsing && (focus !== day || monthOpen)}
+            onToday={() => {
+              closeMenus();
+              closeMonth();
+              setFocus(day);
             }}
-            onArchived={() => {
-              chooseView("habits");
-              setArchive(true);
-              setSettings(false);
+            onSearch={() => {
+              closeMenus();
+              setPage("search");
             }}
-            onClose={() => setSettings(false)}
+            onOverflow={() => {
+              setMenu(false);
+              setOverflow((value) => !value);
+            }}
+            onCloseOverflow={() => setOverflow(false)}
+            onUpcoming={() => setPage("upcoming")}
+            onTimeline={() => setPage("timeline")}
+            onActivity={() => setPage("activity")}
+            onArchive={() => {
+              if (archive) setArchive(false);
+              else {
+                chooseView("habits");
+                setArchive(true);
+              }
+            }}
+            onSettings={() => setSettings(true)}
           />
-        ) : (
-          <div className="home">
-            <TopBar
-              view={view}
-              archive={archive}
-              completed={completed}
-              overflow={overflow}
-              onSearch={() => {
-                closeMenus();
-                setPage("search");
-              }}
-              onOverflow={() => {
-                setMenu(false);
-                setOverflow((value) => !value);
-              }}
-              onCloseOverflow={() => setOverflow(false)}
-              onUpcoming={() => setPage("upcoming")}
-              onTimeline={() => setPage("timeline")}
-              onActivity={() => setPage("activity")}
-              onArchive={() => {
-                if (archive) setArchive(false);
-                else {
-                  chooseView("habits");
-                  setArchive(true);
-                }
-              }}
-              onSettings={() => setSettings(true)}
-            />
 
-            {browsing && (
-              <div ref={calRef}>
-                <DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} />
-              </div>
-            )}
-
-            <div className="head" ref={headRef}>
-              <DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} jumpToday={browsing && focus !== day} onToday={() => setFocus(day)} />
-              <div className="chiprow">
-                <GroupChip
-                  group={group}
-                  groups={listed}
-                  open={menu}
-                  countFor={countFor}
-                  onToggle={() => {
-                    setOverflow(false);
-                    setMenu((value) => !value);
-                  }}
-                  onClose={() => setMenu(false)}
-                  onSelect={(id) => {
-                    chooseGroup(id);
-                    setMenu(false);
-                  }}
-                />
-                {regular && <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />}
-                <span className="grow" />
-                <ModePills view={view} onTasks={() => chooseView("tasks")} onHabits={() => chooseView("habits")} />
-              </div>
+          {browsing && (
+            <div ref={calRef}>
+              <DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} />
             </div>
+          )}
 
-            {(completed || archive) && (
-              <p className="lens">
-                <button type="button" onClick={() => { setCompleted(false); setArchive(false); }}>Show the week</button>
-              </p>
-            )}
-            {(!ready || error) && (
-              <div className="board-status" role="status">
-                <p>{!ready ? "Loading your list…" : hasLoaded ? "Couldn’t refresh. Showing the last loaded list." : "Can’t reach Tasko."}</p>
-                {error && <button type="button" onClick={() => void reload()}>Retry</button>}
-              </div>
-            )}
-            {notice && (
-              <div className="notice" role="status">
-                <p>{notice}</p>
-                <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
-              </div>
-            )}
-
-            <div className="board" ref={boardRef} data-dir={direction} onScroll={() => setMenu(false)}>
-              <div className="board-inner" key={frameKey}>
-                {board()}
-                <div className="board-pad" />
-              </div>
-            </div>
-
-            {!archive && (
-              <AddBar
-                view={view}
-                projects={projects}
-                onAdd={() => {
-                  closeMenus();
-                  setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task" });
+          <div className="head" ref={headRef}>
+            <DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} />
+            <div className="chiprow">
+              <GroupChip
+                group={group}
+                groups={listed}
+                open={menu}
+                countFor={countFor}
+                onToggle={() => {
+                  setOverflow(false);
+                  setMenu((value) => !value);
                 }}
-                onPlace={(groupId) => {
-                  closeMenus();
-                  setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task", groupId });
+                onClose={() => setMenu(false)}
+                onSelect={(id) => {
+                  chooseGroup(id);
+                  setMenu(false);
                 }}
               />
-            )}
+              {regular && <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />}
+              <span className="grow" />
+              <ModePills view={view} onTasks={() => chooseView("tasks")} onHabits={() => chooseView("habits")} />
+            </div>
+          </div>
 
-            {page === "upcoming" && (
+          {(completed || archive) && (
+            <p className="lens">
+              <button type="button" onClick={() => { setCompleted(false); setArchive(false); }}>Show the week</button>
+            </p>
+          )}
+          {(!ready || error) && (
+            <div className="board-status" role="status">
+              <p>{!ready ? "Loading your list…" : hasLoaded ? "Couldn’t refresh. Showing the last loaded list." : "Can’t reach Tasko."}</p>
+              {error && <button type="button" onClick={() => void reload()}>Retry</button>}
+            </div>
+          )}
+          {notice && (
+            <div className="notice" role="status">
+              <p>{notice}</p>
+              <button type="button" onClick={() => setNotice(null)}>Dismiss</button>
+            </div>
+          )}
+
+          <div className="board" ref={boardRef} data-dir={direction} onScroll={() => setMenu(false)}>
+            <div className="board-inner" key={frameKey}>
+              {board()}
+              <div className="board-pad" />
+            </div>
+          </div>
+
+          {!archive && (
+            <AddBar
+              view={view}
+              projects={projects}
+              onAdd={() => {
+                closeMenus();
+                setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task" });
+              }}
+              onPlace={(groupId) => {
+                closeMenus();
+                setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task", groupId });
+              }}
+            />
+          )}
+
+        </div>
+        {shownSettings && (
+          <div className="page-layer" data-closing={!settings ? "" : undefined} inert={!settings}>
+            <SettingsPage
+              name={name}
+              onName={onName}
+              session={session}
+              onAuth={onAuth}
+              onSignOut={onSignOut}
+              taskProjects={taskProjects}
+              habitProjects={habitProjects}
+              swipeStart={swipeStart}
+              swipeEnd={swipeEnd}
+              onSwipe={chooseSwipe}
+              onDelete={askDelete}
+              onChanged={() => void reload()}
+              onCompleted={() => {
+                chooseView("tasks");
+                setCompleted(true);
+                setSettings(false);
+              }}
+              onArchived={() => {
+                chooseView("habits");
+                setArchive(true);
+                setSettings(false);
+              }}
+              onClose={() => setSettings(false)}
+            />
+          </div>
+        )}
+        {shownPage && (
+          <div className="page-layer" data-closing={!page ? "" : undefined} inert={!page}>
+            {shownPage === "upcoming" && (
               <UpcomingPage
                 tasks={open}
                 deferred={deferred}
@@ -676,7 +665,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                 onWontDo={(task) => void setAside(task)}
               />
             )}
-            {page === "timeline" && (
+            {shownPage === "timeline" && (
               <TimelinePage
                 tasks={[...open, ...deferred]}
                 day={day}
@@ -687,7 +676,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                 }}
               />
             )}
-            {page === "activity" && (
+            {shownPage === "activity" && (
               <ActivityPage
                 onClose={() => setPage(null)}
                 onTask={(id) => {
@@ -704,7 +693,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                 }}
               />
             )}
-            {page === "search" && (
+            {shownPage === "search" && (
               <SearchPanel
                 day={day}
                 onClose={() => setPage(null)}
@@ -728,55 +717,55 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
         <Snackbar snack={snack} onDismiss={dismissSnack} />
 
-        <dialog className="sheet" aria-label={sheet?.kind === "habit" ? "Habit history" : "Task and habit editor"} ref={dialog} onClose={() => setSheet(null)} onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
-          {sheet?.kind === "habit" ? (
-            <HabitDetail habit={sheet.habit} onEdit={() => setSheet({ kind: "compose", habit: sheet.habit, prefer: "habit" })} onChanged={() => void reload()} onClose={() => dialog.current?.close()} />
-          ) : sheet?.kind === "compose" ? (
+        <MotionDialog value={sheet} className="sheet" label="Task or habit details" onClose={() => setSheet(null)}>
+          {(shown) => shown.kind === "habit" ? (
+            <HabitDetail habit={shown.habit} onEdit={() => setSheet({ kind: "compose", habit: shown.habit, prefer: "habit" })} onChanged={() => void reload()} onClose={() => setSheet(null)} />
+          ) : (
             <Composer
-              task={sheet.task}
-              habit={sheet.habit}
+              task={shown.task && ([...open, ...done, ...wont, ...deferred].find((task) => task.id === shown.task?.id) ?? shown.task)}
+              habit={shown.habit}
               projects={projects}
-              prefer={sheet.prefer ?? "auto"}
-              dueByDefault={view === "tasks" && !sheet.task && !sheet.habit}
+              prefer={shown.prefer ?? "auto"}
+              dueByDefault={view === "tasks" && !shown.task && !shown.habit}
               anchorDay={focus}
               defaultProjectId={composeGroup}
-              onClose={() => dialog.current?.close()}
-              onSaved={() => void reload()}
+              onClose={() => setSheet(null)}
+              onSaved={reload}
             />
-          ) : null}
-        </dialog>
+          )}
+        </MotionDialog>
 
         <PostponeDialog task={postponing} day={day} onPick={(task, dueOn) => void postpone(task, dueOn)} onClose={() => setPostponing(null)} />
 
-        <dialog className="confirm" ref={confirm} onClose={() => setPending(null)}>
-          {pending && (
+        <MotionDialog value={pending} className="confirm" label="Delete group" onClose={() => setPending(null)}>
+          {(shown) => (
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                void removeGroup(pending.project, "move");
+                void removeGroup(shown.project, "move");
               }}
             >
-              <h2>Delete {pending.project.name}?</h2>
-              <p>{deleteCopy(pending)}</p>
+              <h2>Delete {shown.project.name}?</h2>
+              <p>{deleteCopy(shown)}</p>
               <div className="confirm-actions">
-                {pending.project.kind === "habit" && pending.habits > 0 ? (
+                {shown.project.kind === "habit" && shown.habits > 0 ? (
                   <>
                     <button className="primary" type="submit">Move to Inbox</button>
-                    <button className="danger" type="button" onClick={() => void removeGroup(pending.project, "delete")}>Delete habits</button>
+                    <button className="danger" type="button" onClick={() => void removeGroup(shown.project, "delete")}>Delete habits</button>
                   </>
-                ) : pending.open > 0 ? (
+                ) : shown.open > 0 ? (
                   <>
                     <button className="primary" type="submit">Move to Inbox</button>
-                    <button className="danger" type="button" onClick={() => void removeGroup(pending.project, "delete")}>Delete open tasks</button>
+                    <button className="danger" type="button" onClick={() => void removeGroup(shown.project, "delete")}>Delete open tasks</button>
                   </>
                 ) : (
                   <button className="primary" type="submit">Delete group</button>
                 )}
-                <button className="quiet" type="button" onClick={() => confirm.current?.close()}>Cancel</button>
+                <button className="quiet" type="button" onClick={() => setPending(null)}>Cancel</button>
               </div>
             </form>
           )}
-        </dialog>
+        </MotionDialog>
       </div>
     </SwipesContext.Provider>
   );

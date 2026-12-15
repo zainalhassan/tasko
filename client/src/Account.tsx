@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type AccountSession, type Actor, type Project } from "./api";
 import { failure } from "./data";
+import { Disclosure } from "./motion";
 
 export type AccountMode = "sign-in" | "create";
 
@@ -101,10 +102,12 @@ export function AccountSettings({ session, onAuth, onSignOut, projects }: {
 function ShareGroup({ project }: { project: Project }) {
   const [isOpen, setOpen] = useState(false);
   return (
-    <details className="share-group" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{project.name} <small>{project.kind === "habit" ? "Habit group" : "Task group"}</small></summary>
-      {isOpen && <GroupMembers projectId={project.id} />}
-    </details>
+    <section className="share-group">
+      <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+        {project.name} <small>{project.kind === "habit" ? "Habit group" : "Task group"}</small>
+      </button>
+      <Disclosure open={isOpen}><GroupMembers projectId={project.id} /></Disclosure>
+    </section>
   );
 }
 

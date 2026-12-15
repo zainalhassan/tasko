@@ -14,9 +14,9 @@ type StageOptions = {
   /** Vertical pull: down opens the month, up closes it. */
   pull?: {
     monthOpen: boolean;
-    onOpen: () => void;
+    onOpen?: () => void;
     onClose: () => void;
-    /** When set, pulling down only counts while this scroller sits at its top. */
+    /** When set, pulling up only closes the month at the bottom of this scroller. */
     scroller?: () => HTMLElement | null;
   };
 };
@@ -37,7 +37,6 @@ export function useStage(ref: RefObject<HTMLElement | null>, options: StageOptio
       t: number;
       mode: "pending" | "h" | "v" | "none";
       flickOk: boolean;
-      atTop: boolean;
       dx: number;
       dy: number;
     } | null = null;
@@ -50,14 +49,12 @@ export function useStage(ref: RefObject<HTMLElement | null>, options: StageOptio
       const touch = event.touches[0];
       const rect = element.getBoundingClientRect();
       const target = event.target as Element | null;
-      const scroller = latest.current.pull?.scroller?.();
       track = {
         x: touch.clientX,
         y: touch.clientY,
         t: performance.now(),
         mode: "pending",
         flickOk: touch.clientX - rect.left > EDGE && rect.right - touch.clientX > EDGE && !target?.closest("[data-noflick]"),
-        atTop: !scroller || scroller.scrollTop <= 0,
         dx: 0,
         dy: 0,
       };
@@ -89,7 +86,7 @@ export function useStage(ref: RefObject<HTMLElement | null>, options: StageOptio
         const speed = Math.abs(current.dy) / elapsed;
         const far = Math.abs(current.dy) >= DISTANCE || (speed > 0.9 && Math.abs(current.dy) > 16);
         if (!far) return;
-        if (current.dy > 0 && !pull.monthOpen && current.atTop) {
+        if (current.dy > 0 && !pull.monthOpen && pull.onOpen) {
           pulse();
           pull.onOpen();
         } else if (current.dy < 0 && pull.monthOpen) {
