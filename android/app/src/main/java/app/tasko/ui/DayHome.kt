@@ -472,7 +472,7 @@ internal fun DayHome(
         Column(Modifier.fillMaxSize().then(if (upcoming) Modifier.clearAndSetSemantics { invisibleToUser() } else Modifier)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (habitsMode) "Habits" else "Tasks",
+                    LocalDate.parse(focus).format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())),
                     color = colors.ink,
                     fontFamily = Plex,
                     fontWeight = FontWeight.SemiBold,
@@ -866,7 +866,7 @@ internal fun DayHome(
                     .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)
                     .shadow(8.dp, RoundedCornerShape(20.dp))
                     .background(colors.surface, RoundedCornerShape(20.dp))
-                    .border(1.dp, colors.line, RoundedCornerShape(20.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -1348,15 +1348,6 @@ private fun WeekRail(
     }
     val shown = anchor.plusWeeks(pager.currentPage.toLong())
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-        Text(
-            monthTitle(shown),
-            color = colors.muted,
-            fontFamily = Plex,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            letterSpacing = (-0.1).sp,
-            modifier = Modifier.padding(start = 22.dp, bottom = 8.dp),
-        )
         HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(78.dp), beyondViewportPageCount = 1) { page ->
             val start = anchor.plusWeeks(page.toLong())
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -1416,12 +1407,6 @@ private fun RowScope.WeekDay(
 private fun weekOffset(date: LocalDate): Long = (date.dayOfWeek.value - 1).toLong()
 
 private fun weekStart(date: LocalDate): LocalDate = date.minusDays(weekOffset(date))
-
-private fun monthTitle(start: LocalDate): String {
-    val end = start.plusDays(6)
-    fun name(date: LocalDate) = date.month.name.lowercase().replaceFirstChar { it.titlecase() }
-    return if (start.month == end.month) name(start) else "${name(start).take(3)} – ${name(end).take(3)}"
-}
 
 @Composable
 private fun StrikeTitle(text: String, done: Boolean, color: Color) {
@@ -3434,8 +3419,7 @@ private fun AddBar(
             .size(54.dp)
             .shadow(4.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(addTone)
-            .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp)),
+            .background(addTone),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

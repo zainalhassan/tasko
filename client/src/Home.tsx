@@ -551,7 +551,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
       <div className="app" data-view={view}>
         <div className="home" inert={settings || page !== null}>
           <TopBar
-            view={view}
+            focus={focus}
             archive={archive}
             completed={completed}
             overflow={overflow}

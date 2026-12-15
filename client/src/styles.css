@@ -94,7 +94,7 @@ h1, h2, h3, p { margin: 0; }
 .home { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* ───────────── top bar & menus ───────────── */
-.topbar { display: flex; align-items: center; min-height: 48px; padding: 0 10px 0 22px; }
+.topbar { display: flex; align-items: center; min-height: 44px; padding: 0 10px 0 22px; }
 .topbar h1 { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.013em; }
 .today-action { display: grid; place-items: center; flex: none; min-height: 44px; padding: 0 3px; border: 0; border-radius: 999px; background: none; }
 .today-action > span { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 999px; background: var(--today); color: var(--bg); font-size: 13px; font-weight: 700; }
@@ -193,7 +193,6 @@ h1, h2, h3, p { margin: 0; }
 
 /* ───────────── calendar ───────────── */
 .rail-wrap { padding-top: 2px; }
-.rail-month { margin: 0 0 8px 22px; color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: -0.005em; }
 .rail {
   display: flex;
   overflow-x: auto;
@@ -813,7 +812,7 @@ dialog.postpone .postpone-task { margin: 2px 0 8px; font-size: 14px; white-space
 .footer-dock {
   position: relative; display: flex; align-items: center; gap: 4px; flex: none;
   margin: 8px 16px calc(12px + env(safe-area-inset-bottom)); padding: 6px 9px;
-  border: 1px solid var(--line); border-radius: 20px; background: var(--surface);
+  border: 0; border-radius: 20px; background: var(--surface);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .24);
 }
 .footer-dock .board-nav { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; background: none; gap: 2px; }
@@ -859,7 +858,7 @@ dialog.postpone .postpone-task { margin: 2px 0 8px; font-size: 14px; white-space
 .footer-dock .board-nav button:nth-child(3) { grid-column: 4; grid-row: 1; }
 .footer-dock .board-nav button:nth-child(4) { grid-column: 5; grid-row: 1; }
 .footer-dock .addwrap { grid-column: 3; grid-row: 1; justify-self: center; }
-.footer-dock .addbar { width: 54px; height: 54px; border: 1px solid color-mix(in srgb, var(--on-tone) 22%, var(--tone)); border-radius: 16px; background: var(--tone); color: var(--on-tone); transform: translateY(-2px); transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease; box-shadow: 0 4px 0 color-mix(in srgb, var(--tone) 72%, black), 0 7px 12px rgba(0, 0, 0, .22); }
+.footer-dock .addbar { width: 54px; height: 54px; border: 0; border-radius: 16px; background: var(--tone); color: var(--on-tone); transform: translateY(-2px); transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease; box-shadow: 0 4px 0 color-mix(in srgb, var(--tone) 72%, black), 0 7px 12px rgba(0, 0, 0, .22); }
 .footer-dock .addbar:hover { background: color-mix(in srgb, var(--tone) 88%, var(--ink)); transform: translateY(-3px); box-shadow: 0 5px 0 color-mix(in srgb, var(--tone) 72%, black), 0 9px 14px rgba(0, 0, 0, .24); }
 .footer-dock .addbar:active { transform: translateY(1px); box-shadow: 0 1px 0 color-mix(in srgb, var(--tone) 72%, black), 0 2px 5px rgba(0, 0, 0, .18); }
 .footer-dock .board-nav button[aria-current="page"] .dock-icon { background: color-mix(in srgb, var(--tone) 17%, var(--surface)); color: var(--tone); }
@@ -884,6 +883,6 @@ dialog.postpone .postpone-task { margin: 2px 0 8px; font-size: 14px; white-space
   .footer-dock .aim p { color: var(--muted); }
 }
 
-.today-slot { display: flex; align-items: center; justify-content: flex-end; flex: none; width: 90px; min-height: 48px; }
+.today-slot { display: flex; align-items: center; justify-content: flex-end; flex: none; width: 90px; min-height: 44px; }
 @keyframes today-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes today-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-3px); } }

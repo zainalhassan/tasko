@@ -3,7 +3,7 @@ import type { Habit, Task } from "./api";
 import { Chevron } from "./icons";
 import { pulse } from "./gestures";
 import { Disclosure } from "./motion";
-import { daysBetween, monthCells, monthTitle, reducedMotion, shiftMonth, weekOffset, weekStart, weekdayLetter } from "./util";
+import { daysBetween, monthCells, reducedMotion, shiftMonth, weekOffset, weekStart, weekdayLetter } from "./util";
 import { addDays, occursOn, priorityLabel } from "../../shared/schedule.ts";
 
 type Mark = { task: boolean; priority: number; late: boolean; habit: boolean };
@@ -121,10 +121,8 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick, active }: {
     }, 120);
   }
 
-  const shown = addDays(anchor, page * 7);
   return (
     <div className="rail-wrap">
-      <p className="rail-month">{monthTitle(shown)}</p>
       <div className="rail" ref={ref} onScroll={onScroll} role="group" aria-label="Weeks">
         {Array.from({ length: PAGES }, (_, index) => {
           const start = addDays(anchor, index * 7);

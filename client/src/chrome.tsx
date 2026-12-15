@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import type { Project, Task } from "./api";
 import { pulse } from "./gestures";
 import { CalendarIcon, Caret, GroupTasksIcon, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon } from "./icons";
-import { daysBetween, plusMonth, shortDate, type MeterBand, type View } from "./util";
+import { daysBetween, monthName, plusMonth, shortDate, type MeterBand, type View } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
 
@@ -33,7 +33,7 @@ export function useDismiss(ref: RefObject<HTMLElement | null>, active: boolean, 
 /* ───────────── top bar ───────────── */
 
 export function TopBar({
-  view,
+  focus,
   archive,
   completed,
   overflow,
@@ -46,7 +46,7 @@ export function TopBar({
   onArchive,
   onSettings,
 }: {
-  view: View;
+  focus: string;
   archive: boolean;
   completed: boolean;
   overflow: boolean;
@@ -80,7 +80,7 @@ export function TopBar({
   );
   return (
     <div className="topbar">
-      <h1>{view === "habits" ? "Habits" : "Tasks"}</h1>
+      <h1>{monthName(focus)} {focus.slice(0, 4)}</h1>
       <div className="today-slot">
       {todayButton && (
         <button
