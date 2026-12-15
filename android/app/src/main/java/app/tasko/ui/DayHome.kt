@@ -827,7 +827,7 @@ internal fun DayHome(
                             taskSection(if (shown == day) "Due today" else "Due this day", dueOpen, allowReorder = true)
                             taskSection("Anytime", anyTime, allowReorder = true)
                             if (dayFinished.isNotEmpty()) item(key = "completed-accordion") {
-                                BoardAccordion("Completed", dayFinished.size, completedExpanded, colors, {
+                                BoardAccordion("Completed", dayFinished.size, completedExpanded, colors, TasksMark, colors.task, {
                                     completedExpanded = !completedExpanded
                                     Prefs.setCompletedExpanded(context, completedExpanded)
                                 }) {
@@ -841,7 +841,7 @@ internal fun DayHome(
                                 }
                             }
                             if (setAsideRows.isNotEmpty()) item(key = "wontdo-accordion") {
-                                BoardAccordion("Won’t do", setAsideRows.size, wontExpanded, colors, {
+                                BoardAccordion("Won’t do", setAsideRows.size, wontExpanded, colors, CloseMark, colors.muted, {
                                     wontExpanded = !wontExpanded
                                     Prefs.setWontExpanded(context, wontExpanded)
                                 }) {
@@ -1916,7 +1916,7 @@ private fun SearchPanel(
 @Composable
 internal fun WontDoRow(task: TaskItem, colors: TaskoColors, onRestore: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onRestore).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).clickable(onClick = onRestore).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(task.title, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = TextDecoration.LineThrough, modifier = Modifier.weight(1f))
@@ -4245,6 +4245,8 @@ private fun BoardAccordion(
     count: Int,
     expanded: Boolean,
     colors: TaskoColors,
+    leadingIcon: ImageVector,
+    tone: Color,
     onToggle: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -4255,24 +4257,24 @@ private fun BoardAccordion(
         label = "accordion chevron",
     )
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape)
-        .border(1.dp, colors.line, shape)) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).background(colors.surface)) {
         Row(
             Modifier.fillMaxWidth().semantics {
                 heading()
                 stateDescription = if (expanded) "Expanded" else "Collapsed"
-            }.clickable(role = Role.Button, onClick = onToggle).heightIn(min = 54.dp).padding(horizontal = 14.dp),
+            }.clickable(role = Role.Button, onClick = onToggle).heightIn(min = 58.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(label, color = colors.ink, fontFamily = Plex, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Box(Modifier.clip(CircleShape).background(colors.sunken).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                RollingCount(count, colors.muted, TextStyle(fontFamily = Plex, fontSize = 12.sp), !prefersReducedMotion())
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(tone.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                Icon(leadingIcon, null, tint = tone, modifier = Modifier.size(17.dp))
+            }
+            Text(label, color = colors.ink, fontFamily = Display, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Box(Modifier.clip(CircleShape).background(colors.sunken).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                RollingCount(count, colors.muted, TextStyle(fontFamily = Plex, fontSize = 11.sp), !prefersReducedMotion())
             }
             Spacer(Modifier.weight(1f))
-            Box(Modifier.size(30.dp).clip(CircleShape).background(colors.sunken), contentAlignment = Alignment.Center) {
-                Icon(DisclosureMark, null, tint = colors.muted, modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = rotation })
-            }
+            Icon(DisclosureMark, null, tint = colors.muted, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = rotation })
         }
         AnimatedVisibility(
             visible = expanded,
@@ -4280,8 +4282,11 @@ private fun BoardAccordion(
             exit = if (reduce) fadeOut(snap()) else shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(120)),
         ) {
             Column {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-                Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(colors.sunken).padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) { content() }
             }
         }
     }

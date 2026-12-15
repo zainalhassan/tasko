@@ -8,7 +8,7 @@ import { Composer } from "./Composer";
 import { failure, muteHabitReminder, useReminders, useRoster } from "./data";
 import { useStage } from "./gestures";
 import { HabitDetail } from "./HabitDetail";
-import { Chevron } from "./icons";
+import { CheckIcon, Chevron } from "./icons";
 import { ActivityPage, SearchPanel, SettingsPage, TimelinePage, UpcomingPage } from "./pages";
 import { completionAfterCheck, isChecked } from "./shared-completion";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
@@ -491,16 +491,17 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
         : <TaskList tasks={tasks} day={day} nested={false} canDrag={allowReorder} groupCaption={group === "all"} anytimeSection={title === "Anytime"} onToggle={toggle}
             onReorder={reorderTasks} onWontDo={allowReorder ? aside : undefined} onOpen={openTask} />;
       return (
-        <section className={`board-section board-task-section${collapsible ? " board-accordion" : ""}`} key={`${title}|${groupTasks}`} aria-label={title ?? "Completed tasks"}>
+        <section className={`board-section board-task-section${collapsible ? " board-accordion completed-accordion" : ""}`} key={`${title}|${groupTasks}`} aria-label={title ?? "Completed tasks"}>
           {collapsible ? (
             <h2 className="board-section-heading board-disclosure">
               <button type="button" aria-expanded={expanded} onClick={() => {
                 setCompletedExpanded(!expanded);
                 localStorage.setItem(COMPLETED_EXPANDED_KEY, expanded ? "0" : "1");
               }}>
-                {title}
-                <span><RollingCount value={tasks.length} animate /></span>
-                <Chevron open={expanded} />
+                <span className="accordion-icon"><CheckIcon size={16} /></span>
+                <span className="accordion-title">{title}</span>
+                <span className="accordion-count"><RollingCount value={tasks.length} animate /></span>
+                <span className="accordion-chevron"><Chevron open={expanded} /></span>
               </button>
             </h2>
           ) : title && <BoardSectionHeading key={String(showAnytime)} title={title} count={tasks.length} animateCount={allowReorder} />}
@@ -520,15 +521,16 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             {taskSection("Anytime", anytime, true)}
             {taskSection("Completed", dueDone, false, true)}
             {wontRows.length > 0 && (
-              <section className="board-section board-accordion" aria-label="Won’t do">
+              <section className="board-section board-accordion wont-accordion" aria-label="Won’t do">
                 <h2 className="board-section-heading board-disclosure">
                   <button type="button" aria-expanded={wontExpanded} onClick={() => {
                     setWontExpanded(!wontExpanded);
                     localStorage.setItem("tasko.wont-expanded", wontExpanded ? "0" : "1");
                   }}>
-                    Won’t do
-                    <span><RollingCount value={wontRows.length} animate /></span>
-                    <Chevron open={wontExpanded} />
+                    <span className="accordion-icon" aria-hidden="true"><span className="accordion-x">×</span></span>
+                    <span className="accordion-title">Won’t do</span>
+                    <span className="accordion-count"><RollingCount value={wontRows.length} animate /></span>
+                    <span className="accordion-chevron"><Chevron open={wontExpanded} /></span>
                   </button>
                 </h2>
                 <Disclosure open={wontExpanded}><div className="accordion-body">

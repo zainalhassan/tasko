@@ -471,7 +471,7 @@ h1, h2, h3, p { margin: 0; }
 .shell-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .wontrows { display: flex; flex-direction: column; }
-.wont button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 0; border-radius: 14px; background: none; text-align: left; }
+.wont button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--surface); text-align: left; }
 .wont-title { flex: 1; min-width: 0; color: var(--muted); font-size: 16px; font-weight: 600; text-decoration: line-through; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wont-act { color: var(--muted); font-size: 13px; font-weight: 600; }
 
@@ -842,14 +842,20 @@ dialog.postpone .postpone-task { margin: 2px 0 8px; font-size: 14px; white-space
 .habit-timing { display: inline-flex; align-items: center; gap: 6px; }
 .habit-timing > span[role="img"] { display: inline-flex; align-items: center; }
 
-.board-accordion { gap: 0; border: 1px solid var(--line); border-radius: 16px; background: transparent; overflow: hidden; }
+.board-accordion { --accordion-tone: var(--task); gap: 0; border: 0; border-radius: 16px; background: var(--surface); overflow: hidden; box-shadow: 0 3px 12px color-mix(in srgb, var(--ink) 9%, transparent); }
+.board-accordion.wont-accordion { --accordion-tone: var(--muted); }
 .board-accordion .board-disclosure { margin: 0; }
-.board-accordion .board-disclosure button { border: 0; border-radius: 0; min-height: 54px; padding-inline: 14px; background: transparent; }
+.board-accordion .board-disclosure button { display: flex; align-items: center; gap: 10px; border: 0; border-radius: 0; min-height: 58px; padding: 8px 14px; background: transparent; color: var(--ink); }
 .board-accordion .board-disclosure button:focus-visible { outline-offset: -3px; }
-.board-accordion .board-disclosure button > span { display: grid; place-items: center; min-width: 24px; height: 22px; padding-inline: 7px; border-radius: 999px; background: var(--sunken); font-size: .72rem; }
-.board-accordion .board-disclosure .chev { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--sunken); }
-.board-accordion .board-disclosure button:hover { background: transparent; }
-.accordion-body { display: grid; gap: 6px; padding: 6px; border-top: 1px solid var(--line); }
+.board-accordion .board-disclosure button:hover { background: color-mix(in srgb, var(--accordion-tone) 5%, var(--surface)); }
+.accordion-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: color-mix(in srgb, var(--accordion-tone) 16%, var(--surface)); color: var(--accordion-tone); }
+.board-accordion .accordion-icon { color: var(--accordion-tone); }
+.accordion-title { flex: 1; min-width: 0; color: var(--ink) !important; font-size: .94rem !important; font-weight: 650 !important; }
+.accordion-count { display: grid; place-items: center; min-width: 26px; height: 24px; padding-inline: 8px; border-radius: 999px; background: var(--sunken); color: var(--muted) !important; font-size: .72rem !important; font-weight: 650 !important; }
+.accordion-chevron { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--sunken); color: var(--muted); }
+.board-accordion .board-disclosure .chev { width: 13px; height: 10px; margin: 0; color: inherit; }
+.accordion-x { font-size: 22px; font-weight: 400; line-height: 1; }
+.accordion-body { display: grid; gap: 6px; margin: 0 8px 8px; padding: 8px; border: 0; border-radius: 12px; background: var(--sunken); }
 
 .footer-dock { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; background: var(--surface); border-color: var(--line); }
 .footer-dock .board-nav { display: contents; }
