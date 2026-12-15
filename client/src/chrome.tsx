@@ -42,7 +42,6 @@ export function TopBar({
   onSearch,
   onOverflow,
   onCloseOverflow,
-  onUpcoming,
   onTimeline,
   onActivity,
   onArchive,
@@ -57,7 +56,6 @@ export function TopBar({
   onSearch: () => void;
   onOverflow: () => void;
   onCloseOverflow: () => void;
-  onUpcoming: () => void;
   onTimeline: () => void;
   onActivity: () => void;
   onArchive: () => void;
@@ -106,7 +104,6 @@ export function TopBar({
         </button>
         {showMenu && (
           <div className="menu right" role="menu" data-closing={!overflow ? "" : undefined} inert={!overflow}>
-            {browse && item("Upcoming", onUpcoming)}
             {browse && item("Timeline", onTimeline)}
             {browse && item("Activity", onActivity)}
             {item(archive ? "Active habits" : "Archived", onArchive)}
@@ -367,17 +364,24 @@ export function GroupTasksToggle({ on, onToggle }: { on: boolean; onToggle: () =
   );
 }
 
-export function ModePills({ view, onTasks, onHabits }: { view: View; onTasks: () => void; onHabits: () => void }) {
+export function BoardNavigation({ view, onView, onUpcoming, upcomingButton }: {
+  view: View;
+  onView: (view: View) => void;
+  onUpcoming: () => void;
+  upcomingButton: RefObject<HTMLButtonElement | null>;
+}) {
   return (
-    <div className="modes" role="tablist" aria-label="List" data-view={view}>
-      <span className="thumb" aria-hidden="true" />
-      <button type="button" role="tab" aria-selected={view === "tasks"} aria-label="Tasks" onClick={() => { if (view !== "tasks") pulse(); onTasks(); }}>
-        <TasksIcon size={20} />
+    <nav className="board-nav" aria-label="Main">
+      <button type="button" aria-current={view === "tasks" ? "page" : undefined} onClick={() => { if (view !== "tasks") pulse(); onView("tasks"); }}>
+        <TasksIcon size={16} />Tasks
       </button>
-      <button type="button" role="tab" aria-selected={view === "habits"} aria-label="Habits" onClick={() => { if (view !== "habits") pulse(); onHabits(); }}>
-        <HabitsIcon size={20} />
+      <button type="button" aria-current={view === "habits" ? "page" : undefined} onClick={() => { if (view !== "habits") pulse(); onView("habits"); }}>
+        <HabitsIcon size={16} />Habits
       </button>
-    </div>
+      <button type="button" ref={upcomingButton} aria-haspopup="dialog" onClick={() => { pulse(); onUpcoming(); }}>
+        <CalendarIcon size={16} />Upcoming
+      </button>
+    </nav>
   );
 }
 
@@ -533,7 +537,9 @@ export function Snackbar({ snack, onDismiss }: { snack: Snack | null; onDismiss:
   );
 }
 
-export function Page({ title, caption, onClose, children }: { title: string; caption: string; onClose: () => void; children: ReactNode }) {
+export function Page({ title, caption, onClose, children, focusClose = false }: {
+  title: string; caption: string; onClose: () => void; children: ReactNode; focusClose?: boolean;
+}) {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !document.querySelector("dialog[open]")) onClose();
@@ -548,7 +554,7 @@ export function Page({ title, caption, onClose, children }: { title: string; cap
           <h1>{title}</h1>
           <p>{caption}</p>
         </div>
-        <button type="button" className="page-close" onClick={onClose}>Close</button>
+        <button type="button" className="page-close" autoFocus={focusClose} onClick={onClose}>Close</button>
       </div>
       <div className="page-body">{children}</div>
     </div>

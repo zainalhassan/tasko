@@ -3,11 +3,12 @@ import type { AccountMode } from "./Account";
 import { api, today, type AccountSession, type Habit, type Project, type Task } from "./api";
 import { HabitBand, HabitList, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
 import { DayCalendar, useMarks } from "./calendar";
-import { AddBar, AnytimeToggle, DayPulse, GroupChip, GroupTasksToggle, ModePills, OverdueStrip, PostponeDialog, RollingCount, Snackbar, TopBar, type Snack } from "./chrome";
+import { AddBar, AnytimeToggle, BoardNavigation, DayPulse, GroupChip, GroupTasksToggle, OverdueStrip, PostponeDialog, RollingCount, Snackbar, TopBar, type Snack } from "./chrome";
 import { Composer } from "./Composer";
 import { failure, muteHabitReminder, useReminders, useRoster } from "./data";
 import { useStage } from "./gestures";
 import { HabitDetail } from "./HabitDetail";
+import { Chevron } from "./icons";
 import { ActivityPage, SearchPanel, SettingsPage, TimelinePage, UpcomingPage } from "./pages";
 import { completionAfterCheck, isChecked } from "./shared-completion";
 import { MotionDialog, useExitValue } from "./motion";
@@ -37,6 +38,7 @@ type Sheet =
   | { kind: "habit"; habit: Habit };
 type Page = "upcoming" | "timeline" | "activity" | "search" | null;
 type PendingDelete = { project: Project; open: number; done: number; habits: number };
+const COMPLETED_EXPANDED_KEY = "tasko.completed-expanded";
 
 function deleteCopy(pending: PendingDelete): string {
   const parts: string[] = [];
@@ -76,6 +78,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const [view, setView] = useState<View>(() => readView());
   const [focus, setFocus] = useState(day);
   const [completed, setCompleted] = useState(false);
+  const [completedExpanded, setCompletedExpanded] = useState(() => localStorage.getItem(COMPLETED_EXPANDED_KEY) === "1");
   const [archive, setArchive] = useState(false);
   const [taskGroup, setTaskGroup] = useState(() => localStorage.getItem(TASK_GROUP_KEY) || localStorage.getItem(LEGACY_GROUP_KEY) || "all");
   const [habitGroup, setHabitGroup] = useState(() => localStorage.getItem(HABIT_GROUP_KEY) || "all");
@@ -96,6 +99,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const boardRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const calRef = useRef<HTMLDivElement>(null);
+  const upcomingButton = useRef<HTMLButtonElement>(null);
   const snackId = useRef(0);
 
   const habitsMode = view === "habits";
@@ -388,6 +392,10 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     setMenu(false);
     setOverflow(false);
   };
+  const closeUpcoming = () => {
+    setPage(null);
+    requestAnimationFrame(() => upcomingButton.current?.focus());
+  };
 
   /* ── gestures ── */
   const openMonth = useCallback(() => setMonthOpen(true), []);
@@ -470,19 +478,31 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
     const toggle = (task: Task) => void flipTask(task, true);
     const aside = (task: Task) => void setAside(task);
-    function taskSection(title: string | null, tasks: Task[], allowReorder = false) {
+    function taskSection(title: string | null, tasks: Task[], allowReorder = false, collapsible = false) {
       if (tasks.length === 0) return null;
-      const rows = group === "all" && groupTasks
+      const expanded = !collapsible || completedExpanded;
+      const rows = !expanded ? null : group === "all" && groupTasks
         ? stackBands(tasks.map((task): TaskFace => ({ task, late: false, anytime: false })), projects, false, (face) => face.task.project)
           .map((band) => (
-            <TaskBand key={band.id} band={band} day={day} canDrag={allowReorder} onToggle={toggle}
+            <TaskBand key={band.id} band={band} day={day} canDrag={allowReorder} anytimeSection={title === "Anytime"} onToggle={toggle}
               onReorder={reorderTasks} onWontDo={allowReorder ? aside : undefined} onOpen={openTask} />
           ))
-        : <TaskList tasks={tasks} day={day} nested={false} canDrag={allowReorder} groupCaption={group === "all"} onToggle={toggle}
+        : <TaskList tasks={tasks} day={day} nested={false} canDrag={allowReorder} groupCaption={group === "all"} anytimeSection={title === "Anytime"} onToggle={toggle}
             onReorder={reorderTasks} onWontDo={allowReorder ? aside : undefined} onOpen={openTask} />;
       return (
         <section className="board-section board-task-section" key={`${title}|${groupTasks}`} aria-label={title ?? "Completed tasks"}>
-          {title && <BoardSectionHeading key={String(showAnytime)} title={title} count={tasks.length} animateCount={allowReorder || title === "Completed"} />}
+          {collapsible ? (
+            <h2 className="board-section-heading board-disclosure">
+              <button type="button" aria-expanded={expanded} onClick={() => {
+                setCompletedExpanded(!expanded);
+                localStorage.setItem(COMPLETED_EXPANDED_KEY, expanded ? "0" : "1");
+              }}>
+                {title}
+                <span><RollingCount value={tasks.length} animate /></span>
+                <Chevron open={expanded} />
+              </button>
+            </h2>
+          ) : title && <BoardSectionHeading key={String(showAnytime)} title={title} count={tasks.length} animateCount={allowReorder} />}
           {rows}
         </section>
       );
@@ -497,7 +517,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             )}
             {taskSection(focus === day ? "Due today" : "Due this day", dueOpen, true)}
             {taskSection("Anytime", anytime, true)}
-            {taskSection("Completed", dueDone)}
+            {taskSection("Completed", dueDone, false, true)}
             {wontRows.length > 0 && (
               <section className="board-section" aria-label="Won’t do">
                 <BoardSectionHeading title="Won’t do" count={wontRows.length} />
@@ -538,7 +558,6 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               setOverflow((value) => !value);
             }}
             onCloseOverflow={() => setOverflow(false)}
-            onUpcoming={() => setPage("upcoming")}
             onTimeline={() => setPage("timeline")}
             onActivity={() => setPage("activity")}
             onArchive={() => {
@@ -549,6 +568,19 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               }
             }}
             onSettings={() => setSettings(true)}
+          />
+          <BoardNavigation
+            view={view}
+            upcomingButton={upcomingButton}
+            onView={(next) => {
+              closeMenus();
+              setArchive(false);
+              chooseView(next);
+            }}
+            onUpcoming={() => {
+              closeMenus();
+              setPage("upcoming");
+            }}
           />
 
           {browsing && (
@@ -584,14 +616,12 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                   <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />
                 </>
               )}
-              <span className="grow" />
-              <ModePills view={view} onTasks={() => chooseView("tasks")} onHabits={() => chooseView("habits")} />
             </div>
           </div>
 
           {(completed || archive) && (
             <p className="lens">
-              <button type="button" onClick={() => { setCompleted(false); setArchive(false); }}>Show the week</button>
+              <button type="button" onClick={() => { setCompleted(false); setArchive(false); }}>{habitsMode ? "Back to habits" : "Back to tasks"}</button>
             </p>
           )}
           {(!ready || error) && (
@@ -666,7 +696,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                 tasks={open}
                 deferred={deferred}
                 day={day}
-                onClose={() => setPage(null)}
+                onClose={closeUpcoming}
                 onOpen={(task) => {
                   setPage(null);
                   openTask(task);

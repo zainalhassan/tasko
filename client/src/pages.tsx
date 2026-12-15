@@ -71,11 +71,11 @@ export function UpcomingPage({
   const deferredOpen = deferred.filter((task) => !task.done && !task.wontDo);
   const total = open.filter((task) => task.dueOn && task.dueOn >= day && days.includes(task.dueOn)).length + deferredOpen.length;
   const byPriority = (a: Task, b: Task) => a.priority - b.priority || a.title.toLowerCase().localeCompare(b.title.toLowerCase());
-  const list = (items: Task[], extra: { late?: boolean; anytime?: boolean }) => (
-    <TaskList tasks={items} day={day} nested={false} canDrag={false} showGroup late={extra.late} anytime={extra.anytime} onToggle={onToggle} onReorder={noop} onWontDo={onWontDo} onOpen={onOpen} />
+  const list = (items: Task[], extra: { late?: boolean; anytimeSection?: boolean }) => (
+    <TaskList tasks={items} day={day} nested={false} canDrag={false} showGroup late={extra.late} anytimeSection={extra.anytimeSection} onToggle={onToggle} onReorder={noop} onWontDo={onWontDo} onOpen={onOpen} />
   );
   return (
-    <Page title="Upcoming" caption={total === 0 ? "Nothing scheduled" : `${total} in the next 30 days`} onClose={onClose}>
+    <Page title="Upcoming" caption={total === 0 ? "Nothing scheduled" : `${total} in the next 30 days`} onClose={onClose} focusClose>
       {overdue.length > 0 && (
         <>
           <SectionMark label="Overdue" tone="var(--today)" />
@@ -100,7 +100,7 @@ export function UpcomingPage({
       {later.length > 0 && (
         <>
           <SectionMark label="Anytime" tone="var(--muted)" />
-          {list(later, { anytime: true })}
+            {list(later, { anytimeSection: true })}
         </>
       )}
       {overdue.length === 0 && total === 0 && later.length === 0 && <p className="page-empty">Nothing scheduled in the next 30 days.</p>}

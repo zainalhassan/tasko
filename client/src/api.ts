@@ -3,7 +3,7 @@ export type Project = { id: string; name: string; kind: GroupKind; color: string
 export type Category = { id: string; name: string; color: string };
 export type Priority = 0 | 1 | 2 | 3;
 type CompletionMode = "anyone" | "everyone" | "each";
-export type Partner = { id: string; name: string; username: string; doneToday: boolean; streak: number; removable?: boolean; viaGroup?: boolean };
+export type Partner = { id: string; name: string; username: string; doneToday: boolean; streak: number; removable?: boolean; viaGroup?: boolean; hasAvatar?: boolean };
 type SharedCheck = { doneWhen?: CompletionMode; checkedByMe?: boolean; partners?: Partner[] };
 
 export type Task = SharedCheck & {
@@ -282,6 +282,8 @@ export const api = {
   updateHabit: (id: string, body: ItemBody) => request<Habit>(`/api/habits/${id}`, send("PATCH", body)),
   archiveHabit: (id: string, archived: boolean) => request<Habit>(`/api/habits/${id}`, send("PATCH", { archived })),
   habitMarks: (id: string) => request<{ days: string[] }>(`/api/habits/${id}/marks`),
+  habitPartnerAvatar: (habitId: string, partnerId: string, signal: AbortSignal) =>
+    request<{ avatar: string }>(`/api/habits/${encodeURIComponent(habitId)}/partners/${encodeURIComponent(partnerId)}/avatar`, { signal }),
   toggleHabit: (id: string, day = today(), done?: boolean) => request<Habit>(`/api/habits/${id}/toggle`, send("POST", { day, done })),
   deleteHabit: (id: string) => request<void>(`/api/habits/${id}`, send("DELETE")),
 };

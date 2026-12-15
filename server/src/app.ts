@@ -427,17 +427,20 @@ export function createApp(db: DatabaseSync) {
     return token || null;
   }
 
+  function avatarData(row: Row): string | null {
+    const bytes = row.avatar == null ? null : Buffer.isBuffer(row.avatar) ? row.avatar : Buffer.from(row.avatar as Uint8Array);
+    return bytes && bytes.length > 0 ? `data:${row.avatar_type || "image/jpeg"};base64,${bytes.toString("base64")}` : null;
+  }
+
   function publicAccount(row: Row) {
     const username = String(row.username);
     const displayName = row.display_name == null || row.display_name === "" ? null : String(row.display_name);
-    const bytes = row.avatar == null ? null : Buffer.isBuffer(row.avatar) ? row.avatar : Buffer.from(row.avatar as Uint8Array);
-    const avatar = bytes && bytes.length > 0 ? `data:${row.avatar_type || "image/jpeg"};base64,${bytes.toString("base64")}` : null;
     return {
       id: String(row.id),
       username,
       email: String(row.email),
       displayName,
-      avatar,
+      avatar: avatarData(row),
       name: displayName ?? username,
     };
   }
@@ -755,7 +758,7 @@ export function createApp(db: DatabaseSync) {
     const people = new Map<string, Row>();
     const list = [...ids].filter(Boolean);
     if (!list.length) return people;
-    for (const person of db.prepare(`SELECT id, username, display_name FROM users WHERE id IN (${list.map(() => "?").join(",")})`).all(...list) as Row[]) {
+    for (const person of db.prepare(`SELECT id, username, display_name, avatar IS NOT NULL AS has_avatar FROM users WHERE id IN (${list.map(() => "?").join(",")})`).all(...list) as Row[]) {
       people.set(String(person.id), person);
     }
     return people;
@@ -901,6 +904,7 @@ export function createApp(db: DatabaseSync) {
             name: personName(person),
             doneToday: markedToday.has(id),
             streak: habitStats(habit.repeat, daysFor(id), day).streak,
+            hasAvatar: Number(person.has_avatar) === 1,
             removable: owner === userId && id !== owner,
             viaGroup: group.has(id),
           }];
@@ -1851,6 +1855,22 @@ export function createApp(db: DatabaseSync) {
         .run(habit.id, day, ...people);
     }
   }
+
+  app.get("/api/habits/:id/partners/:userId/avatar", (c) => {
+    c.header("Cache-Control", "no-store");
+    const viewer = accountFrom(c.req.header("authorization"));
+    if (!viewer) return c.json({ error: "Not signed in." }, 401);
+    const partnerId = c.req.param("userId");
+    const viewerAccess = seeHabit("h", String(viewer.id));
+    const partnerAccess = seeHabit("h", partnerId);
+    const photo = db.prepare(`
+      SELECT u.avatar, u.avatar_type
+      FROM habits h JOIN users u ON u.id = ?
+      WHERE h.id = ? AND ${viewerAccess.sql} AND ${partnerAccess.sql}
+    `).get(partnerId, c.req.param("id"), ...viewerAccess.params, ...partnerAccess.params) as Row | undefined;
+    const avatar = photo && avatarData(photo);
+    return avatar ? c.json({ avatar }) : c.json({ error: "Photo not found." }, 404);
+  });
 
   app.get("/api/habits/:id/marks", (c) => {
     const who = actor(c);

@@ -4,7 +4,7 @@ import { useReorder, useRowGesture, type Reorder } from "./gestures";
 import { BellIcon, CalendarIcon, CheckIcon, PriorityIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
 import { onPaint, SWIPE_LABEL, type Band, type SwipeAction } from "./util";
 import { clockLabel, priorityLabel, remindLabel } from "../../shared/schedule.ts";
-import { isChecked, sharedCardProgress } from "./shared-completion";
+import { HabitPartnerAvatars, isChecked, sharedCardProgress } from "./shared-completion";
 
 export const SwipesContext = createContext<{ start: SwipeAction; end: SwipeAction }>({ start: "done", end: "open" });
 
@@ -179,20 +179,20 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
                 <span>{task.project?.name ?? "Inbox"}</span>
               </span>
             )}
+            {(priority || late || startsLater || anytime || reminder) && (
+              <span className="task-meta">
+                {late && <span className="card-status" style={{ color: "var(--danger)" }}><LateIcon size={12} />Overdue</span>}
+                {priority && task.priority !== 0 && (
+                  <span className="card-status" style={{ color: priorityTone }}>
+                    <PriorityIcon level={task.priority} size={12} />{priority} priority
+                  </span>
+                )}
+                {startsLater && <span className="card-status"><CalendarIcon size={12} />Starts later</span>}
+                {anytime && <span className="card-status"><InfinityIcon size={12} />Anytime</span>}
+                {reminder && task.remindAt && <CardReminder time={task.remindAt} summary={reminder} />}
+              </span>
+            )}
           </span>
-          {(priority || late || startsLater || anytime || reminder) && (
-            <span className="task-meta">
-              {priority && task.priority !== 0 && (
-                <span role="img" aria-label={`${priority} priority`} title={`${priority} priority`} style={{ color: priorityTone }}>
-                  <PriorityIcon level={task.priority} size={14} />
-                </span>
-              )}
-              {late && <span role="img" aria-label="Late" title="Late" style={{ color: "var(--danger)" }}><LateIcon size={14} /></span>}
-              {startsLater && <span role="img" aria-label="Starts later" title="Starts later"><CalendarIcon size={14} /></span>}
-              {anytime && <span role="img" aria-label="Anytime" title="Anytime"><InfinityIcon size={14} /></span>}
-              {reminder && task.remindAt && <CardReminder time={task.remindAt} summary={reminder} />}
-            </span>
-          )}
         </button>
       </div>
     </SwipeRow>
@@ -235,10 +235,10 @@ export function HabitCard({ habit, canCheck, nested = false, index = 0, reorder,
           segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
         <button type="button" className="card-body" onClick={onOpen} data-solo={canCheck ? undefined : ""}>
           <span className="card-text">
-            <span className="card-title habit-title">{habit.icon && <HabitIcon id={habit.icon} />}{habit.title}</span>
-            {progress && <span className="card-sub">{progress.label}</span>}
+            <span className="card-title habit-title">{habit.icon && <HabitIcon id={habit.icon} />}<span>{habit.title}</span></span>
+            {canCheck && <HabitPartnerAvatars habit={habit} />}
+            {reminder && habit.remindAt && <span className="task-meta"><CardReminder time={habit.remindAt} summary={reminder} /></span>}
           </span>
-          {reminder && habit.remindAt && <CardReminder time={habit.remindAt} summary={reminder} />}
         </button>
       </div>
     </SwipeRow>
@@ -274,7 +274,7 @@ type TaskListProps = {
   day: string;
   nested: boolean;
   canDrag: boolean;
-  anytime?: boolean;
+  anytimeSection?: boolean;
   late?: boolean;
   showGroup?: boolean;
   groupCaption?: boolean;
@@ -284,7 +284,7 @@ type TaskListProps = {
   onOpen: (task: Task) => void;
 };
 
-export function TaskList({ tasks, day, nested, canDrag, anytime, late, showGroup, groupCaption, onToggle, onReorder, onWontDo, onOpen }: TaskListProps) {
+export function TaskList({ tasks, day, nested, canDrag, anytimeSection, late, showGroup, groupCaption, onToggle, onReorder, onWontDo, onOpen }: TaskListProps) {
   const reorder = useReorder(tasks.map((task) => task.id), onReorder);
   const enabled = canDrag && tasks.length > 1;
   return (
@@ -296,7 +296,7 @@ export function TaskList({ tasks, day, nested, canDrag, anytime, late, showGroup
           day={day}
           index={index}
           nested={nested}
-          anytime={anytime || !task.dueOn}
+          anytime={!anytimeSection && !task.dueOn}
           late={late}
           showGroup={showGroup}
           groupCaption={groupCaption}
@@ -316,6 +316,7 @@ export function TaskBand({
   band,
   day,
   canDrag,
+  anytimeSection,
   onToggle,
   onReorder,
   onWontDo,
@@ -324,6 +325,7 @@ export function TaskBand({
   band: Band<TaskFace>;
   day: string;
   canDrag: boolean;
+  anytimeSection?: boolean;
   onToggle: (task: Task) => void;
   onReorder: (ids: string[]) => void;
   onWontDo?: (task: Task) => void;
@@ -339,6 +341,7 @@ export function TaskBand({
           day={day}
           nested
           canDrag={canDrag}
+          anytimeSection={anytimeSection}
           onToggle={onToggle}
           onReorder={onReorder}
           onWontDo={onWontDo}

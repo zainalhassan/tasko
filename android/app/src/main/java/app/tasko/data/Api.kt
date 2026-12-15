@@ -142,6 +142,10 @@ object Api {
     fun archivedHabits(base: String): List<HabitItem> =
         array(request(base, "GET", "/api/habits${query("today" to deviceToday(), "archived" to "1")}")).map(::habit)
 
+    fun habitPartnerAvatar(base: String, token: String, habitId: String, partnerId: String): String? =
+        JSONObject(request(base, "GET", "/api/habits/${encode(habitId)}/partners/${encode(partnerId)}/avatar", token = token))
+            .optStringOrNull("avatar")
+
     fun habitMarks(base: String, id: String): List<String> {
         val days = JSONObject(request(base, "GET", "/api/habits/${encode(id)}/marks")).getJSONArray("days")
         return List(days.length()) { days.getString(it) }
@@ -515,6 +519,7 @@ object Api {
         streak = json.optInt("streak", 0),
         removable = json.optBoolean("removable"),
         viaGroup = json.optBoolean("viaGroup"),
+        hasAvatar = json.optBoolean("hasAvatar"),
     )
 
     private fun activityEvent(json: JSONObject) = ActivityEvent(
@@ -601,4 +606,5 @@ object Api {
         .put("streak", partner.streak)
         .put("removable", partner.removable)
         .put("viaGroup", partner.viaGroup)
+        .put("hasAvatar", partner.hasAvatar)
 }

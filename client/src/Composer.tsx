@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, today, type Habit, type Priority, type Project, type Task } from "./api";
 import { omit, parse, type Kind, type MarkField } from "../../shared/parse.ts";
 import { addDays, daysOf, earlyLabel, onOrAfter, priorityLabel, REMIND_EARLY, remindLabel, repeatFromDays, repeatLabel } from "../../shared/schedule.ts";
 import { habitIcons } from "../../shared/habit-icons.ts";
-import { HabitIcon, PriorityIcon } from "./icons";
+import { Caret, CheckIcon, HabitIcon, PriorityIcon } from "./icons";
 import { isChecked, SharedPanel } from "./shared-completion";
 import { Disclosure } from "./motion";
 
@@ -267,18 +267,18 @@ export function Composer({
       </label>
       {task && <SharedPanel item={task} />}
       {steps.length > 0 && (
-        <ul className="composer-subtasks" aria-label="Subtasks">
+        <ul className="composer-subtasks" aria-label="Subtasks" style={{ "--step-tone": task?.project?.color || "var(--task)" } as CSSProperties}>
           {steps.map((step, index) => (
-            <li key={step.id} data-next={step.id === nextStepId || undefined} ref={step.id === nextStepId ? nextStepRef : undefined}>
-              <label>
+            <li key={step.id} ref={step.id === nextStepId ? nextStepRef : undefined}>
+              <label className="subtask-label">
                 <input type="checkbox" checked={pendingChecks[step.id] ?? isChecked(step)} disabled={pendingChecks[step.id] !== undefined} onChange={() => void toggleSubtask(step)} />
-                <span>{step.title}</span>
-                {step.id === nextStepId && <small className="next-step-label">Next</small>}
+                <span className="subtask-check"><CheckIcon size={14} /></span>
+                <span className="subtask-title">{step.title}</span>
               </label>
               {steps.length > 1 && (
                 <div className="subtask-order">
-                  <button type="button" aria-label={`Move ${step.title} up`} disabled={!!pendingOrder || index === 0} onClick={() => void moveSubtask(index, -1)}>↑</button>
-                  <button type="button" aria-label={`Move ${step.title} down`} disabled={!!pendingOrder || index === steps.length - 1} onClick={() => void moveSubtask(index, 1)}>↓</button>
+                  <button type="button" aria-label={`Move ${step.title} up`} disabled={!!pendingOrder || index === 0} onClick={() => void moveSubtask(index, -1)}><Caret /></button>
+                  <button type="button" aria-label={`Move ${step.title} down`} disabled={!!pendingOrder || index === steps.length - 1} onClick={() => void moveSubtask(index, 1)}><Caret /></button>
                 </div>
               )}
             </li>

@@ -8,6 +8,7 @@ data class Partner(
     val streak: Int = 0,
     val removable: Boolean = false,
     val viaGroup: Boolean = false,
+    val hasAvatar: Boolean = false,
 )
 
 data class Project(

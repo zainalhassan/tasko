@@ -464,13 +464,15 @@ test("shared groups and habits keep each person's marks", async () => {
 test("a habit owner can remove and restore a member inherited from a group", async () => {
   const api = app();
   const today = "2026-12-12";
-  async function register(username: string) {
-    const created = await call(api, "/api/account", post("/api/account", { username, email: `${username}@example.com`, password: "longenough" }));
+  const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  async function register(username: string, avatar?: string) {
+    const created = await call(api, "/api/account", post("/api/account", { username, email: `${username}@example.com`, password: "longenough", avatar }));
     assert.equal(created.status, 201);
     return { authorization: `Bearer ${created.body.token}` };
   }
   const owner = await register("habit_owner");
-  const member = await register("habit_member");
+  const member = await register("habit_member", photo);
+  const outsider = await register("habit_outsider");
   const write = (path: string, headers: Record<string, string>, body: object) =>
     call(api, path, { ...post(path, body), headers: { ...headers, "content-type": "application/json" } });
   const group = (await write("/api/projects", owner, { name: "Fitness", kind: "habit" })).body;
@@ -481,11 +483,18 @@ test("a habit owner can remove and restore a member inherited from a group", asy
   const share = `/api/habits/${habit.id}/share`;
   const remove = `${share}/${personId}`;
   const marks = `/api/habits/${habit.id}/marks`;
+  const avatarPath = `/api/habits/${habit.id}/partners/${personId}/avatar`;
   const board = `/api/board?today=${today}`;
   const marked = await write(`/api/habits/${habit.id}/toggle`, member, { day: today, done: true });
   assert.equal(marked.body.doneToday, true);
   const ownerHabit = () => call(api, board, { headers: owner }).then((res) => res.body.habits.find((item: { id: string }) => item.id === habit.id));
   assert.deepEqual((await ownerHabit()).partners.map((person: { viaGroup: boolean; removable: boolean }) => [person.viaGroup, person.removable]), [[true, true]]);
+  const [partner] = (await ownerHabit()).partners;
+  assert.equal(partner.hasAvatar, true);
+  assert.equal(partner.avatar, undefined);
+  assert.equal((await call(api, avatarPath, { headers: owner })).body.avatar, photo);
+  assert.equal((await call(api, avatarPath)).status, 401);
+  assert.equal((await call(api, avatarPath, { headers: outsider })).status, 404);
   assert.equal((await call(api, remove, { method: "DELETE", headers: member })).status, 404);
   assert.equal((await call(api, remove, { method: "DELETE", headers: owner })).status, 204);
   const after = await ownerHabit();
@@ -494,11 +503,13 @@ test("a habit owner can remove and restore a member inherited from a group", asy
   const memberList = await call(api, board, { headers: member });
   assert.deepEqual(memberList.body.habits.map((item: { id: string }) => item.id), [other.id]);
   assert.equal((await call(api, marks, { headers: member })).status, 404);
+  assert.equal((await call(api, avatarPath, { headers: owner })).status, 404);
   assert.equal((await write(`/api/habits/${habit.id}/toggle`, member, { day: today })).status, 404);
   await write(`/api/habits/${habit.id}/toggle`, owner, { day: today, done: true });
   await write(`/api/habits/${habit.id}/toggle`, owner, { day: today, done: false });
   assert.equal((await write(share, owner, { username: "habit_member" })).status, 200);
   assert.deepEqual((await call(api, marks, { headers: member })).body.days, [today]);
+  assert.equal((await call(api, avatarPath, { headers: owner })).body.avatar, photo);
   assert.equal((await ownerHabit()).doneToday, true);
 });
 

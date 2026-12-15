@@ -1,5 +1,7 @@
 package app.tasko.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,22 +20,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tasko.data.AccountImage
+import app.tasko.data.Api
 import app.tasko.data.HabitItem
 import app.tasko.data.Partner
+import app.tasko.data.Prefs
 import app.tasko.data.TaskItem
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class SharedCompletion(
     val id: String,
@@ -74,12 +90,40 @@ internal fun TaskItem.sharedCompletion() = SharedCompletion(id, partners, doneWh
 internal fun HabitItem.sharedCompletion() = SharedCompletion(id, partners, doneWhen, doneToday, checkedByMe)
 
 @Composable
+internal fun HabitPartnerAvatars(habit: HabitItem, colors: TaskoColors) {
+    if (habit.partners.isEmpty()) return
+    val shown = habit.partners.take(3)
+    val remaining = habit.partners.size - shown.size
+    val summary = buildList {
+        shown.forEach { add("${it.name}: ${if (it.doneToday) "checked in" else "pending"}") }
+        if (remaining > 0) add("$remaining more, ${habit.partners.drop(shown.size).count { it.doneToday }} checked in")
+    }.joinToString(". ")
+    Row(
+        Modifier.padding(top = 4.dp, bottom = 2.dp).clearAndSetSemantics { contentDescription = summary },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        shown.forEach { person ->
+            key(person.id) {
+                CheckAvatar(person.name, person.doneToday, colors.habit, colors, habit.id, person.id.takeIf { person.hasAvatar })
+            }
+        }
+        if (remaining > 0) {
+            Box(Modifier.size(24.dp).background(colors.sunken, CircleShape).border(1.dp, colors.line, CircleShape), contentAlignment = Alignment.Center) {
+                Text("+$remaining", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SharedCompletionPanel(
     progress: SharedCompletion,
     accent: Color,
     colors: TaskoColors,
     initiallyExpanded: Boolean = false,
     groupName: String? = null,
+    habitPhotos: Boolean = false,
     onRemove: ((Partner) -> Unit)? = null,
 ) {
     if (progress.partners.isEmpty()) return
@@ -116,7 +160,14 @@ internal fun SharedCompletionPanel(
                     if (person.viaGroup) "Via ${groupName ?: "group"}" else null,
                     person.streak.takeIf { it > 0 }?.let { "$it day streak" },
                 ).joinToString(" · ")
-                CheckPerson(person.name, detail, person.doneToday, accent, colors, onRemove?.takeIf { person.removable }?.let { remove -> { remove(person) } })
+                key(person.id) {
+                    CheckPerson(
+                        person.name, detail, person.doneToday, accent, colors,
+                        habitId = progress.id.takeIf { habitPhotos },
+                        photoPartnerId = person.id.takeIf { habitPhotos && person.hasAvatar },
+                        onRemove = onRemove?.takeIf { person.removable }?.let { remove -> { remove(person) } },
+                    )
+                }
             }
             if (limit < people.size) {
                 Text(
@@ -132,9 +183,12 @@ internal fun SharedCompletionPanel(
 }
 
 @Composable
-private fun CheckPerson(name: String, detail: String?, done: Boolean?, accent: Color, colors: TaskoColors, onRemove: (() -> Unit)? = null) {
+private fun CheckPerson(
+    name: String, detail: String?, done: Boolean?, accent: Color, colors: TaskoColors,
+    habitId: String? = null, photoPartnerId: String? = null, onRemove: (() -> Unit)? = null,
+) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CheckAvatar(name, done, accent, colors)
+        CheckAvatar(name, done, accent, colors, habitId, photoPartnerId)
         Column(Modifier.weight(1f)) {
             Text(name, color = colors.ink, fontFamily = Plex, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail != null) Text(detail, color = colors.muted, fontFamily = Plex, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -152,19 +206,49 @@ private fun CheckPerson(name: String, detail: String?, done: Boolean?, accent: C
 }
 
 @Composable
-private fun CheckAvatar(name: String, done: Boolean?, accent: Color, colors: TaskoColors) {
+private fun CheckAvatar(
+    name: String, done: Boolean?, accent: Color, colors: TaskoColors,
+    habitId: String? = null, photoPartnerId: String? = null,
+) {
+    val context = LocalContext.current
+    val token = Prefs.accountToken(context)
+    val base = Prefs.baseUrl(context)
+    val photo = if (habitId != null && photoPartnerId != null && token.isNotEmpty() && base.isNotEmpty()) {
+        key(base, token, habitId, photoPartnerId) {
+            val image by produceState<Bitmap?>(initialValue = null) {
+                value = withContext(Dispatchers.IO) {
+                    try {
+                        AccountImage.bitmap(Api.habitPartnerAvatar(base, token, habitId, photoPartnerId), sampleSize = 4)
+                    } catch (_: IOException) {
+                        null
+                    }
+                }
+            }
+            image
+        }
+    } else null
     val letter = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
-    Box(Modifier.size(23.dp).clearAndSetSemantics {}) {
+    Box(Modifier.size(24.dp).clearAndSetSemantics {}) {
         Box(
-            Modifier.size(21.dp).clip(CircleShape)
+            Modifier.fillMaxWidth().height(24.dp).clip(CircleShape)
                 .background(if (done == true) accent.copy(alpha = 0.25f) else colors.sunken)
                 .border(1.dp, if (done == true) accent.copy(alpha = 0.55f) else colors.line, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(letter, color = if (done == true) accent else colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
+            if (photo == null) {
+                Text(letter, color = if (done == true) accent else colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
+            } else {
+                val grayscale = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
+                Image(
+                    remember(photo) { photo.asImageBitmap() }, null, Modifier.size(24.dp),
+                    contentScale = ContentScale.Crop,
+                    colorFilter = if (done == true) null else grayscale,
+                    alpha = if (done == true) 1f else 0.68f,
+                )
+            }
         }
         if (done == true) {
-            Box(Modifier.align(Alignment.BottomEnd).size(10.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.BottomEnd).size(11.dp).background(accent, CircleShape).border(1.dp, colors.surface, CircleShape), contentAlignment = Alignment.Center) {
                 Text("✓", color = colors.bg, fontSize = 7.sp, lineHeight = 8.sp, fontWeight = FontWeight.Bold)
             }
         }

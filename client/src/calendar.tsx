@@ -4,21 +4,18 @@ import { Chevron } from "./icons";
 import { pulse } from "./gestures";
 import { Disclosure } from "./motion";
 import { daysBetween, monthCells, monthTitle, reducedMotion, shiftMonth, weekOffset, weekStart, weekdayLetter } from "./util";
-import { addDays, occursOn } from "../../shared/schedule.ts";
+import { addDays, occursOn, priorityLabel } from "../../shared/schedule.ts";
 
-type Mark = { task: boolean; late: boolean; habit: boolean };
+type Mark = { task: boolean; priority: number; late: boolean; habit: boolean };
 
-/** Per-date dots: tasks (or overdue), and habits that repeat that day. */
 export function useMarks(open: Task[], done: Task[], habits: Habit[], day: string): (date: string) => Mark {
   return useMemo(() => {
-    const dated = new Set<string>();
-    const late = new Set<string>();
+    const priorities = new Map<string, number>();
     for (const task of open) {
       if (!task.dueOn) continue;
-      dated.add(task.dueOn);
-      if (task.dueOn < day) late.add(task.dueOn);
+      priorities.set(task.dueOn, Math.max(priorities.get(task.dueOn) ?? 0, task.priority));
     }
-    for (const task of done) if (task.dueOn) dated.add(task.dueOn);
+    const finished = new Set(done.map((task) => task.dueOn));
     const cache = new Map<string, boolean>();
     const habit = (date: string) => {
       let hit = cache.get(date);
@@ -28,8 +25,42 @@ export function useMarks(open: Task[], done: Task[], habits: Habit[], day: strin
       }
       return hit;
     };
-    return (date: string) => ({ task: dated.has(date), late: late.has(date), habit: habit(date) });
+    return (date: string) => ({
+      task: priorities.has(date) || finished.has(date),
+      priority: priorities.get(date) ?? 0,
+      late: date < day && priorities.has(date),
+      habit: habit(date),
+    });
   }, [open, done, habits, day]);
+}
+
+function dayLabel(date: string, mark: Mark) {
+  const label = new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const priority = priorityLabel(mark.priority);
+  return [
+    label,
+    priority ? `${priority} priority` : mark.task && !mark.late ? "tasks" : "",
+    mark.late ? "overdue" : "",
+    mark.habit ? "habits" : "",
+  ].filter(Boolean).join(", ");
+}
+
+function PriorityBars({ level }: { level: number }) {
+  return (
+    <span className="priority-bars" data-level={Math.min(level, 3)} aria-hidden="true">
+      {Array.from({ length: Math.min(level, 3) }, (_, index) => <i key={index} />)}
+    </span>
+  );
+}
+
+function DateMarks({ mark }: { mark: Mark }) {
+  return (
+    <span className="marks" aria-hidden="true">
+      {mark.priority > 0 ? <PriorityBars level={mark.priority} /> : mark.task && !mark.late && <i className="pip task" />}
+      {mark.late && <i className="pip late" />}
+      {mark.habit && <i className="pip habit" />}
+    </span>
+  );
 }
 
 const PAGES = 104;
@@ -103,15 +134,13 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick, active }: {
                 const date = addDays(start, offset);
                 const mark = marks(date);
                 const selected = date === focus;
-                const label = new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-                const note = [mark.late ? "overdue" : mark.task ? "task" : "", mark.habit ? "habit" : ""].filter(Boolean).join(", ");
                 return (
                   <button
                     key={date}
                     type="button"
                     className="week-day"
                     aria-pressed={selected}
-                    aria-label={note ? `${label}, ${note}` : label}
+                    aria-label={dayLabel(date, mark)}
                     data-today={date === day ? "" : undefined}
                     tabIndex={index === page ? 0 : -1}
                     onClick={() => {
@@ -123,10 +152,7 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick, active }: {
                       <span className="dow">{weekdayLetter(date)}</span>
                       <span className="num">{Number(date.slice(8))}</span>
                     </span>
-                    <span className="marks">
-                      {mark.late ? <i className="pip late" /> : mark.task ? <i className="pip task" /> : null}
-                      {mark.habit && <i className="pip habit" />}
-                    </span>
+                    <DateMarks mark={mark} />
                   </button>
                 );
               })}
@@ -164,7 +190,7 @@ function MonthPanel({ month, focus, day, marks, onMonth, onPick }: { month: stri
               type="button"
               className="cal-day"
               aria-pressed={selected}
-              aria-label={new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+              aria-label={dayLabel(date, mark)}
               data-today={date === day ? "" : undefined}
               onClick={() => {
                 pulse();
@@ -172,13 +198,13 @@ function MonthPanel({ month, focus, day, marks, onMonth, onPick }: { month: stri
               }}
             >
               <span className="num">{Number(date.slice(8))}</span>
-              <span className="marks">
-                {mark.late ? <i className="pip late" /> : mark.task ? <i className="pip task" /> : null}
-                {mark.habit && <i className="pip habit" />}
-              </span>
+              <DateMarks mark={mark} />
             </button>
           );
         })}
+      </div>
+      <div className="priority-legend" role="group" aria-label="Task priority">
+        {[1, 2, 3].map((level) => <span key={level}><PriorityBars level={level} />{priorityLabel(level)}</span>)}
       </div>
     </div>
   );

@@ -31,10 +31,10 @@ object AccountImage {
         return Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
     }
 
-    fun bitmap(dataUrl: String?): Bitmap? {
+    fun bitmap(dataUrl: String?, sampleSize: Int = 1): Bitmap? {
         if (dataUrl.isNullOrBlank()) return null
         val payload = dataUrl.substringAfter("base64,", dataUrl)
         val bytes = runCatching { Base64.decode(payload, Base64.DEFAULT) }.getOrNull() ?: return null
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sampleSize })
     }
 }

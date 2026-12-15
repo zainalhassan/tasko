@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { Habit, Task } from "./api";
+import { useEffect, useState } from "react";
+import { api, type Habit, type Partner, type Task } from "./api";
 import { Disclosure } from "./motion";
 
 type Entry = Task | Habit;
@@ -47,8 +47,48 @@ export function sharedCardProgress(item: Entry) {
   return { checks, label: `Waiting for ${waiting.slice(0, 2).join(", ")}${remaining > 0 ? ` +${remaining}` : ""}` };
 }
 
-function CheckAvatar({ name, checked }: { name: string; checked: boolean | null }) {
-  return <span className="check-avatar" data-checked={checked || undefined} aria-hidden="true">{[...name].find((char) => /\p{L}|\p{N}/u.test(char))?.toUpperCase() ?? "?"}{checked && <i>✓</i>}</span>;
+function CheckAvatar({ name, checked, habitId, partnerId }: {
+  name: string; checked: boolean | null; habitId?: string; partnerId?: string;
+}) {
+  const [photo, setPhoto] = useState<string | null>(null);
+  useEffect(() => {
+    if (!habitId || !partnerId) return;
+    const controller = new AbortController();
+    void api.habitPartnerAvatar(habitId, partnerId, controller.signal).then(({ avatar }) => {
+      if (!controller.signal.aborted) setPhoto(avatar);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [habitId, partnerId]);
+  const letter = [...name].find((char) => /\p{L}|\p{N}/u.test(char))?.toUpperCase() ?? "?";
+  return (
+    <span className="check-avatar" data-checked={checked || undefined} aria-hidden="true">
+      {partnerId && photo ? <img src={photo} alt="" decoding="async" onError={() => setPhoto(null)} /> : letter}
+      {checked && <i>✓</i>}
+    </span>
+  );
+}
+
+export function HabitPartnerAvatars({ habit }: { habit: Habit }) {
+  const partners = habit.partners ?? [];
+  if (!partners.length) return null;
+  const shown = partners.slice(0, 3);
+  const remaining = partners.length - shown.length;
+  const label = (partner: Partner) => `${partner.name}: ${partner.doneToday ? "checked in" : "pending"}`;
+  const summary = shown.map(label);
+  if (remaining > 0) {
+    const checked = partners.slice(shown.length).filter((partner) => partner.doneToday).length;
+    summary.push(`${remaining} more, ${checked} checked in`);
+  }
+  return (
+    <span className="habit-partners" role="img" aria-label={summary.join(". ")}>
+      {shown.map((partner) => (
+        <span key={partner.id} title={label(partner)}>
+          <CheckAvatar name={partner.name} checked={partner.doneToday} habitId={habit.id} partnerId={partner.hasAvatar ? partner.id : undefined} />
+        </span>
+      ))}
+      {remaining > 0 && <span className="check-avatar" aria-hidden="true">+{remaining}</span>}
+    </span>
+  );
 }
 
 export function SharedPanel({ item, onRemove, pendingRemoval }: { item: Entry; onRemove?: (id: string) => void; pendingRemoval?: boolean }) {
@@ -56,7 +96,7 @@ export function SharedPanel({ item, onRemove, pendingRemoval }: { item: Entry; o
   const [limit, setLimit] = useState(8);
   if (!item.partners?.length) return null;
   const { partners, self, checked, people, label } = checkSummary(item);
-  const roster = [{ id: "", name: "You", username: "", doneToday: self, viaGroup: false, removable: false, streak: 0 }, ...partners.slice().sort((a, b) => a.name.localeCompare(b.name))];
+  const roster = [{ id: "", name: "You", username: "", doneToday: self, viaGroup: false, removable: false, streak: 0, hasAvatar: false }, ...partners.slice().sort((a, b) => a.name.localeCompare(b.name))];
   const anyone = item.doneWhen !== "everyone" && item.doneWhen !== "each";
   return (
     <section className="shared-panel" aria-label="Shared progress">
@@ -73,7 +113,8 @@ export function SharedPanel({ item, onRemove, pendingRemoval }: { item: Entry; o
         <ul className="shared-people">
           {roster.slice(0, limit).map((person) => (
             <li key={person.id}>
-              <CheckAvatar name={person.name} checked={person.doneToday} />
+              <CheckAvatar name={person.name} checked={person.doneToday} habitId={"doneToday" in item ? item.id : undefined}
+                partnerId={person.hasAvatar ? person.id : undefined} />
               <span>{person.name}{person.username && <small>
                 @{person.username}{person.viaGroup && ` · Via ${item.project?.name ?? "group"}`}
                 {person.streak > 0 && ` · ${person.streak} day streak`}

@@ -18,6 +18,7 @@ object Prefs {
     private const val KEY_WIDGET_TAB = "widget_tab"
     private const val KEY_ANYTIME = "show_anytime"
     private const val KEY_GROUP_TASKS = "group_tasks"
+    private const val KEY_COMPLETED_EXPANDED = "completed_expanded"
     private const val KEY_SWIPE_START = "swipe_start"
     private const val KEY_SWIPE_END = "swipe_end"
     private const val KEY_AGENDA = "agenda_on"
@@ -114,6 +115,12 @@ object Prefs {
     fun showAnytime(context: Context): Boolean = prefs(context).getBoolean(KEY_ANYTIME, true)
 
     fun groupTasks(context: Context): Boolean = prefs(context).getBoolean(KEY_GROUP_TASKS, true)
+
+    fun completedExpanded(context: Context): Boolean = prefs(context).getBoolean(KEY_COMPLETED_EXPANDED, false)
+
+    fun setCompletedExpanded(context: Context, expanded: Boolean) {
+        prefs(context).edit().putBoolean(KEY_COMPLETED_EXPANDED, expanded).apply()
+    }
 
     fun setGroupTasks(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_GROUP_TASKS, enabled).apply()
