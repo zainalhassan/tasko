@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, today, type Habit } from "./api";
+import { api, readSession, today, type Habit } from "./api";
 import { addDays, iso, occursOn, remindLabel, weekday } from "../../shared/schedule.ts";
 import { HabitIcon } from "./icons";
 import { SharedPanel } from "./shared-completion";
@@ -14,7 +14,7 @@ export function HabitDetail({
 }: {
   habit: Habit;
   onEdit: () => void;
-  onChanged: () => void;
+  onChanged: () => Promise<void>;
   onClose: () => void;
 }) {
   const day = today();
@@ -22,6 +22,10 @@ export function HabitDetail({
   const [marks, setMarks] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [username, setUsername] = useState("");
+  const [sharing, setSharing] = useState(false);
+  const [sharingError, setSharingError] = useState("");
+  const canShare = habit.mine !== false && readSession() !== null;
   const marked = new Set(marks);
 
   useEffect(() => {
@@ -76,6 +80,24 @@ export function HabitDetail({
     }
   }
 
+  async function changeSharing(userId?: string) {
+    if (sharing || (!userId && !username.trim())) return;
+    setSharing(true);
+    setSharingError("");
+    try {
+      if (userId) await api.unshareHabit(habit.id, userId);
+      else {
+        await api.shareHabit(habit.id, username.trim());
+        setUsername("");
+      }
+      await onChanged();
+    } catch (reason) {
+      setSharingError(reason instanceof Error ? reason.message : "Couldn't update habit sharing.");
+    } finally {
+      setSharing(false);
+    }
+  }
+
   const cells = monthCells(month);
   const created = localDay(habit.createdAt);
   const label = new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -88,7 +110,15 @@ export function HabitDetail({
         <h2 className="habit-title">{habit.icon && <HabitIcon id={habit.icon} />}{habit.title}</h2>
         <button className="page-close" type="button" onClick={onClose}>Close</button>
       </div>
-      <SharedPanel item={habit} />
+      <SharedPanel item={habit} onRemove={canShare ? (id) => void changeSharing(id) : undefined} pendingRemoval={sharing} />
+      {canShare && (
+        <form className="habit-share" onSubmit={(event) => { event.preventDefault(); void changeSharing(); }}>
+          <input className="field" placeholder="Username" aria-label="Username to share this habit with" value={username}
+            onChange={(event) => setUsername(event.target.value)} />
+          <button className="text-btn" type="submit" disabled={sharing || !username.trim()}>Share habit</button>
+        </form>
+      )}
+      {sharingError && <p className="sheet-error" role="alert">{sharingError}</p>}
       <div className="record">
         <p><strong>{habit.streak}</strong><span>Streak</span></p>
         <p><strong>{habit.total}</strong><span>Total</span></p>

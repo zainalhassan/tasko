@@ -214,6 +214,7 @@ private fun GroupSection(
 @Composable
 private fun HabitNest(model: TaskoModel, habit: HabitItem, open: Boolean, signedIn: Boolean, colors: TaskoColors, onOpen: () -> Unit) {
     val scope = rememberCoroutineScope()
+    var sharingError by remember(habit.id) { mutableStateOf("") }
     Column(Modifier.padding(top = 6.dp).fillMaxWidth().background(colors.bg, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -238,13 +239,17 @@ private fun HabitNest(model: TaskoModel, habit: HabitItem, open: Boolean, signed
                 if (habit.mine && !signedIn) Text("Create an account to share this habit.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
                 habit.partners.forEach { person ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(person.name, color = colors.ink, fontFamily = Plex, modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text(person.name, color = colors.ink, fontFamily = Plex)
+                            if (person.viaGroup) Text("Via ${habit.project?.name ?: "group"}", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
+                        }
                         Text(if (person.doneToday) "Done" else "Not yet", color = if (person.doneToday) colors.habit else colors.muted, fontFamily = Plex, fontSize = 13.sp)
-                        if (habit.mine) Text("Remove", color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp).clickable {
-                            scope.launch { model.unshareHabit(habit.id, person.id) }
+                        if (person.removable) Text("Remove", color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp).clickable {
+                            scope.launch { sharingError = model.unshareHabit(habit.id, person.id).orEmpty() }
                         })
                     }
                 }
+                if (sharingError.isNotBlank()) Text(sharingError, color = colors.danger, fontFamily = Plex, fontSize = 12.sp)
                 if (habit.mine && signedIn) ShareRow(colors, "Username") { model.shareHabit(habit.id, it) }
             }
         }

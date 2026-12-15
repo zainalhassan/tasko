@@ -3,7 +3,7 @@ export type Project = { id: string; name: string; kind: GroupKind; color: string
 export type Category = { id: string; name: string; color: string };
 export type Priority = 0 | 1 | 2 | 3;
 type CompletionMode = "anyone" | "everyone" | "each";
-export type Partner = { id: string; name: string; username: string; doneToday: boolean; streak: number };
+export type Partner = { id: string; name: string; username: string; doneToday: boolean; streak: number; removable?: boolean; viaGroup?: boolean };
 type SharedCheck = { doneWhen?: CompletionMode; checkedByMe?: boolean; partners?: Partner[] };
 
 export type Task = SharedCheck & {
@@ -22,6 +22,7 @@ export type Task = SharedCheck & {
   project: Project | null;
   category: Category | null;
   subtasks?: Task[];
+  assignee?: Pick<Partner, "id" | "name" | "username"> | null;
 };
 export type TaskStatus = "open" | "done" | "wontdo" | "deferred";
 export type TaskPatch = Partial<ItemBody> & { startOn?: string | null; wontDo?: boolean; done?: boolean };
@@ -276,6 +277,8 @@ export const api = {
       })}`,
     ),
   createHabit: (body: ItemBody) => request<Habit>("/api/habits", send("POST", body)),
+  shareHabit: (id: string, username: string) => request<Habit>(`/api/habits/${encodeURIComponent(id)}/share`, send("POST", { username })),
+  unshareHabit: (id: string, userId: string) => request<void>(`/api/habits/${encodeURIComponent(id)}/share/${encodeURIComponent(userId)}`, send("DELETE")),
   updateHabit: (id: string, body: ItemBody) => request<Habit>(`/api/habits/${id}`, send("PATCH", body)),
   archiveHabit: (id: string, archived: boolean) => request<Habit>(`/api/habits/${id}`, send("PATCH", { archived })),
   habitMarks: (id: string) => request<{ days: string[] }>(`/api/habits/${id}/marks`),

@@ -11,10 +11,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -28,6 +26,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,6 +68,8 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -116,6 +117,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1379,6 +1381,8 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
     val priority = priorityLabel(task.priority)
     val groupName = task.project?.name ?: "Inbox"
     val groupColor = task.project?.color?.let(::parseHex) ?: colors.task
+    val status = task.assignee?.let { "Assigned to ${it.name}" }
+        ?: task.sharedCompletion().takeIf { it.partners.isNotEmpty() }?.waitingLabel
     val onGroup = onPaint(groupColor)
     val startsLater = task.startOn != null && task.startOn > Api.deviceToday()
     val reduce = prefersReducedMotion()
@@ -1403,12 +1407,14 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
                 .padding(horizontal = 14.dp, vertical = if (nested || groupCaption) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TaskCheckBox(task, groupColor, onGroup, onToggle)
+            ProgressCheckBox(task.checked, task.subtasks.map { it.done }, "subtasks complete", groupColor, onGroup, onToggle)
             Spacer(Modifier.width(12.dp))
             val titleColor by animateColorAsState(if (task.done) colors.muted else colors.ink, tween(if (prefersReducedMotion()) 0 else 420), label = "title")
             Column(Modifier.weight(1f)) {
                 StrikeTitle(task.title, task.done, titleColor)
-                if (groupCaption) {
+                if (status != null) {
+                    Text(status, color = colors.muted, fontFamily = Plex, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else if (groupCaption || showGroup) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1421,10 +1427,6 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
                         )
                     }
                 }
-                task.assignee?.name?.let { Text(it, color = colors.muted, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                SharedCompletionBadge(task.sharedCompletion(), groupColor, colors)
-                noteGlance(task.notes)?.let { Text(it, color = colors.muted, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (showGroup) MetaChip(groupName, colors, modifier = Modifier.padding(top = 4.dp), dot = groupColor)
             }
             if (priority != null || late || startsLater || anytime || reminder != null) {
                 Row(
@@ -1438,29 +1440,13 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
                             2 -> colors.today
                             else -> colors.task
                         }
-                        Icon(FlagMark, "$priority priority", tint = tint, modifier = Modifier.size(14.dp))
+                        Icon(priorityMark(task.priority), "$priority priority", tint = tint, modifier = Modifier.size(14.dp))
                     }
                     if (late) Icon(LateMark, "Late", tint = colors.high, modifier = Modifier.size(14.dp))
                     if (startsLater) Icon(CalendarMark, "Starts later", tint = colors.muted, modifier = Modifier.size(14.dp))
                     if (anytime) Icon(InfinityMark, "Anytime", tint = colors.muted, modifier = Modifier.size(14.dp))
                     if (reminder != null && reminderTime != null) {
-                        Row(
-                            Modifier.weight(1f, fill = false)
-                                .clearAndSetSemantics { contentDescription = "Reminder $reminder" },
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(BellMark, null, tint = colors.muted, modifier = Modifier.size(13.dp))
-                            Text(
-                                reminderTime,
-                                color = colors.muted,
-                                fontFamily = Plex,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        CardReminder(reminderTime, reminder, colors, Modifier.weight(1f, fill = false))
                     }
                 }
             }
@@ -1870,7 +1856,9 @@ internal fun WontDoRow(task: TaskItem, colors: TaskoColors, onRestore: () -> Uni
 
 @Composable
 internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean, showGroup: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, gesture: Modifier = Modifier, raised: Boolean = false, nested: Boolean = false, onWontDo: (() -> Unit)? = null, onOpen: () -> Unit) {
+    val progress = habit.sharedCompletion()
     val reminder = remindLabel(habit.remindAt, habit.remindEarly)
+    val reminderTime = habit.remindAt?.let(::clockLabel)
     val groupName = habit.project?.name ?: "Inbox"
     val groupColor = habit.project?.color?.let(::parseHex) ?: colors.habit
     val onGroup = onPaint(groupColor)
@@ -1908,7 +1896,8 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (canCheck) {
-            CheckBox(habit.checked, groupColor, onGroup, onToggle)
+            val checkIns = if (progress.partners.isEmpty()) emptyList() else progress.checkIns
+            ProgressCheckBox(habit.checked, checkIns, "people checked in", groupColor, onGroup, onToggle, celebrate = false)
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -1916,69 +1905,31 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
                 HabitIconBadge(habit.icon, groupColor)
                 Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.3).sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            SharedCompletionBadge(habit.sharedCompletion(), groupColor, colors)
+            if (canCheck && progress.partners.isNotEmpty()) {
+                Text(progress.waitingLabel, color = colors.muted, fontFamily = Plex, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (showGroup && !nested) {
             Spacer(Modifier.width(8.dp))
             MetaChip(groupName, colors, dot = groupColor)
         }
-        if (reminder != null) {
+        if (reminder != null && reminderTime != null) {
             Spacer(Modifier.width(8.dp))
-            Text(reminder, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 96.dp))
+            CardReminder(reminderTime, reminder, colors, Modifier.widthIn(max = 96.dp))
         }
-        StreakPill(habit.streak, habit.checkedByMe ?: habit.doneToday, colors)
     }
     }
 }
 
 @Composable
-private fun StreakPill(streak: Int, done: Boolean, colors: TaskoColors) {
-    val reduce = prefersReducedMotion()
-    val shine = remember { Animatable(1f) }
-    val scale = remember { Animatable(1f) }
-    var armed by remember { mutableStateOf(false) }
-    LaunchedEffect(done) {
-        if (armed && done && !reduce) {
-            shine.snapTo(0f)
-            scale.snapTo(0.84f)
-            launch { scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) }
-            shine.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
-        }
-        armed = true
-    }
-    val gold = done && streak > 0
-    val fill = when {
-        gold -> Color(0xFFF0C14B)
-        streak > 0 -> colors.habit.copy(alpha = 0.14f)
-        else -> colors.sunken
-    }
-    val ink = when {
-        gold -> Color(0xFF4A3008)
-        streak > 0 -> colors.habit
-        else -> colors.faint
-    }
-    Box(
-        Modifier.padding(start = 10.dp).graphicsLayer {
-            scaleX = scale.value
-            scaleY = scale.value
-        }.then(if (gold && shine.value < 1f) Modifier.shadow(10.dp, RoundedCornerShape(8.dp), ambientColor = Color(0x66F0C14B), spotColor = Color(0xAAF0C14B)) else Modifier)
-            .clip(RoundedCornerShape(8.dp))
-            .background(fill),
+private fun CardReminder(time: String, summary: String, colors: TaskoColors, modifier: Modifier = Modifier) {
+    Row(
+        modifier.clearAndSetSemantics { contentDescription = "Reminder $summary" },
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(streak.toString(), color = ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = (-0.3).sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-        if (shine.value < 1f) {
-            Box(
-                Modifier.matchParentSize().graphicsLayer { translationX = (shine.value * 2.2f - 1.1f) * size.width }.background(
-                    Brush.horizontalGradient(
-                        0f to Color.Transparent,
-                        0.35f to Color.Transparent,
-                        0.5f to Color(0xFFFFF6D0),
-                        0.65f to Color.Transparent,
-                        1f to Color.Transparent,
-                    ),
-                ),
-            )
-        }
+        Icon(BellMark, null, tint = colors.muted, modifier = Modifier.size(13.dp))
+        Text(time, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1997,22 +1948,21 @@ private fun MetaChip(text: String, colors: TaskoColors, modifier: Modifier = Mod
 }
 
 @Composable
-private fun TaskCheckBox(task: TaskItem, color: Color, onColor: Color, onClick: () -> Unit) {
-    val steps = task.subtasks
-    val progress = if (steps.isNotEmpty()) Modifier.semantics {
-        stateDescription = "${steps.count { it.done }} of ${steps.size} subtasks complete"
+private fun ProgressCheckBox(done: Boolean, segments: List<Boolean>, progressLabel: String, color: Color, onColor: Color, onClick: () -> Unit, celebrate: Boolean = true) {
+    val progress = if (segments.isNotEmpty()) Modifier.semantics {
+        stateDescription = "${segments.count { it }} of ${segments.size} $progressLabel"
     } else Modifier
     Box(Modifier.size(32.dp).then(progress), contentAlignment = Alignment.Center) {
-        if (steps.isNotEmpty()) {
+        if (segments.isNotEmpty()) {
             Canvas(Modifier.matchParentSize()) {
                 val stroke = 2.dp.toPx()
                 val inset = stroke / 2
                 val bounds = Size(size.width - stroke, size.height - stroke)
-                val segment = 360f / steps.size
-                val gap = if (steps.size == 1) 0f else minOf(8f, segment / 3)
-                steps.forEachIndexed { index, step ->
+                val segment = 360f / segments.size
+                val gap = if (segments.size == 1) 0f else minOf(8f, segment / 3)
+                segments.forEachIndexed { index, checked ->
                     drawArc(
-                        color = if (step.done) color else color.copy(alpha = 0.25f),
+                        color = if (checked) color else color.copy(alpha = 0.25f),
                         startAngle = -90f + index * segment + gap / 2,
                         sweepAngle = segment - gap,
                         useCenter = false,
@@ -2023,12 +1973,12 @@ private fun TaskCheckBox(task: TaskItem, color: Color, onColor: Color, onClick: 
                 }
             }
         }
-        CheckBox(task.checked, color, onColor, onClick)
+        CheckBox(done, color, onColor, celebrate = celebrate, onClick = onClick)
     }
 }
 
 @Composable
-private fun CheckBox(done: Boolean, fill: Color, onFill: Color, onClick: () -> Unit) {
+private fun CheckBox(done: Boolean, fill: Color, onFill: Color, celebrate: Boolean = true, onClick: () -> Unit) {
     val reduce = prefersReducedMotion()
     val view = LocalView.current
     val bg by animateColorAsState(if (done) fill else Color.Transparent, tween(if (reduce) 0 else 180), label = "check")
@@ -2037,8 +1987,7 @@ private fun CheckBox(done: Boolean, fill: Color, onFill: Color, onClick: () -> U
         targetValue = if (done) 1f else 0f,
         animationSpec = when {
             reduce -> snap()
-            done -> mochyPop(false)
-            done -> spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+            done && celebrate -> mochyPop(false)
             else -> tween(140)
         },
         label = "check-pop",
@@ -2046,7 +1995,7 @@ private fun CheckBox(done: Boolean, fill: Color, onFill: Color, onClick: () -> U
     val ring = remember { Animatable(1f) }
     var armed by remember { mutableStateOf(false) }
     LaunchedEffect(done) {
-        if (armed && done && !reduce) {
+        if (armed && done && !reduce && celebrate) {
             ring.snapTo(0f)
             ring.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
         }
@@ -2124,6 +2073,8 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
             habit.sharedCompletion(),
             colors.habit,
             colors,
+            initiallyExpanded = true,
+            groupName = habit.project?.name,
             onRemove = if (habit.mine) { person ->
                 scope.launch { sharingMessage = model.unshareHabit(habit.id, person.id).orEmpty() }
             } else null,
@@ -2630,7 +2581,7 @@ private fun ComposerSheet(
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
                     }
-            DetailRow(FlagMark, "Priority", priorityLabel(priority) ?: "None", priorityTint, panel == "priority", colors) { panel = if (panel == "priority") null else "priority" }
+            DetailRow(priorityMark(priority), "Priority", priorityLabel(priority) ?: "None", priorityTint, panel == "priority", colors) { panel = if (panel == "priority") null else "priority" }
             Reveal(panel == "priority") {
                 val choices = listOf(0 to ("None" to colors.faint), 1 to ("Low" to colors.task), 2 to ("Medium" to colors.today), 3 to ("High" to colors.high))
                 Column(Modifier.fillMaxWidth().background(colors.sunken).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2812,6 +2763,7 @@ private fun ComposerSheet(
 
 private data class StepLine(val key: String, val id: String?, val title: String)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SubtaskEditor(
     steps: List<StepLine>,
@@ -2828,6 +2780,17 @@ private fun SubtaskEditor(
     onRemove: (StepLine) -> Unit,
 ) {
     val view = LocalView.current
+    val checkedIds = task?.subtasks.orEmpty().filter { it.checked }.map { it.id }.toSet()
+    val nextKey = steps.firstOrNull { it.title.isNotBlank() && it.id !in checkedIds }?.key
+    val nextRequester = remember(task?.id) { BringIntoViewRequester() }
+    var revealedNext by remember(task?.id) { mutableStateOf(false) }
+    LaunchedEffect(task?.id, nextKey) {
+        if (task != null && nextKey != null && !revealedNext) {
+            withFrameNanos { }
+            revealedNext = true
+            nextRequester.bringIntoView()
+        }
+    }
     if (steps.isNotEmpty()) {
         ReorderableColumn(
             list = steps,
@@ -2851,7 +2814,10 @@ private fun SubtaskEditor(
                         ),
                         focus,
                         onFocus,
-                        task,
+                        done = line.id in checkedIds,
+                        next = line.key == nextKey,
+                        fill = task?.project?.color?.let(::parseHex) ?: colors.task,
+                        modifier = if (line.key == nextKey) Modifier.bringIntoViewRequester(nextRequester) else Modifier,
                         colors,
                         onToggle,
                         { updated -> onSteps(steps.map { if (it.key == line.key) updated else it }) },
@@ -2899,7 +2865,10 @@ private fun StepRow(
     drag: Modifier,
     focus: String?,
     onFocus: (String?) -> Unit,
-    task: TaskItem?,
+    done: Boolean,
+    next: Boolean,
+    fill: Color,
+    modifier: Modifier,
     colors: TaskoColors,
     onToggle: (String) -> Unit,
     onEdit: (StepLine) -> Unit,
@@ -2917,13 +2886,18 @@ private fun StepRow(
         }
     }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp).background(if (dragging) colors.sunken else Color.Transparent, RoundedCornerShape(10.dp)).padding(vertical = 2.dp),
+        modifier.fillMaxWidth().padding(vertical = 2.dp).background(
+            when {
+                dragging -> colors.sunken
+                next -> fill.copy(alpha = 0.10f)
+                else -> Color.Transparent
+            },
+            RoundedCornerShape(10.dp),
+        ).padding(vertical = 2.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Icon(GripMark, "Reorder", tint = colors.faint, modifier = Modifier.padding(top = 2.dp).size(22.dp).then(drag))
         if (line.id != null) {
-            val done = task?.subtasks?.find { it.id == line.id }?.done == true
-            val fill = task?.project?.color?.let(::parseHex) ?: colors.task
             Box(Modifier.padding(start = 4.dp, top = 1.dp)) { CheckBox(done, fill, onPaint(fill)) { onToggle(line.id) } }
         } else {
             Box(Modifier.padding(start = 4.dp, top = 3.dp).size(22.dp).border(1.5.dp, colors.line, CircleShape))
@@ -2938,6 +2912,7 @@ private fun StepRow(
                 else onSplit(StepLine(UUID.randomUUID().toString(), null, tail), head)
             }
         }
+        if (next) Text("Next", color = colors.muted, fontFamily = Plex, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
         if (line.title.isNotBlank() || line.id != null) {
             Icon(CloseMark, "Remove", tint = colors.faint, modifier = Modifier.padding(top = 2.dp).size(22.dp).clip(CircleShape).clickable { onRemove(line) })
         }
@@ -4515,6 +4490,16 @@ internal val InfinityMark = glyph("Anytime", "M18.6,6.62c-1.44,0 -2.8,0.56 -3.77
 private val CalendarMark = glyph("When", "M19,4h-1V2h-2v2H8V2H6v2H5C3.89,4 3.01,4.9 3.01,6L3,20c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V6C21,4.9 20.1,4 19,4zM19,20H5V10h14V20zM7,12h2v2H7zM11,12h2v2h-2zM15,12h2v2h-2z")
 private val RepeatMark = glyph("Repeat", "M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4l-2.35,2.35z")
 private val FlagMark = glyph("Priority", "M14.4,6L14,4H5v17h2v-7h5.6l0.4,2h7V6z")
+private val LowPriorityMark = glyph("Low priority", "M5 3h2v2l13 4.5L7 14v7H5z")
+private val MediumPriorityMark = glyph("Medium priority", "M5 3h2v2h13v9H7v7H5z")
+private val HighPriorityMark = glyph("High priority", "M5 3h2v2h15l-5 5 5 5H7v6H5z")
+
+private fun priorityMark(priority: Int): ImageVector = when (priority) {
+    1 -> LowPriorityMark
+    2 -> MediumPriorityMark
+    3 -> HighPriorityMark
+    else -> FlagMark
+}
 private val PersonMark = glyph("Assign", "M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM12,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z")
 private val GroupMark = glyph("Group", "M10,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8l-2,-2z")
 private val LateMark = glyph("Late", "M11,3h2v12h-2z M11,18h2v3h-2z")

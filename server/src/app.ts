@@ -242,13 +242,13 @@ export function createApp(db: DatabaseSync) {
   app.use("/api/*", cors({ origin: "*" }));
   const boardListeners = new Map<string, Set<() => void>>();
 
-  function publishCompletion(kind: "task" | "habit", id: string) {
+  function publishCompletion(kind: "task" | "habit", id: string, removedUserId?: string) {
     if (boardListeners.size === 0) return;
     const visibility = kind === "task" ? seeTask : seeHabit;
     const table = kind === "task" ? "tasks" : "habits";
     const readable = db.prepare(`SELECT 1 FROM ${table} item WHERE item.id = ? AND ${visibility("item", "").sql}`);
     for (const [userId, listeners] of boardListeners) {
-      if (!readable.get(id, ...visibility("item", userId).params)) continue;
+      if (userId !== removedUserId && !readable.get(id, ...visibility("item", userId).params)) continue;
       for (const notify of listeners) notify();
     }
   }
@@ -281,12 +281,14 @@ export function createApp(db: DatabaseSync) {
 
   function seeHabit(alias: string, userId: string) {
     return {
-      sql: `(${alias}.owner_id = ? OR EXISTS (SELECT 1 FROM habit_shares hs WHERE hs.habit_id = ${alias}.id AND hs.user_id = ?) OR EXISTS (
+      sql: `(${alias}.owner_id = ? OR EXISTS (SELECT 1 FROM habit_shares hs WHERE hs.habit_id = ${alias}.id AND hs.user_id = ?) OR (EXISTS (
         SELECT 1 FROM projects p WHERE p.id = ${alias}.project_id AND (
           p.owner_id = ? OR EXISTS (SELECT 1 FROM group_shares gs WHERE gs.project_id = p.id AND gs.user_id = ?)
         )
-      ))`,
-      params: [userId, userId, userId, userId],
+      ) AND NOT EXISTS (
+        SELECT 1 FROM habit_share_exclusions x WHERE x.habit_id = ${alias}.id AND x.user_id = ?
+      )))`,
+      params: [userId, userId, userId, userId, userId],
     };
   }
 
@@ -850,11 +852,15 @@ export function createApp(db: DatabaseSync) {
     const habitShares = db
       .prepare(`SELECT habit_id, user_id FROM habit_shares WHERE habit_id IN (${ids.map(() => "?").join(",")})`)
       .all(...ids) as Row[];
+    const exclusions = db
+      .prepare(`SELECT habit_id, user_id FROM habit_share_exclusions WHERE habit_id IN (${ids.map(() => "?").join(",")})`)
+      .all(...ids) as Row[];
     const groupShares = projectIds.length
       ? (db.prepare(`SELECT project_id, user_id FROM group_shares WHERE project_id IN (${projectIds.map(() => "?").join(",")})`).all(...projectIds) as Row[])
       : [];
     const marksByHabit = Map.groupBy(marks, (mark) => String(mark.habit_id));
     const sharesByHabit = Map.groupBy(habitShares, (share) => String(share.habit_id));
+    const exclusionsByHabit = Map.groupBy(exclusions, (row) => String(row.habit_id));
     const sharesByProject = Map.groupBy(groupShares, (share) => String(share.project_id));
     const wanted = new Set<string>();
     for (const row of rows) {
@@ -874,11 +880,12 @@ export function createApp(db: DatabaseSync) {
       const direct = new Set((sharesByHabit.get(habit.id) ?? []).map((share) => String(share.user_id)));
       const group = new Set((sharesByProject.get(String(row.project_id)) ?? []).map((share) => String(share.user_id)));
       if (projectOwner) group.add(projectOwner);
+      for (const exclusion of exclusionsByHabit.get(habit.id) ?? []) group.delete(String(exclusion.user_id));
       const memberIds = new Set([...direct, ...group]);
       if (owner) memberIds.add(owner);
       if (memberIds.size === 0) memberIds.add(userId);
       const markedToday = new Set(
-        habitMarks.filter((mark) => String(mark.day) === day).map((mark) => String(mark.user_id)),
+        habitMarks.filter((mark) => String(mark.day) === day && memberIds.has(String(mark.user_id))).map((mark) => String(mark.user_id)),
       );
       const mineDone = markedToday.has(userId);
       const anyDone = markedToday.size > 0;
@@ -894,7 +901,8 @@ export function createApp(db: DatabaseSync) {
             name: personName(person),
             doneToday: markedToday.has(id),
             streak: habitStats(habit.repeat, daysFor(id), day).streak,
-            removable: owner === userId && direct.has(id) && !group.has(id),
+            removable: owner === userId && id !== owner,
+            viaGroup: group.has(id),
           }];
         });
       return {
@@ -1834,13 +1842,13 @@ export function createApp(db: DatabaseSync) {
     return c.json(habitById(current.id, today, who.id));
   });
 
-  function setHabitDone(id: string, day: string, userId: string, done: boolean, mode: DoneWhen = "each") {
+  function setHabitDone(habit: Habit, day: string, userId: string, done: boolean) {
     if (done) {
-      db.prepare("INSERT INTO habit_marks (habit_id, day, user_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(id, day, userId);
-    } else if (mode === "anyone") {
-      db.prepare("DELETE FROM habit_marks WHERE habit_id = ? AND day = ?").run(id, day);
+      db.prepare("INSERT INTO habit_marks (habit_id, day, user_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(habit.id, day, userId);
     } else {
-      db.prepare("DELETE FROM habit_marks WHERE habit_id = ? AND day = ? AND user_id = ?").run(id, day, userId);
+      const people = habit.doneWhen === "anyone" ? [userId, ...habit.partners.map(({ id }) => id)] : [userId];
+      db.prepare(`DELETE FROM habit_marks WHERE habit_id = ? AND day = ? AND user_id IN (${people.map(() => "?").join(",")})`)
+        .run(habit.id, day, ...people);
     }
   }
 
@@ -1863,7 +1871,7 @@ export function createApp(db: DatabaseSync) {
     const checked = current.doneWhen === "anyone" ? current.doneToday : current.checkedByMe;
     const done = typeof body?.done === "boolean" ? body.done : !checked;
     if (done !== checked) {
-      setHabitDone(current.id, day, who.id, done, current.doneWhen);
+      setHabitDone(current, day, who.id, done);
       recordActivity({
         kind: done ? "habit_done" : "habit_undone",
         actorId: who.id,
@@ -1883,7 +1891,7 @@ export function createApp(db: DatabaseSync) {
     const current = habitById(c.req.param("id"), day, who.id);
     if (!current) return c.json({ error: "Not found." }, 404);
     if (!(current.doneWhen === "anyone" ? current.doneToday : current.checkedByMe)) {
-      setHabitDone(current.id, day, who.id, true, current.doneWhen);
+      setHabitDone(current, day, who.id, true);
       recordActivity({
         kind: "habit_done",
         actorId: who.id,
@@ -1971,7 +1979,16 @@ export function createApp(db: DatabaseSync) {
     if (person === null) return c.json({ error: "Username needs 3 to 20 letters, numbers, or underscores." }, 400);
     if (!person) return c.json({ error: "No account with that username." }, 404);
     if (String(person.id) === who.id) return c.json({ error: "That is your account." }, 400);
-    db.prepare("INSERT INTO habit_shares (habit_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(habit.id, person.id, Date.now());
+    db.exec("BEGIN");
+    try {
+      db.prepare("INSERT INTO habit_shares (habit_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(habit.id, person.id, Date.now());
+      db.prepare("DELETE FROM habit_share_exclusions WHERE habit_id = ? AND user_id = ?").run(habit.id, person.id);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    publishCompletion("habit", String(habit.id));
     const today = readDay(undefined);
     return c.json(habitById(String(habit.id), today!, who.id));
   });
@@ -1979,9 +1996,25 @@ export function createApp(db: DatabaseSync) {
   app.delete("/api/habits/:id/share/:userId", (c) => {
     const who = actor(c);
     if (!who.account) return c.json({ error: "Create an account to collaborate." }, 401);
-    const habit = db.prepare("SELECT id FROM habits WHERE id = ? AND owner_id = ?").get(c.req.param("id"), who.id);
+    const id = c.req.param("id");
+    const userId = c.req.param("userId");
+    const habit = db.prepare("SELECT id FROM habits WHERE id = ? AND owner_id = ?").get(id, who.id);
     if (!habit) return c.json({ error: "Not found." }, 404);
-    db.prepare("DELETE FROM habit_shares WHERE habit_id = ? AND user_id = ?").run(c.req.param("id"), c.req.param("userId"));
+    if (userId === who.id) return c.json({ error: "The habit owner cannot be removed." }, 400);
+    db.exec("BEGIN");
+    try {
+      db.prepare(`INSERT INTO habit_share_exclusions (habit_id, user_id)
+        SELECT h.id, ? FROM habits h JOIN projects p ON p.id = h.project_id
+        WHERE h.id = ? AND (p.owner_id = ? OR EXISTS (
+          SELECT 1 FROM group_shares gs WHERE gs.project_id = p.id AND gs.user_id = ?
+        )) ON CONFLICT DO NOTHING`).run(userId, id, userId, userId);
+      db.prepare("DELETE FROM habit_shares WHERE habit_id = ? AND user_id = ?").run(id, userId);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    publishCompletion("habit", id, userId);
     return c.body(null, 204);
   });
 

@@ -7,7 +7,7 @@ export type GroupKind = "task" | "habit";
 export const groupColors = ["#C05638", "#31436F", "#2F6A4E", "#8A4B3C", "#5C4A78", "#8A6A2A", "#3E5C68", "#6E655C"];
 export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; mine?: boolean };
 export type DoneWhen = "anyone" | "everyone" | "each";
-export type HabitPartner = { id: string; username: string; name: string; doneToday: boolean; streak: number; removable?: boolean };
+export type HabitPartner = { id: string; username: string; name: string; doneToday: boolean; streak: number; removable?: boolean; viaGroup?: boolean };
 export type Category = { id: string; name: string; color: string };
 export type Task = {
   id: string;
@@ -173,6 +173,11 @@ export function openDatabase(file: string): DatabaseSync {
       habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       created_at INTEGER NOT NULL,
+      PRIMARY KEY (habit_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS habit_share_exclusions (
+      habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       PRIMARY KEY (habit_id, user_id)
     );
     CREATE INDEX IF NOT EXISTS tasks_due ON tasks (done, due_on);

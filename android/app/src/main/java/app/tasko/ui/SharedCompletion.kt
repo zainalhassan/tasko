@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +50,18 @@ internal data class SharedCompletion(
     }
     val checkedCount get() = partners.count { it.doneToday } + if (myCheck == true) 1 else 0
     val knownCount get() = partners.size + if (myCheck != null) 1 else 0
+    val checkIns get() = listOfNotNull(myCheck) + partners.map { it.doneToday }
+    val waitingLabel: String get() {
+        val waiting = partners.filterNot { it.doneToday }.map { it.name }
+        val self = myCheck
+        if (waiting.isEmpty() && self == true) return "Everyone checked in"
+        if (mode == "anyone" && done) return "Group done"
+        if (waiting.isEmpty()) return if (self == false) "Your turn" else "Partners checked in"
+        val names = listOfNotNull("you".takeIf { self == false }) + waiting
+        val remaining = names.size - 2
+        val visible = names.take(2).joinToString(", ")
+        return "Waiting for $visible" + if (remaining > 0) " +$remaining" else ""
+    }
     val countLabel get() = if (myCheck == null) "$checkedCount/${partners.size} partners checked" else "$checkedCount/$knownCount checked"
     val rule get() = when (mode) {
         "everyone" -> "Everyone checks in"
@@ -63,46 +74,16 @@ internal fun TaskItem.sharedCompletion() = SharedCompletion(id, partners, doneWh
 internal fun HabitItem.sharedCompletion() = SharedCompletion(id, partners, doneWhen, doneToday, checkedByMe)
 
 @Composable
-internal fun SharedCompletionBadge(progress: SharedCompletion, accent: Color, colors: TaskoColors) {
-    if (progress.partners.isEmpty()) return
-    val label = if (progress.mode == "anyone" && progress.done) "Group done" else progress.countLabel
-    val personal = when (progress.myCheck) {
-        true -> "You checked in"
-        false -> "You haven't checked in"
-        null -> "Your check-in is unavailable"
-    }
-    Row(
-        Modifier.padding(top = 4.dp).clearAndSetSemantics { contentDescription = "$label. $personal." },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        CheckAvatar("You", progress.myCheck, accent, colors)
-        progress.partners.take(2).forEach { CheckAvatar(it.name, it.doneToday, accent, colors) }
-        if (progress.partners.size > 2) {
-            Text("+${progress.partners.size - 2}", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
-        }
-        Text(
-            label,
-            color = if (progress.done) accent else colors.muted,
-            fontFamily = Plex,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 2.dp),
-        )
-    }
-}
-
-@Composable
 internal fun SharedCompletionPanel(
     progress: SharedCompletion,
     accent: Color,
     colors: TaskoColors,
+    initiallyExpanded: Boolean = false,
+    groupName: String? = null,
     onRemove: ((Partner) -> Unit)? = null,
 ) {
     if (progress.partners.isEmpty()) return
-    var expanded by remember(progress.id) { mutableStateOf(false) }
+    var expanded by remember(progress.id) { mutableStateOf(initiallyExpanded) }
     var limit by remember(progress.id) { mutableIntStateOf(8) }
     val people = remember(progress.partners) { progress.partners.sortedBy { it.name.lowercase() } }
     val summary = if (progress.mode == "anyone" && progress.done) "Group done · ${progress.countLabel}" else progress.countLabel
@@ -130,7 +111,11 @@ internal fun SharedCompletionPanel(
         Reveal(expanded) {
             CheckPerson("You", null, progress.myCheck, accent, colors)
             people.take(limit).forEach { person ->
-                val detail = if (person.streak > 0) "@${person.username} · ${person.streak} day streak" else "@${person.username}"
+                val detail = listOfNotNull(
+                    "@${person.username}",
+                    if (person.viaGroup) "Via ${groupName ?: "group"}" else null,
+                    person.streak.takeIf { it > 0 }?.let { "$it day streak" },
+                ).joinToString(" · ")
                 CheckPerson(person.name, detail, person.doneToday, accent, colors, onRemove?.takeIf { person.removable }?.let { remove -> { remove(person) } })
             }
             if (limit < people.size) {

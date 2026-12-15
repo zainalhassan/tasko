@@ -33,29 +33,30 @@ function checkSummary(item: Entry) {
   return { partners, self, checked, people, label: `${checked}/${people}${self === null ? " partners" : ""} checked` };
 }
 
+export function sharedCardProgress(item: Entry) {
+  const { self, partners } = checkSummary(item);
+  if (partners.length === 0) return null;
+  const checks = partners.map((person) => person.doneToday);
+  if (self !== null) checks.unshift(self);
+  const waiting = partners.filter((person) => !person.doneToday).map((person) => person.name);
+  if (waiting.length === 0 && self === true) return { checks, label: "Everyone checked in" };
+  if ((!item.doneWhen || item.doneWhen === "anyone") && completed(item)) return { checks, label: "Group done" };
+  if (waiting.length === 0) return { checks, label: self === false ? "Your turn" : "Partners checked in" };
+  if (self === false) waiting.unshift("you");
+  const remaining = waiting.length - 2;
+  return { checks, label: `Waiting for ${waiting.slice(0, 2).join(", ")}${remaining > 0 ? ` +${remaining}` : ""}` };
+}
+
 function CheckAvatar({ name, checked }: { name: string; checked: boolean | null }) {
   return <span className="check-avatar" data-checked={checked || undefined} aria-hidden="true">{[...name].find((char) => /\p{L}|\p{N}/u.test(char))?.toUpperCase() ?? "?"}{checked && <i>✓</i>}</span>;
 }
 
-export function SharedBadge({ item }: { item: Entry }) {
-  if (!item.partners?.length) return null;
-  const { partners, self, label } = checkSummary(item);
-  return (
-    <span className="shared-badge">
-      <CheckAvatar name="You" checked={self} />
-      {partners.slice(0, 2).map((person) => <CheckAvatar key={person.id} name={person.name} checked={person.doneToday} />)}
-      {partners.length > 2 && <span aria-hidden="true">+{partners.length - 2}</span>}
-      <span>{item.doneWhen !== "everyone" && item.doneWhen !== "each" && completed(item) ? "Group done" : label}</span>
-    </span>
-  );
-}
-
-export function SharedPanel({ item }: { item: Entry }) {
-  const [expanded, setExpanded] = useState(false);
+export function SharedPanel({ item, onRemove, pendingRemoval }: { item: Entry; onRemove?: (id: string) => void; pendingRemoval?: boolean }) {
+  const [expanded, setExpanded] = useState("doneToday" in item);
   const [limit, setLimit] = useState(8);
   if (!item.partners?.length) return null;
   const { partners, self, checked, people, label } = checkSummary(item);
-  const roster = [{ id: "", name: "You", username: "", doneToday: self }, ...partners.slice().sort((a, b) => a.name.localeCompare(b.name))];
+  const roster = [{ id: "", name: "You", username: "", doneToday: self, viaGroup: false, removable: false, streak: 0 }, ...partners.slice().sort((a, b) => a.name.localeCompare(b.name))];
   const anyone = item.doneWhen !== "everyone" && item.doneWhen !== "each";
   return (
     <section className="shared-panel" aria-label="Shared progress">
@@ -73,8 +74,15 @@ export function SharedPanel({ item }: { item: Entry }) {
           {roster.slice(0, limit).map((person) => (
             <li key={person.id}>
               <CheckAvatar name={person.name} checked={person.doneToday} />
-              <span>{person.name}{person.username && <small>@{person.username}</small>}</span>
+              <span>{person.name}{person.username && <small>
+                @{person.username}{person.viaGroup && ` · Via ${item.project?.name ?? "group"}`}
+                {person.streak > 0 && ` · ${person.streak} day streak`}
+              </small>}</span>
               <span>{person.doneToday === null ? "Unknown" : person.doneToday ? "Checked" : "Pending"}</span>
+              {onRemove && person.removable && (
+                <button type="button" className="text-btn" aria-label={`Remove ${person.name} from this habit`}
+                  disabled={pendingRemoval} onClick={() => onRemove(person.id)}>Remove</button>
+              )}
             </li>
           ))}
         </ul>

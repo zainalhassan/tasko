@@ -36,8 +36,14 @@ export const InfinityIcon = (props: IconProps) => (
 export const GroupTasksIcon = (props: IconProps) => (
   <Glyph {...props} path="M3,4h4v4H3z M9,5h12v2H9z M3,10h4v4H3z M9,11h12v2H9z M3,16h4v4H3z M9,17h12v2H9z" />
 );
-export const FlagIcon = (props: IconProps) => (
-  <Glyph {...props} path="M14.4,6L14,4H5v17h2v-7h5.6l0.4,2h7V6z" />
+const priorityFlags = {
+  1: "M5 3h2v2l13 4.5L7 14v7H5z",
+  2: "M5 3h2v2h13v9H7v7H5z",
+  3: "M5 3h2v2h15l-5 5 5 5H7v6H5z",
+};
+
+export const PriorityIcon = ({ level, ...props }: IconProps & { level: 1 | 2 | 3 }) => (
+  <Glyph {...props} path={priorityFlags[level]} />
 );
 export const BellIcon = (props: IconProps) => (
   <Glyph {...props} path="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.64,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z" />

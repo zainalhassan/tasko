@@ -729,7 +729,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
         <MotionDialog value={sheet} className="sheet" label="Task or habit details" onClose={() => setSheet(null)}>
           {(shown) => shown.kind === "habit" ? (
-            <HabitDetail habit={shown.habit} onEdit={() => setSheet({ kind: "compose", habit: shown.habit, prefer: "habit" })} onChanged={() => void reload()} onClose={() => setSheet(null)} />
+            <HabitDetail habit={shown.habit} onEdit={() => setSheet({ kind: "compose", habit: shown.habit, prefer: "habit" })} onChanged={reload} onClose={() => setSheet(null)} />
           ) : (
             <Composer
               task={shown.task && ([...open, ...done, ...wont, ...deferred].find((task) => task.id === shown.task?.id) ?? shown.task)}

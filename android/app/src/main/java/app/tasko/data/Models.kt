@@ -7,6 +7,7 @@ data class Partner(
     val doneToday: Boolean = false,
     val streak: Int = 0,
     val removable: Boolean = false,
+    val viaGroup: Boolean = false,
 )
 
 data class Project(

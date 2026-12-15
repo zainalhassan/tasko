@@ -134,12 +134,6 @@ export function onPaint(hex: string): string {
   return luma > 0.62 ? "#10141C" : "#FFFFFF";
 }
 
-export function glance(notes: string | null): string | null {
-  if (!notes) return null;
-  const plain = notes.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  return plain ? plain : null;
-}
-
 export function matches(project: Project | null, selected: string): boolean {
   if (selected === "all") return true;
   if (selected === "inbox") return project == null;

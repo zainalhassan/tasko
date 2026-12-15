@@ -514,6 +514,7 @@ object Api {
         doneToday = json.optBoolean("doneToday"),
         streak = json.optInt("streak", 0),
         removable = json.optBoolean("removable"),
+        viaGroup = json.optBoolean("viaGroup"),
     )
 
     private fun activityEvent(json: JSONObject) = ActivityEvent(
@@ -599,4 +600,5 @@ object Api {
         .put("doneToday", partner.doneToday)
         .put("streak", partner.streak)
         .put("removable", partner.removable)
+        .put("viaGroup", partner.viaGroup)
 }

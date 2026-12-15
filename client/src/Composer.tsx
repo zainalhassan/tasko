@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, today, type Habit, type Priority, type Project, type Task } from "./api";
 import { omit, parse, type Kind, type MarkField } from "../../shared/parse.ts";
 import { addDays, daysOf, earlyLabel, onOrAfter, priorityLabel, REMIND_EARLY, remindLabel, repeatFromDays, repeatLabel } from "../../shared/schedule.ts";
 import { habitIcons } from "../../shared/habit-icons.ts";
-import { HabitIcon } from "./icons";
+import { HabitIcon, PriorityIcon } from "./icons";
 import { isChecked, SharedPanel } from "./shared-completion";
 import { Disclosure } from "./motion";
 
@@ -63,6 +63,23 @@ export function Composer({
   const steps = pendingOrder
     ? [...savedSteps].sort((a, b) => pendingOrder.indexOf(a.id) - pendingOrder.indexOf(b.id))
     : savedSteps;
+  const taskId = task?.id;
+  const nextStepId = steps.find((step) => !(pendingChecks[step.id] ?? isChecked(step)))?.id;
+  const nextStepRef = useRef<HTMLLIElement>(null);
+  const revealedTask = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!taskId || !nextStepId || revealedTask.current === taskId) return;
+    const frame = requestAnimationFrame(() => {
+      const step = nextStepRef.current;
+      const scroller = step?.closest(".composer-body");
+      if (!step || !scroller) return;
+      const stepBounds = step.getBoundingClientRect();
+      const visible = scroller.getBoundingClientRect();
+      if (stepBounds.bottom > visible.bottom) scroller.scrollTop += stepBounds.bottom - visible.bottom + 8;
+      revealedTask.current = taskId;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [taskId, nextStepId]);
   const kept = (key: keyof Hold) => Object.prototype.hasOwnProperty.call(hold, key);
   const leaning = parse(text, { today: day, prefer: task ? "task" : habit ? "habit" : prefer });
   const kind: Kind = kept("kind") ? hold.kind! : leaning.kind;
@@ -252,10 +269,11 @@ export function Composer({
       {steps.length > 0 && (
         <ul className="composer-subtasks" aria-label="Subtasks">
           {steps.map((step, index) => (
-            <li key={step.id}>
+            <li key={step.id} data-next={step.id === nextStepId || undefined} ref={step.id === nextStepId ? nextStepRef : undefined}>
               <label>
                 <input type="checkbox" checked={pendingChecks[step.id] ?? isChecked(step)} disabled={pendingChecks[step.id] !== undefined} onChange={() => void toggleSubtask(step)} />
                 <span>{step.title}</span>
+                {step.id === nextStepId && <small className="next-step-label">Next</small>}
               </label>
               {steps.length > 1 && (
                 <div className="subtask-order">
@@ -364,7 +382,10 @@ export function Composer({
       <div className="props">
         <button type="button" className="prop" aria-expanded={panel === "priority"} onClick={() => open("priority")}>
           <span>Priority</span>
-          <strong data-tone={priority ? `pri-${priority}` : undefined}>{priorityText ?? "None"}</strong>
+          <strong data-tone={priority ? `pri-${priority}` : undefined}>
+            {kind === "task" && priority !== 0 && <PriorityIcon level={priority} size={14} />}
+            {priorityText ?? "None"}
+          </strong>
         </button>
         <Disclosure open={panel === "priority"}>
           <div className="chooser">

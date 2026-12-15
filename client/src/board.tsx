@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Habit, Task } from "./api";
 import { useReorder, useRowGesture, type Reorder } from "./gestures";
-import { BellIcon, CalendarIcon, CheckIcon, FlagIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
-import { glance, onPaint, SWIPE_LABEL, type Band, type SwipeAction } from "./util";
+import { BellIcon, CalendarIcon, CheckIcon, PriorityIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
+import { onPaint, SWIPE_LABEL, type Band, type SwipeAction } from "./util";
 import { clockLabel, priorityLabel, remindLabel } from "../../shared/schedule.ts";
-import { isChecked, SharedBadge } from "./shared-completion";
+import { isChecked, sharedCardProgress } from "./shared-completion";
 
 export const SwipesContext = createContext<{ start: SwipeAction; end: SwipeAction }>({ start: "done", end: "open" });
 
@@ -35,21 +35,11 @@ export function SectionMark({ label, tone }: { label: string; tone?: string }) {
   );
 }
 
-function Chip({ text, dot, tone, fill }: { text: string; dot?: string | null; tone?: string; fill?: string }) {
-  const style: CSSProperties = {};
-  if (tone) style.color = tone;
-  if (fill) style.background = fill;
-  return (
-    <span className="chip" style={style}>
-      {dot && <i className="dot" style={{ background: dot }} />}
-      <span>{text}</span>
-    </span>
-  );
-}
-
-function Check({ done, tone, onTone, label, burst, steps, onToggle }: { done: boolean; tone: string; onTone: string; label: string; burst: boolean; steps?: Task[]; onToggle: () => void }) {
-  const total = steps?.length ?? 0;
-  const completed = steps?.filter((step) => step.done).length ?? 0;
+function Check({ done, tone, onTone, label, burst, segments = [], progressLabel = "subtasks complete", onToggle }: {
+  done: boolean; tone: string; onTone: string; label: string; burst: boolean; segments?: boolean[]; progressLabel?: string; onToggle: () => void;
+}) {
+  const total = segments.length;
+  const completed = segments.filter(Boolean).length;
   const segment = 100 / total;
   const gap = total === 1 ? 0 : Math.min(2.2, segment / 3);
   return (
@@ -57,16 +47,16 @@ function Check({ done, tone, onTone, label, burst, steps, onToggle }: { done: bo
       type="button"
       className={burst ? "check burst" : "check"}
       aria-pressed={done}
-      aria-label={total ? `${label}, ${completed} of ${total} subtasks complete` : label}
+      aria-label={total ? `${label}, ${completed} of ${total} ${progressLabel}` : label}
       style={{ ["--tone" as string]: tone, ["--on" as string]: onTone }}
       onClick={onToggle}
     >
       <span className="ring" />
       {total > 0 && (
-        <svg className="subtask-progress" viewBox="0 0 32 32" aria-hidden="true">
-          {steps?.map((step, index) => (
-            <circle key={step.id} cx="16" cy="16" r="15" pathLength="100"
-              strokeOpacity={step.done ? 1 : 0.25}
+        <svg className="check-progress" viewBox="0 0 32 32" aria-hidden="true">
+          {segments.map((checked, index) => (
+            <circle key={index} cx="16" cy="16" r="15" pathLength="100"
+              strokeOpacity={checked ? 1 : 0.25}
               strokeDasharray={`${segment - gap} ${100 - segment + gap}`}
               strokeDashoffset={-index * segment - gap / 2} />
           ))}
@@ -81,6 +71,15 @@ function Check({ done, tone, onTone, label, burst, steps, onToggle }: { done: bo
 
 function Strike({ text, done }: { text: string; done: boolean }) {
   return <span className={done ? "strike done" : "strike"}>{text}</span>;
+}
+
+function CardReminder({ time, summary }: { time: string; summary: string }) {
+  return (
+    <span className="card-reminder" role="img" aria-label={`Reminder ${summary}`} title={`Reminder ${summary}`}>
+      <BellIcon size={13} />
+      <span>{clockLabel(time)}</span>
+    </span>
+  );
 }
 
 type SwipeProps = {
@@ -163,47 +162,35 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
   const reminder = task.remindAt ? remindLabel(task.remindAt, task.remindEarly) : null;
   const priority = priorityLabel(task.priority);
   const startsLater = task.startOn != null && task.startOn > day;
-  const note = glance(task.notes);
+  const status = task.assignee ? `Assigned to ${task.assignee.name}` : sharedCardProgress(task)?.label;
   const priorityTone = task.priority === 3 ? "var(--danger)" : task.priority === 2 ? "var(--today)" : "var(--task)";
   return (
     <SwipeRow id={task.id} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onWontDo}>
-      <div className="card-row task-card-row" data-group-caption={groupCaption || undefined}>
-        <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={checked ? "Remove check" : "Check off"} steps={task.subtasks} onToggle={onToggle} />
+      <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
+        <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={checked ? "Remove check" : "Check off"} segments={task.subtasks?.map((step) => step.done)} onToggle={onToggle} />
         <button type="button" className="card-body" onClick={onOpen}>
           <span className="card-text">
             <span className="card-title">
               <Strike text={task.title} done={task.done} />
             </span>
-            {groupCaption && (
+            {status ? <span className="card-sub">{status}</span> : (groupCaption || showGroup) && (
               <span className="task-group-caption">
                 <i aria-hidden="true" style={{ background: tone }} />
                 <span>{task.project?.name ?? "Inbox"}</span>
               </span>
             )}
-            {note && <span className="card-sub">{note}</span>}
-            <SharedBadge item={task} />
-            {showGroup && (
-              <span className="chips">
-                <Chip text={task.project?.name ?? "Inbox"} dot={tone} />
-              </span>
-            )}
           </span>
           {(priority || late || startsLater || anytime || reminder) && (
             <span className="task-meta">
-              {priority && (
+              {priority && task.priority !== 0 && (
                 <span role="img" aria-label={`${priority} priority`} title={`${priority} priority`} style={{ color: priorityTone }}>
-                  <FlagIcon size={14} />
+                  <PriorityIcon level={task.priority} size={14} />
                 </span>
               )}
               {late && <span role="img" aria-label="Late" title="Late" style={{ color: "var(--danger)" }}><LateIcon size={14} /></span>}
               {startsLater && <span role="img" aria-label="Starts later" title="Starts later"><CalendarIcon size={14} /></span>}
               {anytime && <span role="img" aria-label="Anytime" title="Anytime"><InfinityIcon size={14} /></span>}
-              {reminder && task.remindAt && (
-                <span className="task-reminder" aria-label={`Reminder ${reminder}`} title={`Reminder ${reminder}`}>
-                  <BellIcon size={13} />
-                  <span>{clockLabel(task.remindAt)}</span>
-                </span>
-              )}
+              {reminder && task.remindAt && <CardReminder time={task.remindAt} summary={reminder} />}
             </span>
           )}
         </button>
@@ -225,10 +212,9 @@ type HabitCardProps = {
 
 export function HabitCard({ habit, canCheck, nested = false, index = 0, reorder, onToggle, onOpen, onAside }: HabitCardProps) {
   const checked = isChecked(habit);
-  const burst = useJustCompleted(checked, 760);
   const tone = habit.project?.color ?? FALLBACK_HABIT;
   const reminder = habit.remindAt ? remindLabel(habit.remindAt, habit.remindEarly) : null;
-  const gold = (habit.checkedByMe ?? checked) && habit.streak > 0;
+  const progress = canCheck ? sharedCardProgress(habit) : null;
   return (
     <SwipeRow
       id={habit.id}
@@ -244,17 +230,15 @@ export function HabitCard({ habit, canCheck, nested = false, index = 0, reorder,
       asideLabel="Mute reminder"
       className="habit"
     >
-      <div className="card-row">
-        {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={checked ? "Remove check-in" : "Check in"} onToggle={onToggle} />}
+      <div className="card-row progress-card-row">
+        {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={false} label={checked ? "Remove check-in" : "Check in"}
+          segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
         <button type="button" className="card-body" onClick={onOpen} data-solo={canCheck ? undefined : ""}>
           <span className="card-text">
             <span className="card-title habit-title">{habit.icon && <HabitIcon id={habit.icon} />}{habit.title}</span>
-            <SharedBadge item={habit} />
+            {progress && <span className="card-sub">{progress.label}</span>}
           </span>
-          {reminder && <span className="reminder">{reminder}</span>}
-          <span className={gold ? (burst ? "streak gold shine" : "streak gold") : habit.streak > 0 ? "streak live" : "streak"} aria-label={`${habit.streak} day streak`}>
-            {habit.streak}
-          </span>
+          {reminder && habit.remindAt && <CardReminder time={habit.remindAt} summary={reminder} />}
         </button>
       </div>
     </SwipeRow>
