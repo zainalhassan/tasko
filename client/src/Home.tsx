@@ -11,7 +11,7 @@ import { HabitDetail } from "./HabitDetail";
 import { Chevron } from "./icons";
 import { ActivityPage, SearchPanel, SettingsPage, TimelinePage, UpcomingPage } from "./pages";
 import { completionAfterCheck, isChecked } from "./shared-completion";
-import { MotionDialog, useExitValue } from "./motion";
+import { Disclosure, MotionDialog, useExitValue } from "./motion";
 import {
   ANYTIME_KEY,
   byPosition,
@@ -78,6 +78,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const [view, setView] = useState<View>(() => readView());
   const [focus, setFocus] = useState(day);
   const [completed, setCompleted] = useState(false);
+  const [wontExpanded, setWontExpanded] = useState(() => localStorage.getItem("tasko.wont-expanded") === "1");
   const [completedExpanded, setCompletedExpanded] = useState(() => localStorage.getItem(COMPLETED_EXPANDED_KEY) === "1");
   const [archive, setArchive] = useState(false);
   const [taskGroup, setTaskGroup] = useState(() => localStorage.getItem(TASK_GROUP_KEY) || localStorage.getItem(LEGACY_GROUP_KEY) || "all");
@@ -481,7 +482,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     function taskSection(title: string | null, tasks: Task[], allowReorder = false, collapsible = false) {
       if (tasks.length === 0) return null;
       const expanded = !collapsible || completedExpanded;
-      const rows = !expanded ? null : group === "all" && groupTasks
+      const rows = group === "all" && groupTasks
         ? stackBands(tasks.map((task): TaskFace => ({ task, late: false, anytime: false })), projects, false, (face) => face.task.project)
           .map((band) => (
             <TaskBand key={band.id} band={band} day={day} canDrag={allowReorder} anytimeSection={title === "Anytime"} onToggle={toggle}
@@ -490,7 +491,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
         : <TaskList tasks={tasks} day={day} nested={false} canDrag={allowReorder} groupCaption={group === "all"} anytimeSection={title === "Anytime"} onToggle={toggle}
             onReorder={reorderTasks} onWontDo={allowReorder ? aside : undefined} onOpen={openTask} />;
       return (
-        <section className="board-section board-task-section" key={`${title}|${groupTasks}`} aria-label={title ?? "Completed tasks"}>
+        <section className={`board-section board-task-section${collapsible ? " board-accordion" : ""}`} key={`${title}|${groupTasks}`} aria-label={title ?? "Completed tasks"}>
           {collapsible ? (
             <h2 className="board-section-heading board-disclosure">
               <button type="button" aria-expanded={expanded} onClick={() => {
@@ -503,7 +504,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               </button>
             </h2>
           ) : title && <BoardSectionHeading key={String(showAnytime)} title={title} count={tasks.length} animateCount={allowReorder} />}
-          {rows}
+          {collapsible ? <Disclosure open={expanded}><div className="accordion-body">{rows}</div></Disclosure> : rows}
         </section>
       );
     }
@@ -519,11 +520,22 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             {taskSection("Anytime", anytime, true)}
             {taskSection("Completed", dueDone, false, true)}
             {wontRows.length > 0 && (
-              <section className="board-section" aria-label="Won’t do">
-                <BoardSectionHeading title="Won’t do" count={wontRows.length} />
-                <ul className="rows wontrows">
-                  {wontRows.map((task) => <WontDoRow key={task.id} task={task} onRestore={() => void restore(task)} />)}
-                </ul>
+              <section className="board-section board-accordion" aria-label="Won’t do">
+                <h2 className="board-section-heading board-disclosure">
+                  <button type="button" aria-expanded={wontExpanded} onClick={() => {
+                    setWontExpanded(!wontExpanded);
+                    localStorage.setItem("tasko.wont-expanded", wontExpanded ? "0" : "1");
+                  }}>
+                    Won’t do
+                    <span><RollingCount value={wontRows.length} animate /></span>
+                    <Chevron open={wontExpanded} />
+                  </button>
+                </h2>
+                <Disclosure open={wontExpanded}><div className="accordion-body">
+                  <ul className="rows wontrows">
+                    {wontRows.map((task) => <WontDoRow key={task.id} task={task} onRestore={() => void restore(task)} />)}
+                  </ul>
+                </div></Disclosure>
               </section>
             )}
           </>
@@ -549,10 +561,6 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               closeMonth();
               setFocus(day);
             }}
-            onSearch={() => {
-              closeMenus();
-              setPage("search");
-            }}
             onOverflow={() => {
               setMenu(false);
               setOverflow((value) => !value);
@@ -569,19 +577,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             }}
             onSettings={() => setSettings(true)}
           />
-          <BoardNavigation
-            view={view}
-            upcomingButton={upcomingButton}
-            onView={(next) => {
-              closeMenus();
-              setArchive(false);
-              chooseView(next);
-            }}
-            onUpcoming={() => {
-              closeMenus();
-              setPage("upcoming");
-            }}
-          />
+
 
           {browsing && (
             <div ref={calRef}>
@@ -644,6 +640,21 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             </div>
           </div>
 
+          <footer className="footer-dock">
+          <BoardNavigation
+            view={view}
+            upcomingButton={upcomingButton}
+            onSearch={() => { closeMenus(); setPage("search"); }}
+            onView={(next) => {
+              closeMenus();
+              setArchive(false);
+              chooseView(next);
+            }}
+            onUpcoming={() => {
+              closeMenus();
+              setPage("upcoming");
+            }}
+          />
           {!archive && (
             <AddBar
               view={view}
@@ -658,6 +669,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               }}
             />
           )}
+          </footer>
 
         </div>
         {shownSettings && (

@@ -116,6 +116,12 @@ object Prefs {
 
     fun groupTasks(context: Context): Boolean = prefs(context).getBoolean(KEY_GROUP_TASKS, true)
 
+    fun wontExpanded(context: Context): Boolean = prefs(context).getBoolean("wont_expanded", false)
+
+    fun setWontExpanded(context: Context, expanded: Boolean) {
+        prefs(context).edit().putBoolean("wont_expanded", expanded).apply()
+    }
+
     fun completedExpanded(context: Context): Boolean = prefs(context).getBoolean(KEY_COMPLETED_EXPANDED, false)
 
     fun setCompletedExpanded(context: Context, expanded: Boolean) {

@@ -39,7 +39,6 @@ export function TopBar({
   overflow,
   showToday,
   onToday,
-  onSearch,
   onOverflow,
   onCloseOverflow,
   onTimeline,
@@ -53,7 +52,6 @@ export function TopBar({
   overflow: boolean;
   showToday: boolean;
   onToday: () => void;
-  onSearch: () => void;
   onOverflow: () => void;
   onCloseOverflow: () => void;
   onTimeline: () => void;
@@ -83,6 +81,7 @@ export function TopBar({
   return (
     <div className="topbar">
       <h1>{view === "habits" ? "Habits" : "Tasks"}</h1>
+      <div className="today-slot">
       {todayButton && (
         <button
           type="button"
@@ -95,9 +94,7 @@ export function TopBar({
           <span><CalendarIcon size={14} />Today</span>
         </button>
       )}
-      <button type="button" className="icon-btn" aria-label="Search" onClick={onSearch}>
-        <SearchIcon />
-      </button>
+      </div>
       <div className="popwrap" ref={root}>
         <button type="button" className="icon-btn" aria-label="More" aria-haspopup="menu" aria-expanded={overflow} data-on={overflow ? "" : undefined} onClick={onOverflow}>
           <MoreIcon />
@@ -364,23 +361,25 @@ export function GroupTasksToggle({ on, onToggle }: { on: boolean; onToggle: () =
   );
 }
 
-export function BoardNavigation({ view, onView, onUpcoming, upcomingButton }: {
+export function BoardNavigation({ view, onView, onUpcoming, onSearch, upcomingButton }: {
   view: View;
   onView: (view: View) => void;
   onUpcoming: () => void;
   upcomingButton: RefObject<HTMLButtonElement | null>;
+  onSearch: () => void;
 }) {
   return (
     <nav className="board-nav" aria-label="Main">
-      <button type="button" aria-current={view === "tasks" ? "page" : undefined} onClick={() => { if (view !== "tasks") pulse(); onView("tasks"); }}>
-        <TasksIcon size={16} />Tasks
+      <button type="button" aria-label="Tasks" aria-current={view === "tasks" ? "page" : undefined} onClick={() => { if (view !== "tasks") pulse(); onView("tasks"); }}>
+        <span className="dock-icon"><TasksIcon size={16} /></span><span className="dock-label">Tasks</span>
       </button>
-      <button type="button" aria-current={view === "habits" ? "page" : undefined} onClick={() => { if (view !== "habits") pulse(); onView("habits"); }}>
-        <HabitsIcon size={16} />Habits
+      <button type="button" aria-label="Habits" aria-current={view === "habits" ? "page" : undefined} onClick={() => { if (view !== "habits") pulse(); onView("habits"); }}>
+        <span className="dock-icon"><HabitsIcon size={16} /></span><span className="dock-label">Habits</span>
       </button>
-      <button type="button" ref={upcomingButton} aria-haspopup="dialog" onClick={() => { pulse(); onUpcoming(); }}>
-        <CalendarIcon size={16} />Upcoming
+      <button type="button" ref={upcomingButton} aria-label="Upcoming" aria-haspopup="dialog" onClick={() => { pulse(); onUpcoming(); }}>
+        <span className="dock-icon"><CalendarIcon size={16} /></span><span className="dock-label">Upcoming</span>
       </button>
+      <button type="button" aria-label="Search" onClick={onSearch}><span className="dock-icon"><SearchIcon size={16} /></span><span className="dock-label">Search</span></button>
     </nav>
   );
 }
@@ -454,6 +453,8 @@ export function AddBar({
       <button
         type="button"
         className="addbar"
+        aria-label={label}
+        title={label}
         data-aiming={aiming ? "" : undefined}
         onClick={() => {
           if (suppress.current) {
@@ -500,7 +501,7 @@ export function AddBar({
         onPointerCancel={reset}
       >
         <PlusIcon />
-        <span className="addlabel" key={label}>{label}</span>
+
       </button>
     </div>
   );

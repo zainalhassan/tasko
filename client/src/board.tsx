@@ -35,8 +35,8 @@ export function SectionMark({ label, tone }: { label: string; tone?: string }) {
   );
 }
 
-function Check({ done, tone, onTone, label, burst, segments = [], progressLabel = "subtasks complete", onToggle }: {
-  done: boolean; tone: string; onTone: string; label: string; burst: boolean; segments?: boolean[]; progressLabel?: string; onToggle: () => void;
+function Check({ done, tone, onTone, label, burst, segments = [], progressLabel = "subtasks complete", waiting = false, onToggle }: {
+  waiting?: boolean; done: boolean; tone: string; onTone: string; label: string; burst: boolean; segments?: boolean[]; progressLabel?: string; onToggle: () => void;
 }) {
   const total = segments.length;
   const completed = segments.filter(Boolean).length;
@@ -46,6 +46,7 @@ function Check({ done, tone, onTone, label, burst, segments = [], progressLabel 
     <button
       type="button"
       className={burst ? "check burst" : "check"}
+      data-waiting={waiting || undefined}
       aria-pressed={done}
       aria-label={total ? `${label}, ${completed} of ${total} ${progressLabel}` : label}
       style={{ ["--tone" as string]: tone, ["--on" as string]: onTone }}
@@ -63,7 +64,7 @@ function Check({ done, tone, onTone, label, burst, segments = [], progressLabel 
         </svg>
       )}
       <span className="disc">
-        <CheckIcon size={12} />
+        {waiting ? <span className="partial-check-line" aria-hidden="true" /> : <CheckIcon size={12} />}
       </span>
     </button>
   );
@@ -179,20 +180,23 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
                 <span>{task.project?.name ?? "Inbox"}</span>
               </span>
             )}
+          </span>
             {(priority || late || startsLater || anytime || reminder) && (
               <span className="task-meta">
                 {late && <span className="card-status" style={{ color: "var(--danger)" }}><LateIcon size={12} />Overdue</span>}
-                {priority && task.priority !== 0 && (
-                  <span className="card-status" style={{ color: priorityTone }}>
-                    <PriorityIcon level={task.priority} size={12} />{priority} priority
-                  </span>
-                )}
                 {startsLater && <span className="card-status"><CalendarIcon size={12} />Starts later</span>}
                 {anytime && <span className="card-status"><InfinityIcon size={12} />Anytime</span>}
+                {(priority || reminder) && <span className="habit-timing">
+                {priority && task.priority !== 0 && (
+                  <span role="img" aria-label={`${priority} priority`} title={`${priority} priority`} style={{ color: priorityTone }}>
+                    <PriorityIcon level={task.priority} size={12} />
+                  </span>
+                )}
                 {reminder && task.remindAt && <CardReminder time={task.remindAt} summary={reminder} />}
+                </span>}
               </span>
             )}
-          </span>
+
         </button>
       </div>
     </SwipeRow>
@@ -215,6 +219,8 @@ export function HabitCard({ habit, canCheck, nested = false, index = 0, reorder,
   const tone = habit.project?.color ?? FALLBACK_HABIT;
   const reminder = habit.remindAt ? remindLabel(habit.remindAt, habit.remindEarly) : null;
   const progress = canCheck ? sharedCardProgress(habit) : null;
+  const priority = priorityLabel(habit.priority);
+  const priorityTone = habit.priority === 3 ? "var(--danger)" : habit.priority === 2 ? "var(--today)" : "var(--task)";
   return (
     <SwipeRow
       id={habit.id}
@@ -231,14 +237,25 @@ export function HabitCard({ habit, canCheck, nested = false, index = 0, reorder,
       className="habit"
     >
       <div className="card-row progress-card-row">
-        {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={false} label={checked ? "Remove check-in" : "Check in"}
-          segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
+        {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={false} label={checked && !habit.doneToday ? "Checked in, waiting for partners. Remove check-in" : checked ? "Remove check-in" : "Check in"}
+          waiting={habit.doneWhen === "everyone" && !habit.doneToday && (checked || !!habit.partners?.some((person) => person.doneToday))} segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
         <button type="button" className="card-body" onClick={onOpen} data-solo={canCheck ? undefined : ""}>
           <span className="card-text">
             <span className="card-title habit-title">{habit.icon && <HabitIcon id={habit.icon} />}<span>{habit.title}</span></span>
-            {canCheck && <HabitPartnerAvatars habit={habit} />}
-            {reminder && habit.remindAt && <span className="task-meta"><CardReminder time={habit.remindAt} summary={reminder} /></span>}
           </span>
+          {((canCheck && !!habit.partners?.length) || reminder || priority) && (
+            <span className="habit-card-details">
+              {canCheck && <HabitPartnerAvatars habit={habit} />}
+              {(priority || reminder) && <span className="habit-timing">
+                {priority && habit.priority !== 0 && (
+                  <span role="img" aria-label={`${priority} priority`} title={`${priority} priority`} style={{ color: priorityTone }}>
+                    <PriorityIcon level={habit.priority} size={12} />
+                  </span>
+                )}
+                {reminder && habit.remindAt && <CardReminder time={habit.remindAt} summary={reminder} />}
+              </span>}
+            </span>
+          )}
         </button>
       </div>
     </SwipeRow>

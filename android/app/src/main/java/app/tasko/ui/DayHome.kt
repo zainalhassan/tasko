@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -53,6 +54,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -149,7 +151,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -242,6 +243,7 @@ internal fun DayHome(
     var groupTasks by remember { mutableStateOf(Prefs.groupTasks(context)) }
     var focus by remember { mutableStateOf(day) }
     var completed by remember { mutableStateOf(false) }
+    var wontExpanded by remember { mutableStateOf(Prefs.wontExpanded(context)) }
     var completedExpanded by remember { mutableStateOf(Prefs.completedExpanded(context)) }
     var archive by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
@@ -252,6 +254,7 @@ internal fun DayHome(
     var placeOverride by remember { mutableStateOf(false) }
     var placeId by remember { mutableStateOf<String?>(null) }
     var addBarHeight by remember { mutableStateOf(0.dp) }
+    val dockDensity = LocalDensity.current
     val aimZones = remember { mutableStateMapOf<String, Rect>() }
     val aimHover by remember {
         derivedStateOf { aimZones.entries.firstOrNull { it.value.contains(aimPoint.value) }?.key }
@@ -480,10 +483,11 @@ internal fun DayHome(
                     modifier = Modifier.weight(1f),
                 )
                 val showToday = !completed && !archive && (focus != day || monthOpen)
-                AnimatedVisibility(
+                Box(Modifier.width(90.dp).heightIn(min = 48.dp), contentAlignment = Alignment.CenterEnd) {
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showToday,
-                    enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(220)) + expandHorizontally(tween(220, easing = FastOutSlowInEasing), expandFrom = Alignment.End),
-                    exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(160)) + shrinkHorizontally(tween(160, easing = FastOutSlowInEasing), shrinkTowards = Alignment.End),
+                    enter = if (reduceMotion) fadeIn(snap()) else fadeIn(tween(220)) + slideInVertically(tween(180, easing = FastOutSlowInEasing)) { with(dockDensity) { -4.dp.roundToPx() } },
+                    exit = if (reduceMotion) fadeOut(snap()) else fadeOut(tween(160)) + slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { with(dockDensity) { -3.dp.roundToPx() } },
                 ) {
                     Box(
                         Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
@@ -509,14 +513,6 @@ internal fun DayHome(
                         }
                     }
                 }
-                IconButton(onClick = {
-                    menu = false
-                    overflow = false
-                    searchQuery = ""
-                    searchHit = null
-                    searchOpen = true
-                }) {
-                    Icon(Look, "Search", tint = colors.muted, modifier = Modifier.size(22.dp))
                 }
                 Box {
                     IconButton(onClick = {
@@ -556,17 +552,6 @@ internal fun DayHome(
                     }
                 }
             }
-            BoardNavigation(
-                habitsMode = habitsMode,
-                colors = colors,
-                onTasks = { chooseBoard("tasks") },
-                onHabits = { chooseBoard("habits") },
-                onUpcoming = {
-                    menu = false
-                    overflow = false
-                    upcoming = true
-                },
-            )
             HomeChrome(
                 colors = colors,
                 reduceMotion = reduceMotion,
@@ -841,15 +826,29 @@ internal fun DayHome(
                         else {
                             taskSection(if (shown == day) "Due today" else "Due this day", dueOpen, allowReorder = true)
                             taskSection("Anytime", anyTime, allowReorder = true)
-                            taskSection("Completed", dayFinished, expanded = completedExpanded) {
-                                completedExpanded = !completedExpanded
-                                Prefs.setCompletedExpanded(context, completedExpanded)
+                            if (dayFinished.isNotEmpty()) item(key = "completed-accordion") {
+                                BoardAccordion("Completed", dayFinished.size, completedExpanded, colors, {
+                                    completedExpanded = !completedExpanded
+                                    Prefs.setCompletedExpanded(context, completedExpanded)
+                                }) {
+                                    dayFinished.forEach { task ->
+                                        key(task.id) {
+                                            TaskCard(task, colors, showGroup = selected == "all", late = false,
+                                                onToggle = { onTaskToggle(task) }, animateEntry = false,
+                                                onOpen = { model.openTask(task.id) })
+                                        }
+                                    }
+                                }
                             }
-                            if (setAsideRows.isNotEmpty()) {
-                                item(key = "wontdo") { BoardHeading("Won’t do", setAsideRows.size, colors) }
-                                items(setAsideRows, key = { "wont-${it.id}" }) { task ->
-                                    Box(settle(reduceMotion).padding(bottom = 8.dp)) {
-                                        WontDoRow(task, colors) { scope.launch { model.setTaskWontDo(task.id, false) } }
+                            if (setAsideRows.isNotEmpty()) item(key = "wontdo-accordion") {
+                                BoardAccordion("Won’t do", setAsideRows.size, wontExpanded, colors, {
+                                    wontExpanded = !wontExpanded
+                                    Prefs.setWontExpanded(context, wontExpanded)
+                                }) {
+                                    setAsideRows.forEach { task ->
+                                        key(task.id) {
+                                            WontDoRow(task, colors) { scope.launch { model.setTaskWontDo(task.id, false) } }
+                                        }
                                     }
                                 }
                             }
@@ -861,22 +860,49 @@ internal fun DayHome(
                 }
                 }
             }
-            if (!archive) AddBar(
-                habitsMode,
-                aiming,
-                colors,
-                aimZones,
-                onHeight = { addBarHeight = it },
-                onAim = { aiming = it },
-                onPoint = { aimPoint.value = it },
-                onAdd = { menu = false; placeOverride = false; model.openNew() },
-                onPlace = { id ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .onSizeChanged { addBarHeight = with(dockDensity) { it.height.toDp() } }
+                    .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)
+                    .shadow(8.dp, RoundedCornerShape(20.dp))
+                    .background(colors.surface, RoundedCornerShape(20.dp))
+                    .border(1.dp, colors.line, RoundedCornerShape(20.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BoardDestination("Tasks", TasksMark, !habitsMode, colors, { chooseBoard("tasks") }, colors.task)
+                BoardDestination("Habits", HabitsMark, habitsMode, colors, { chooseBoard("habits") }, colors.habit)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (!archive) AddBar(
+                    habitsMode,
+                    aiming,
+                    colors,
+                    aimZones,
+                    onAim = { aiming = it },
+                    onPoint = { aimPoint.value = it },
+                    onAdd = { menu = false; placeOverride = false; model.openNew() },
+                    onPlace = { id ->
+                        menu = false
+                        placeOverride = true
+                        placeId = id
+                        model.openNew()
+                    },
+                )
+                }
+                BoardDestination("Upcoming", CalendarMark, null, colors, {
                     menu = false
-                    placeOverride = true
-                    placeId = id
-                    model.openNew()
-                },
-            )
+                    overflow = false
+                    upcoming = true
+                })
+                BoardDestination("Search", Look, null, colors, {
+                    menu = false
+                    overflow = false
+                    searchQuery = ""
+                    searchHit = null
+                    searchOpen = true
+                })
+
+            }
         }
         AnimatedVisibility(
             visible = aiming && !archive,
@@ -1485,28 +1511,31 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
                         )
                     }
                 }
+            }
                 if (priority != null || late || startsLater || reminder != null) {
-                    FlowRow(
-                        Modifier.padding(top = 3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    Column(
+                        Modifier.padding(start = 10.dp).widthIn(max = 116.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (late) CardStatus(LateMark, "Overdue", colors.high)
+                        if (startsLater) CardStatus(CalendarMark, "Starts later", colors.muted)
+                        if (priority != null || reminder != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (priority != null) {
                             val tint = when (task.priority) {
                                 3 -> colors.high
                                 2 -> colors.today
                                 else -> colors.task
                             }
-                            CardStatus(priorityMark(task.priority), "$priority priority", tint)
+                            Icon(priorityMark(task.priority), "$priority priority", tint = tint, modifier = Modifier.size(12.dp))
                         }
-                        if (startsLater) CardStatus(CalendarMark, "Starts later", colors.muted)
-                        if (reminder != null && reminderTime != null) {
-                            CardReminder(reminderTime, reminder, colors)
+                                if (reminder != null && reminderTime != null) CardReminder(reminderTime, reminder, colors)
+                            }
                         }
                     }
                 }
-            }
+
         }
     }
 }
@@ -1531,7 +1560,7 @@ private fun UpcomingPage(
     val total = open.count { it.dueOn != null && it.dueOn >= day && it.dueOn in days } + deferredOpen.size
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding()) {
         ScreenHeading("Upcoming", if (total == 0) "Nothing scheduled" else "$total in the next 30 days", colors, "Close", onClose)
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (overdue.isNotEmpty()) {
                 item(key = "up-overdue") { SectionMark("Overdue", colors.today) }
                 items(overdue, key = { "up-late-${it.id}" }) { task ->
@@ -1544,7 +1573,7 @@ private fun UpcomingPage(
                 val all = rows + starting
                 if (all.isNotEmpty()) {
                     item(key = "up-head-$date") {
-                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(dayName(date, day), color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Spacer(Modifier.width(8.dp))
                             Text(all.size.toString(), color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
@@ -1956,7 +1985,7 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
     ) {
         if (canCheck) {
             val checkIns = if (progress.partners.isEmpty()) emptyList() else progress.checkIns
-            CheckBox(habit.checked, groupColor, onGroup, celebrate = false, segments = checkIns, progressLabel = "people checked in", label = "Check in", onClick = onToggle)
+            CheckBox(habit.checked, groupColor, onGroup, celebrate = false, segments = checkIns, progressLabel = "people checked in", label = if (habit.checked && !habit.doneToday) "Checked in, waiting for partners" else "Check in", waiting = habit.doneWhen == "everyone" && !habit.doneToday && (habit.checked || habit.partners.any { it.doneToday }), onClick = onToggle)
             Spacer(Modifier.width(6.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -1964,15 +1993,33 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
                 HabitIconBadge(habit.icon, groupColor)
                 Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.3).sp, lineHeight = 20.sp, modifier = Modifier.weight(1f, fill = false))
             }
-            if (canCheck) HabitPartnerAvatars(habit, colors)
-            if ((showGroup && !nested) || reminder != null) {
-                FlowRow(
-                    Modifier.padding(top = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    if (showGroup && !nested) MetaChip(groupName, colors, dot = groupColor)
-                    if (reminder != null && reminderTime != null) CardReminder(reminderTime, reminder, colors)
+            if (showGroup && !nested) {
+                MetaChip(groupName, colors, dot = groupColor)
+            }
+        }
+        val priority = priorityLabel(habit.priority)
+        if ((canCheck && habit.partners.isNotEmpty()) || reminder != null || priority != null) {
+            Column(
+                Modifier.padding(start = 10.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                if (canCheck) HabitPartnerAvatars(habit, colors)
+                if (priority != null || reminder != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (priority != null) {
+                            val tint = when (habit.priority) {
+                                3 -> colors.high
+                                2 -> colors.today
+                                else -> colors.task
+                            }
+                            Icon(priorityMark(habit.priority), "$priority priority", tint = tint, modifier = Modifier.size(12.dp))
+                        }
+                        if (reminder != null && reminderTime != null) CardReminder(reminderTime, reminder, colors)
+                    }
                 }
             }
         }
@@ -2021,13 +2068,14 @@ private fun CheckBox(
     onFill: Color,
     label: String,
     celebrate: Boolean = true,
+    waiting: Boolean = false,
     segments: List<Boolean> = emptyList(),
     progressLabel: String = "",
     onClick: () -> Unit,
 ) {
     val reduce = prefersReducedMotion()
     val view = LocalView.current
-    val bg by animateColorAsState(if (done) fill else Color.Transparent, tween(if (reduce) 0 else 180), label = "check")
+    val bg by animateColorAsState(if (waiting) fill.copy(alpha = 0.25f) else if (done) fill else Color.Transparent, tween(if (reduce) 0 else 180), label = "check")
     val line by animateColorAsState(if (done) fill else fill.copy(alpha = 0.55f), tween(if (reduce) 0 else 180), label = "check-line")
     val pop by animateFloatAsState(
         targetValue = if (done) 1f else 0f,
@@ -2095,10 +2143,12 @@ private fun CheckBox(
                 .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
-            if (pop > 0.01f) {
+            if (waiting) {
+                Box(Modifier.size(10.dp, 2.dp).background(fill, RoundedCornerShape(1.dp)))
+            } else if (pop > 0.01f) {
                 Text(
                     "✓",
-                    color = onFill,
+                    color = if (waiting) fill else onFill,
                     fontSize = 12.sp,
                     fontFamily = Plex,
                     fontWeight = FontWeight.Bold,
@@ -2920,12 +2970,12 @@ private fun SubtaskEditor(
     val draftShape = RoundedCornerShape(12.dp)
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp)
-            .clip(draftShape).background(colors.sunken).border(1.dp, colors.line, draftShape)
+            .clip(draftShape)
             .heightIn(min = 48.dp).padding(start = 12.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(22.dp).background(tone.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
             Icon(AddStepMark, null, tint = tone, modifier = Modifier.size(14.dp))
         }
         StepField(draft, null, colors, Modifier.weight(1f), "Add a subtask", onSubmit = {
@@ -2971,32 +3021,16 @@ private fun StepRow(
             onFocus(null)
         }
     }
-    val shape = RoundedCornerShape(12.dp)
-    val surface = when {
-        dragging -> colors.surface
-        done -> colors.sunken
-        else -> colors.surface
-    }
     Row(
-        modifier.fillMaxWidth().padding(vertical = 3.dp).clip(shape).background(surface)
-            .background(Brush.horizontalGradient(listOf(fill.copy(alpha = when {
-                dragging -> 0.24f
-                done -> 0.04f
-                else -> 0.13f
-            }), Color.Transparent)))
-            .border(1.dp, if (dragging) fill.copy(alpha = 0.55f) else colors.line, shape)
-            .heightIn(min = 48.dp).padding(horizontal = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Box(
-            Modifier.size(48.dp).then(drag),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(30.dp, 34.dp).background(colors.sunken, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                Icon(GripMark, "Reorder", tint = colors.muted, modifier = Modifier.size(15.dp))
+        modifier.fillMaxWidth()
+            .background(if (dragging) colors.sunken else Color.Transparent, RoundedCornerShape(8.dp))
+            .drawWithContent {
+                drawContent()
+                drawLine(colors.line, Offset(48.dp.toPx(), size.height), Offset(size.width, size.height), 1.dp.toPx())
             }
-        }
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (line.id != null) {
             CheckBox(done, fill, onPaint(fill), label = "Complete subtask") { onToggle(line.id) }
         } else {
@@ -3014,12 +3048,15 @@ private fun StepRow(
                 else onSplit(StepLine(UUID.randomUUID().toString(), null, tail), head)
             }
         }
+        Box(Modifier.size(32.dp, 48.dp).then(drag), contentAlignment = Alignment.Center) {
+            Icon(GripMark, "Reorder", tint = colors.faint, modifier = Modifier.size(14.dp))
+        }
         if (line.title.isNotBlank() || line.id != null) {
             Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onRemove(line) },
+                Modifier.size(40.dp, 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onRemove(line) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(CloseMark, "Remove subtask", tint = colors.muted, modifier = Modifier.size(16.dp))
+                Icon(CloseMark, "Remove subtask", tint = colors.faint, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -3324,7 +3361,6 @@ private fun AddBar(
     aiming: Boolean,
     colors: TaskoColors,
     zones: Map<String, Rect>,
-    onHeight: (Dp) -> Unit,
     onAim: (Boolean) -> Unit,
     onPoint: (Offset) -> Unit,
     onAdd: () -> Unit,
@@ -3332,24 +3368,21 @@ private fun AddBar(
 ) {
     val reduce = prefersReducedMotion()
     val view = LocalView.current
-    val density = LocalDensity.current
-    val fill by animateColorAsState(if (habitsMode) colors.habit else colors.task, tween(if (reduce) 0 else 160), label = "add")
-    val ink by animateColorAsState(if (habitsMode) colors.onAccent else colors.onTask, tween(if (reduce) 0 else 160), label = "add-ink")
     val scale by animateFloatAsState(if (aiming) 0.97f else 1f, tween(if (reduce) 0 else 140, easing = FastOutSlowInEasing), label = "add-press")
     val latestAdd = rememberUpdatedState(onAdd)
     val latestAim = rememberUpdatedState(onAim)
     val latestPoint = rememberUpdatedState(onPoint)
     val latestPlace = rememberUpdatedState(onPlace)
     val latestZones = rememberUpdatedState(zones)
+    val addTone = if (habitsMode) colors.habit else colors.task
+    val addOnTone = if (habitsMode) colors.onAccent else colors.onTask
     var coordinates by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     val latestCoordinates = rememberUpdatedState(coordinates)
     val label = if (habitsMode) "Add habit" else "Add task"
-    Row(
-        Modifier
-            .onSizeChanged { onHeight(with(density) { it.height.toDp() }) }
-            .padding(horizontal = 16.dp)
-            .padding(top = 6.dp, bottom = 10.dp)
-            .navigationBarsPadding()
+    Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+            .semantics { contentDescription = label }
             .onGloballyPositioned { coordinates = it }
             .pointerInput(habitsMode) {
                 awaitEachGesture {
@@ -3398,17 +3431,15 @@ private fun AddBar(
                 }
             }
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .fillMaxWidth()
+            .size(54.dp)
+            .shadow(4.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(fill)
-            .padding(vertical = 16.dp),
+            .background(addTone)
+            .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp)),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("+", color = ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
-        Spacer(Modifier.width(8.dp))
-        AnimatedContent(label, transitionSpec = { fadeIn(tween(if (reduce) 0 else 90)) togetherWith fadeOut(tween(if (reduce) 0 else 70)) }, label = "add-label") { value ->
-            Text(value, color = ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.2).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
+        Icon(AddStepMark, null, tint = addOnTone, modifier = Modifier.size(27.dp))
         }
     }
 }
@@ -3428,6 +3459,7 @@ private fun GroupAim(
     val kind = if (habitsMode) "habit" else "task"
     val accent = if (habitsMode) colors.habit else colors.task
     val groups = projects.filter { it.kind == kind }.sortedBy { it.position }
+    val destinations = groups.map { Triple(it.id, it.name, it.color) } + listOf(Triple("inbox", "Inbox", null))
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val view = LocalView.current
@@ -3454,17 +3486,17 @@ private fun GroupAim(
         }
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().padding(bottom = barHeight).background(colors.bg.copy(alpha = 0.7f)))
+        Box(Modifier.fillMaxSize().padding(bottom = barHeight).background(Color.Black.copy(alpha = 0.32f)))
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = 20.dp, end = 20.dp, bottom = barHeight + 8.dp)
+                .padding(start = 16.dp, end = 16.dp, bottom = barHeight + 8.dp)
                 .then(panelMotion)
                 .widthIn(max = 360.dp)
                 .fillMaxWidth()
-                .heightIn(max = 360.dp)
-                .paper(colors, raised = true, radius = 20.dp)
-                .border(1.dp, colors.line, RoundedCornerShape(20.dp))
+                .heightIn(max = 280.dp)
+                .paper(colors, raised = true, radius = 14.dp)
+                .border(1.dp, colors.line, RoundedCornerShape(14.dp))
                 .padding(8.dp),
         ) {
             Text(
@@ -3478,12 +3510,16 @@ private fun GroupAim(
                 Modifier.onGloballyPositioned { listBounds = it.boundsInRoot() }.verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                groups.forEach { project ->
-                    key(project.id) {
-                        AimRow(project.id, project.name, project.color, hover == project.id, accent, colors, zones)
+                destinations.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        pair.forEach { (id, name, color) ->
+                            key(id) {
+                                AimRow(id, name, color, hover == id, accent, colors, zones, Modifier.weight(1f))
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                AimRow("inbox", "Inbox", null, hover == "inbox", accent, colors, zones)
             }
         }
     }
@@ -3498,6 +3534,7 @@ private fun AimRow(
     accent: Color,
     colors: TaskoColors,
     zones: MutableMap<String, Rect>,
+    modifier: Modifier = Modifier,
 ) {
     val reduce = prefersReducedMotion()
     val fill by animateColorAsState(if (selected) accent.copy(alpha = 0.22f) else colors.sunken, tween(if (reduce) 0 else 120), label = "group highlight")
@@ -3505,14 +3542,14 @@ private fun AimRow(
     val scale by animateFloatAsState(if (selected || reduce) 1f else 0.97f, tween(if (reduce) 0 else 140, easing = FastOutSlowInEasing), label = "group selection")
     DisposableEffect(id) { onDispose { zones.remove(id) } }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .height(44.dp)
             .onGloballyPositioned { zones[id] = it.boundsInRoot() }
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(14.dp))
             .background(fill)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (color != null) {
@@ -3520,9 +3557,9 @@ private fun AimRow(
         } else {
             Box(Modifier.size(8.dp).border(1.5.dp, if (selected) accent else colors.faint, CircleShape))
         }
-        Spacer(Modifier.width(10.dp))
-        Text(name, color = textColor, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (selected) Text("+", color = accent, fontFamily = Plex, fontSize = 20.sp, modifier = Modifier.padding(start = 8.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(name, color = textColor, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (selected) Text("+", color = accent, fontFamily = Plex, fontSize = 18.sp, modifier = Modifier.padding(start = 4.dp))
     }
 }
 
@@ -3963,60 +4000,59 @@ private fun BoardToggle(
 }
 
 @Composable
-private fun BoardNavigation(
-    habitsMode: Boolean,
-    colors: TaskoColors,
-    onTasks: () -> Unit,
-    onHabits: () -> Unit,
-    onUpcoming: () -> Unit,
-) {
-    val shape = RoundedCornerShape(15.dp)
-    val showIcons = LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale <= 1.1f
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-            .background(colors.sunken, shape).border(1.dp, colors.line, shape).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        BoardDestination("Tasks", TasksMark.takeIf { showIcons }, !habitsMode, colors.task, colors.onTask, colors, onTasks)
-        BoardDestination("Habits", HabitsMark.takeIf { showIcons }, habitsMode, colors.habit, colors.onAccent, colors, onHabits)
-        BoardDestination("Upcoming", CalendarMark.takeIf { showIcons }, null, colors.task, colors.onTask, colors, onUpcoming)
-    }
-}
-
-@Composable
 private fun RowScope.BoardDestination(
     label: String,
     icon: ImageVector?,
     active: Boolean?,
-    accent: Color,
-    onAccent: Color,
     colors: TaskoColors,
     onClick: () -> Unit,
+    selectedColor: Color = colors.accent,
 ) {
     val reduce = prefersReducedMotion()
-    val fill by animateColorAsState(if (active == true) accent else Color.Transparent, tween(if (reduce) 0 else 140), label = "destination fill")
-    val tint by animateColorAsState(if (active == true) onAccent else colors.muted, tween(if (reduce) 0 else 140), label = "destination text")
+    val selectedInk = if (selectedColor == colors.task) colors.onTask else colors.onAccent
+    val tint by animateColorAsState(if (active == true) selectedInk else colors.muted, tween(if (reduce) 0 else 180), label = "destination text")
+    val iconOffset by animateDpAsState(if (active == true) (-7).dp else 0.dp, tween(if (reduce) 0 else 220, easing = FastOutSlowInEasing), label = "destination icon position")
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressedFill by animateColorAsState(
+        when {
+            active == true -> selectedColor.copy(alpha = if (pressed) 0.34f else 0.24f)
+            pressed -> selectedColor.copy(alpha = 0.12f)
+            else -> Color.Transparent
+        }, tween(if (reduce) 0 else 130), label = "destination press fill",
+    )
+    val pressScale by animateFloatAsState(if (pressed) 0.93f else 1f, tween(if (reduce) 0 else 110), label = "destination press scale")
     val view = LocalView.current
-    Row(
+    Box(
         Modifier
             .weight(1f)
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(fill)
-            .semantics { if (active != null) selected = active }
-            .clickable(role = Role.Button) {
+            .height(54.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .semantics {
+                contentDescription = label
+                if (active != null) selected = active
+            }
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button) {
                 if (active != true) view.pulse()
                 onClick()
             }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
-        Text(
-            label, color = tint, fontFamily = Plex, fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp, lineHeight = 17.sp, textAlign = TextAlign.Center,
-        )
+        if (icon != null) Box(
+            Modifier.align(Alignment.Center).offset(y = iconOffset).graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+                .size(34.dp, 30.dp).background(pressedFill, RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = active == true,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp),
+            enter = fadeIn(tween(if (reduce) 0 else 180)) + slideInVertically(tween(if (reduce) 0 else 220, easing = FastOutSlowInEasing)) { it / 2 },
+            exit = fadeOut(tween(if (reduce) 0 else 100)) + slideOutVertically(tween(if (reduce) 0 else 140, easing = FastOutSlowInEasing)) { it / 2 },
+        ) {
+            Text(label, color = tint, fontFamily = Plex, fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp, lineHeight = 13.sp, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -4216,6 +4252,54 @@ internal fun ScreenHeading(
             if (caption != null) Text(caption, color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
         }
         TextButton(onClick = onAction) { Text(action, color = colors.accent, fontFamily = Plex) }
+    }
+}
+
+@Composable
+private fun BoardAccordion(
+    label: String,
+    count: Int,
+    expanded: Boolean,
+    colors: TaskoColors,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val reduce = prefersReducedMotion()
+    val rotation by animateFloatAsState(
+        if (expanded) 180f else 0f,
+        tween(if (reduce) 0 else 200, easing = FastOutSlowInEasing),
+        label = "accordion chevron",
+    )
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape)
+        .border(1.dp, colors.line, shape)) {
+        Row(
+            Modifier.fillMaxWidth().semantics {
+                heading()
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+            }.clickable(role = Role.Button, onClick = onToggle).heightIn(min = 54.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(label, color = colors.ink, fontFamily = Plex, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Box(Modifier.clip(CircleShape).background(colors.sunken).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                RollingCount(count, colors.muted, TextStyle(fontFamily = Plex, fontSize = 12.sp), !prefersReducedMotion())
+            }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(30.dp).clip(CircleShape).background(colors.sunken), contentAlignment = Alignment.Center) {
+                Icon(DisclosureMark, null, tint = colors.muted, modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = rotation })
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (reduce) fadeIn(snap()) else expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+            exit = if (reduce) fadeOut(snap()) else shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(120)),
+        ) {
+            Column {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+                Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+            }
+        }
     }
 }
 
