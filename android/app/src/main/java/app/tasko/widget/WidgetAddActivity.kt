@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -37,11 +38,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tasko.data.Prefs
 import app.tasko.ui.DarkColors
 import app.tasko.ui.Display
 import app.tasko.ui.LightColors
 import app.tasko.ui.Plex
 import app.tasko.ui.paper
+import app.tasko.ui.usesDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,9 +53,9 @@ class WidgetAddActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val habit = intent.getStringExtra(WidgetClickReceiver.EXTRA_KIND) == "habit"
-        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val colors = if (night) DarkColors else LightColors
         setContent {
+            val dark = usesDarkTheme(Prefs.theme(this), isSystemInDarkTheme())
+            val colors = if (dark) DarkColors else LightColors
             val tone = if (habit) colors.habit else colors.task
             val onTone = if (habit) colors.onAccent else colors.onTask
             var title by remember { mutableStateOf("") }

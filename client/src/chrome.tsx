@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Project, Task } from "./api";
 import { pulse } from "./gestures";
-import { CalendarIcon, Caret, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon } from "./icons";
+import { CalendarIcon, Caret, GroupTasksIcon, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon } from "./icons";
 import { daysBetween, plusMonth, shortDate, type MeterBand, type View } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
@@ -353,8 +353,16 @@ export function GroupChip({
 
 export function AnytimeToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
   return (
-    <button type="button" className="anytime" aria-pressed={on} aria-label="Show anytime tasks" onClick={() => { pulse(); onToggle(); }}>
+    <button type="button" className="board-toggle" aria-pressed={on} aria-label="Show anytime tasks" onClick={() => { pulse(); onToggle(); }}>
       <InfinityIcon size={20} />
+    </button>
+  );
+}
+
+export function GroupTasksToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="board-toggle" aria-pressed={on} aria-label="Group by project" onClick={() => { pulse(); onToggle(); }}>
+      <GroupTasksIcon size={20} />
     </button>
   );
 }

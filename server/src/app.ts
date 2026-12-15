@@ -818,7 +818,7 @@ export function createApp(db: DatabaseSync) {
     if (tasks.length === 0) return tasks;
     const ids = tasks.map((task) => task.id);
     const rows = db
-      .prepare(`${TASK_SELECT} WHERE t.parent_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.created_at`)
+      .prepare(`${TASK_SELECT} WHERE t.parent_id IN (${ids.map(() => "?").join(",")}) ORDER BY t.position, t.created_at, t.rowid`)
       .all(...ids) as Row[];
     const children = decorateTasks(rows, userId);
     const grouped = new Map<string, Task[]>();
@@ -1377,9 +1377,7 @@ export function createApp(db: DatabaseSync) {
     if (!doneWhen) return c.json({ error: "Done when is invalid." }, 400);
     const id = supplied ?? newId();
     const now = Date.now();
-    const position = parentId
-      ? 0
-      : Number((db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM tasks WHERE parent_id IS NULL").get() as Row).next) || 0;
+    const position = Number((db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM tasks WHERE parent_id IS ?").get(parentId) as Row).next);
     db.prepare(
       "INSERT INTO tasks (id, project_id, category_id, title, due_on, start_on, done, done_when, priority, notes, repeat, remind_at, remind_early, owner_id, parent_id, assignee_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(id, projectId, categoryId, title, dueOn, startOn, doneWhen, priority, notes, repeat, reminder.at, reminder.early, who.id, parentId, assigneeId, position, now, now);
@@ -1420,6 +1418,33 @@ export function createApp(db: DatabaseSync) {
       )
       .all(...listedSee.params) as Row[];
     return c.json(withSubtasks(decorateTasks(listed, who.id), who.id));
+  });
+
+  app.put("/api/tasks/:id/subtasks/order", async (c) => {
+    const body = await readJson(c);
+    const input: unknown[] | null = Array.isArray(body?.ids) ? body.ids : null;
+    if (!input || !input.every((id): id is string => typeof id === "string") || new Set(input).size !== input.length) {
+      return c.json({ error: "Subtask order is invalid." }, 400);
+    }
+    const who = actor(c);
+    const parent = taskById(c.req.param("id"), who.id);
+    if (!parent) return c.json({ error: "Not found." }, 404);
+    const siblings = parent.subtasks.map((task) => task.id);
+    const moved = new Set(input);
+    if (input.some((id) => !siblings.includes(id))) {
+      return c.json({ error: "Subtask order is invalid." }, 400);
+    }
+    const order = [...input].reverse();
+    const update = db.prepare("UPDATE tasks SET position = ? WHERE parent_id = ? AND id = ?");
+    db.exec("BEGIN");
+    try {
+      siblings.forEach((id, index) => update.run(index, parent.id, moved.has(id) ? order.pop()! : id));
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return c.json(taskById(parent.id, who.id));
   });
 
   app.patch("/api/tasks/:id", async (c) => {
@@ -1965,13 +1990,16 @@ export function createApp(db: DatabaseSync) {
     const date = readDay(c.req.query("date"));
     if (!date) return c.json({ error: "Date is invalid." }, 400);
     const taskSee = seeTask("t", who.id);
+    const groupOrder = c.req.query("groupBy") === "true"
+      ? "CASE WHEN p.id IS NULL THEN 0 ELSE 1 END, p.position, p.name COLLATE NOCASE, p.id,"
+      : "";
     const tasks = db
       .prepare(
         `${TASK_SELECT}
          WHERE t.parent_id IS NULL AND t.due_on IS NOT NULL
            AND ((t.done = 0 AND t.wont_do = 0 AND t.due_on <= ? AND (t.start_on IS NULL OR t.start_on <= ?)) OR (t.done = 1 AND t.due_on = ?))
            AND ${taskSee.sql}
-         ORDER BY t.done, t.due_on, t.position, t.title COLLATE NOCASE
+         ORDER BY t.done, t.due_on, ${groupOrder} t.position, t.title COLLATE NOCASE, t.id
          LIMIT 24`,
       )
       .all(date, date, date, ...taskSee.params) as Row[];
@@ -1984,7 +2012,7 @@ export function createApp(db: DatabaseSync) {
     const scheduled = habits.filter((row) => occursOn(row.repeat == null ? "daily" : String(row.repeat), date)).slice(0, 24);
     return c.json({
       date,
-      tasks: decorateTasks(tasks, who.id).map((task) => {
+      tasks: withSubtasks(decorateTasks(tasks, who.id), who.id).map((task) => {
         return {
           id: task.id,
           title: task.title,
@@ -1994,6 +2022,7 @@ export function createApp(db: DatabaseSync) {
           category: task.category?.name ?? "",
           color: task.category?.color ?? "",
           done: task.doneWhen === "anyone" ? task.done : task.checkedByMe,
+          subtaskChecks: task.subtasks.map((step) => step.done),
         };
       }),
       habits: decorateHabits(scheduled, date, who.id).map((habit) => {

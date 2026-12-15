@@ -44,20 +44,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RippleConfiguration
-import androidx.compose.material3.RippleDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -152,6 +149,7 @@ fun TaskoApp() {
         ContextCompat.registerReceiver(context, receiver, IntentFilter(ReminderScheduler.RELOAD), ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
     }
+    var themeMode by remember { mutableStateOf(Prefs.theme(context)) }
     var displayName by remember { mutableStateOf(Prefs.name(context)) }
     LaunchedEffect(activity?.composeRequest, displayName, model.state.needsServer) {
         val kind = activity?.composeRequest ?: return@LaunchedEffect
@@ -167,8 +165,9 @@ fun TaskoApp() {
         model.setScreen("tasks")
         model.openNew(text)
     }
-    val colors = TaskoTheme
-    val scheme = darkColorScheme(
+    val dark = usesDarkTheme(themeMode, androidx.compose.foundation.isSystemInDarkTheme())
+    val colors = if (dark) DarkColors else LightColors
+    val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = colors.accent,
         onPrimary = colors.onAccent,
         background = colors.bg,
@@ -181,30 +180,18 @@ fun TaskoApp() {
         error = colors.danger,
         onError = colors.onAccent,
     )
-    val rippleConfiguration = remember {
-        val defaults = RippleDefaults.RippleAlpha
-        RippleConfiguration(
-            rippleAlpha = RippleAlpha(
-                draggedAlpha = defaults.draggedAlpha,
-                focusedAlpha = defaults.focusedAlpha,
-                hoveredAlpha = defaults.hoveredAlpha,
-                pressedAlpha = 0f,
-            ),
-        )
-    }
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
         }
     }
     MaterialTheme(colorScheme = scheme) {
         Surface(modifier = Modifier.fillMaxSize(), color = colors.bg) {
             val swipeScope = rememberCoroutineScope()
             CompositionLocalProvider(
-                LocalRippleConfiguration provides rippleConfiguration,
                 LocalSwipes provides SwipeConfig(model.state.swipeStart, model.state.swipeEnd) { id ->
                     swipeScope.launch { model.setTaskWontDo(id, true) }
                 },
@@ -212,7 +199,14 @@ fun TaskoApp() {
                 when {
                     model.state.needsServer -> ServerScreen(model, colors)
                     displayName.isBlank() -> Onboarding(model, colors) { displayName = it }
-                    else -> DayHome(model, colors, displayName) { displayName = it }
+                    else -> DayHome(
+                        model, colors, displayName, themeMode,
+                        onTheme = {
+                            Prefs.setTheme(context, it)
+                            themeMode = it
+                        },
+                        onNamed = { displayName = it },
+                    )
                 }
             }
         }

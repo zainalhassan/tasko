@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { Habit, Task } from "./api";
 import { useReorder, useRowGesture, type Reorder } from "./gestures";
-import { CheckIcon, HabitIcon } from "./icons";
+import { BellIcon, CalendarIcon, CheckIcon, FlagIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
 import { glance, onPaint, SWIPE_LABEL, type Band, type SwipeAction } from "./util";
-import { priorityLabel, remindLabel } from "../../shared/schedule.ts";
+import { clockLabel, priorityLabel, remindLabel } from "../../shared/schedule.ts";
 import { isChecked, SharedBadge } from "./shared-completion";
 
 export const SwipesContext = createContext<{ start: SwipeAction; end: SwipeAction }>({ start: "done", end: "open" });
@@ -47,17 +47,31 @@ function Chip({ text, dot, tone, fill }: { text: string; dot?: string | null; to
   );
 }
 
-function Check({ done, tone, onTone, label, burst, onToggle }: { done: boolean; tone: string; onTone: string; label: string; burst: boolean; onToggle: () => void }) {
+function Check({ done, tone, onTone, label, burst, steps, onToggle }: { done: boolean; tone: string; onTone: string; label: string; burst: boolean; steps?: Task[]; onToggle: () => void }) {
+  const total = steps?.length ?? 0;
+  const completed = steps?.filter((step) => step.done).length ?? 0;
+  const segment = 100 / total;
+  const gap = total === 1 ? 0 : Math.min(2.2, segment / 3);
   return (
     <button
       type="button"
       className={burst ? "check burst" : "check"}
       aria-pressed={done}
-      aria-label={label}
+      aria-label={total ? `${label}, ${completed} of ${total} subtasks complete` : label}
       style={{ ["--tone" as string]: tone, ["--on" as string]: onTone }}
       onClick={onToggle}
     >
       <span className="ring" />
+      {total > 0 && (
+        <svg className="subtask-progress" viewBox="0 0 32 32" aria-hidden="true">
+          {steps?.map((step, index) => (
+            <circle key={step.id} cx="16" cy="16" r="15" pathLength="100"
+              strokeOpacity={step.done ? 1 : 0.25}
+              strokeDasharray={`${segment - gap} ${100 - segment + gap}`}
+              strokeDashoffset={-index * segment - gap / 2} />
+          ))}
+        </svg>
+      )}
       <span className="disc">
         <CheckIcon size={12} />
       </span>
@@ -131,6 +145,7 @@ type TaskCardProps = {
   task: Task;
   day: string;
   showGroup?: boolean;
+  groupCaption?: boolean;
   late?: boolean;
   anytime?: boolean;
   nested?: boolean;
@@ -141,7 +156,7 @@ type TaskCardProps = {
   onWontDo?: () => void;
 };
 
-export function TaskCard({ task, day, showGroup = false, late = false, anytime = false, nested = false, index = 0, reorder, onToggle, onOpen, onWontDo }: TaskCardProps) {
+export function TaskCard({ task, day, showGroup = false, groupCaption = false, late = false, anytime = false, nested = false, index = 0, reorder, onToggle, onOpen, onWontDo }: TaskCardProps) {
   const checked = isChecked(task);
   const burst = useJustCompleted(checked);
   const tone = task.project?.color ?? FALLBACK_TASK;
@@ -152,13 +167,19 @@ export function TaskCard({ task, day, showGroup = false, late = false, anytime =
   const priorityTone = task.priority === 3 ? "var(--danger)" : task.priority === 2 ? "var(--today)" : "var(--task)";
   return (
     <SwipeRow id={task.id} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onWontDo}>
-      <div className="card-row">
-        <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={checked ? "Remove check" : "Check off"} onToggle={onToggle} />
+      <div className="card-row task-card-row" data-group-caption={groupCaption || undefined}>
+        <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={checked ? "Remove check" : "Check off"} steps={task.subtasks} onToggle={onToggle} />
         <button type="button" className="card-body" onClick={onOpen}>
           <span className="card-text">
             <span className="card-title">
               <Strike text={task.title} done={task.done} />
             </span>
+            {groupCaption && (
+              <span className="task-group-caption">
+                <i aria-hidden="true" style={{ background: tone }} />
+                <span>{task.project?.name ?? "Inbox"}</span>
+              </span>
+            )}
             {note && <span className="card-sub">{note}</span>}
             <SharedBadge item={task} />
             {showGroup && (
@@ -168,12 +189,21 @@ export function TaskCard({ task, day, showGroup = false, late = false, anytime =
             )}
           </span>
           {(priority || late || startsLater || anytime || reminder) && (
-            <span className="chips task-meta">
-              {priority && <Chip text={priority} tone={priorityTone} />}
-              {late && <Chip text="Late" tone="var(--danger)" fill="rgba(226,139,132,0.12)" />}
-              {startsLater && <Chip text="Starts" />}
-              {anytime && <Chip text="Anytime" />}
-              {reminder && <Chip text={reminder} />}
+            <span className="task-meta">
+              {priority && (
+                <span role="img" aria-label={`${priority} priority`} title={`${priority} priority`} style={{ color: priorityTone }}>
+                  <FlagIcon size={14} />
+                </span>
+              )}
+              {late && <span role="img" aria-label="Late" title="Late" style={{ color: "var(--danger)" }}><LateIcon size={14} /></span>}
+              {startsLater && <span role="img" aria-label="Starts later" title="Starts later"><CalendarIcon size={14} /></span>}
+              {anytime && <span role="img" aria-label="Anytime" title="Anytime"><InfinityIcon size={14} /></span>}
+              {reminder && task.remindAt && (
+                <span className="task-reminder" aria-label={`Reminder ${reminder}`} title={`Reminder ${reminder}`}>
+                  <BellIcon size={13} />
+                  <span>{clockLabel(task.remindAt)}</span>
+                </span>
+              )}
             </span>
           )}
         </button>
@@ -263,13 +293,14 @@ type TaskListProps = {
   anytime?: boolean;
   late?: boolean;
   showGroup?: boolean;
+  groupCaption?: boolean;
   onToggle: (task: Task) => void;
   onReorder: (ids: string[]) => void;
   onWontDo?: (task: Task) => void;
   onOpen: (task: Task) => void;
 };
 
-export function TaskList({ tasks, day, nested, canDrag, anytime, late, showGroup, onToggle, onReorder, onWontDo, onOpen }: TaskListProps) {
+export function TaskList({ tasks, day, nested, canDrag, anytime, late, showGroup, groupCaption, onToggle, onReorder, onWontDo, onOpen }: TaskListProps) {
   const reorder = useReorder(tasks.map((task) => task.id), onReorder);
   const enabled = canDrag && tasks.length > 1;
   return (
@@ -284,6 +315,7 @@ export function TaskList({ tasks, day, nested, canDrag, anytime, late, showGroup
           anytime={anytime || !task.dueOn}
           late={late}
           showGroup={showGroup}
+          groupCaption={groupCaption}
           reorder={enabled ? reorder : null}
           onToggle={() => onToggle(task)}
           onOpen={() => onOpen(task)}

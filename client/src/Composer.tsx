@@ -58,6 +58,11 @@ export function Composer({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingChecks, setPendingChecks] = useState<Record<string, boolean>>({});
+  const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
+  const savedSteps = task?.subtasks ?? [];
+  const steps = pendingOrder
+    ? [...savedSteps].sort((a, b) => pendingOrder.indexOf(a.id) - pendingOrder.indexOf(b.id))
+    : savedSteps;
   const kept = (key: keyof Hold) => Object.prototype.hasOwnProperty.call(hold, key);
   const leaning = parse(text, { today: day, prefer: task ? "task" : habit ? "habit" : prefer });
   const kind: Kind = kept("kind") ? hold.kind! : leaning.kind;
@@ -125,6 +130,22 @@ export function Composer({
         delete next[step.id];
         return next;
       });
+    }
+  }
+
+  async function moveSubtask(index: number, direction: number) {
+    if (!task || pendingOrder) return;
+    const ids = steps.map((step) => step.id);
+    ids.splice(index + direction, 0, ids.splice(index, 1)[0]);
+    setPendingOrder(ids);
+    setMessage("");
+    try {
+      await api.orderSubtasks(task.id, ids);
+      await onSaved();
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Couldn't reorder the subtasks.");
+    } finally {
+      setPendingOrder(null);
     }
   }
 
@@ -207,7 +228,8 @@ export function Composer({
       </div>
       <label className="write">
         <span className="write-mirror" aria-hidden="true">
-          {text ? <Marked text={text} marks={draft.marks} /> : " "}
+          {text && <Marked text={text} marks={draft.marks} />}
+          {text.endsWith("\n") && "\u200b"}
         </span>
         <textarea
           className="write-input"
@@ -219,7 +241,7 @@ export function Composer({
           maxLength={500}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               void save();
             }
@@ -227,14 +249,20 @@ export function Composer({
         />
       </label>
       {task && <SharedPanel item={task} />}
-      {(task?.subtasks?.length ?? 0) > 0 && (
+      {steps.length > 0 && (
         <ul className="composer-subtasks" aria-label="Subtasks">
-          {task?.subtasks?.map((step) => (
+          {steps.map((step, index) => (
             <li key={step.id}>
               <label>
                 <input type="checkbox" checked={pendingChecks[step.id] ?? isChecked(step)} disabled={pendingChecks[step.id] !== undefined} onChange={() => void toggleSubtask(step)} />
                 <span>{step.title}</span>
               </label>
+              {steps.length > 1 && (
+                <div className="subtask-order">
+                  <button type="button" aria-label={`Move ${step.title} up`} disabled={!!pendingOrder || index === 0} onClick={() => void moveSubtask(index, -1)}>↑</button>
+                  <button type="button" aria-label={`Move ${step.title} down`} disabled={!!pendingOrder || index === steps.length - 1} onClick={() => void moveSubtask(index, 1)}>↓</button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

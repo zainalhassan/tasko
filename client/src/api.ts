@@ -256,6 +256,8 @@ export const api = {
   updateTask: (id: string, body: TaskPatch) => request<Task>(`/api/tasks/${id}`, send("PATCH", body)),
   wontDoTask: (id: string, wontDo = true) => request<Task>(`/api/tasks/${id}/wont`, send("POST", { wontDo })),
   orderTasks: (ids: string[]) => request<Task[]>("/api/tasks/order", send("PUT", { ids })),
+  orderSubtasks: (parentId: string, ids: string[]) =>
+    request<Task>(`/api/tasks/${encodeURIComponent(parentId)}/subtasks/order`, send("PUT", { ids })),
   orderHabits: (ids: string[]) => request<Habit[]>("/api/habits/order", send("PUT", { ids })),
   search: (q: string) => request<SearchHit>(`/api/search${query({ q })}`),
   activity: (before?: number) => request<ActivityEvent[]>(`/api/activity${query({ limit: "40", before: before ? String(before) : undefined })}`),

@@ -14,6 +14,39 @@ async function call(app: Hono, path: string, init?: RequestInit) {
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
+test("task positions drive the ungrouped widget and subtasks keep their saved order", async () => {
+  const api = app();
+  const date = "2026-12-11";
+  const create = async (body: object, path = "/api/tasks") => {
+    const result = await call(api, path, post(path, body));
+    assert.equal(result.status, 201);
+    return result.body;
+  };
+  const order = (path: string, ids: string[]) => call(api, path, { ...post(path, { ids }), method: "PUT" });
+  const ids = (items: { id: string }[]) => items.map((item) => item.id);
+  const group = await create({ name: "Home" }, "/api/projects");
+  const inbox = await create({ title: "Alpha", dueOn: date });
+  const parent = await create({ title: "Zulu", dueOn: date, projectId: group.id });
+  const first = await create({ title: "First", parentId: parent.id });
+  const second = await create({ title: "Second", parentId: parent.id });
+  const childOrder = `/api/tasks/${parent.id}/subtasks/order`;
+  const toggle = `/api/tasks/${second.id}/toggle`;
+  assert.equal((await call(api, toggle, post(toggle, { done: true, today: date }))).body.done, true);
+  assert.equal((await order(childOrder, [second.id, inbox.id])).status, 400);
+  assert.equal((await order(childOrder, [second.id, first.id])).status, 200);
+  const third = await create({ title: "Third", parentId: parent.id });
+  const board = await call(api, `/api/board?today=${date}`);
+  assert.deepEqual(ids(board.body.open.find((item: { id: string }) => item.id === parent.id).subtasks), [second.id, first.id, third.id]);
+
+  assert.equal((await order("/api/tasks/order", [parent.id, inbox.id])).status, 200);
+  const widget = `/api/widget?date=${date}`;
+  const widgetTasks = (await call(api, widget)).body.tasks;
+  assert.deepEqual(ids(widgetTasks), [parent.id, inbox.id]);
+  assert.deepEqual(widgetTasks[0].subtaskChecks, [true, false, false]);
+  assert.deepEqual(widgetTasks[1].subtaskChecks, []);
+  assert.deepEqual(ids((await call(api, `${widget}&groupBy=true`)).body.tasks), [inbox.id, parent.id]);
+});
+
 function post(path: string, body: unknown): RequestInit {
   return { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
 }

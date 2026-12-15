@@ -2,12 +2,15 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="32dp"
     android:height="32dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:viewportWidth="32"
+    android:viewportHeight="32">
     <path
         android:fillColor="@color/widget_task"
-        android:pathData="M12,12m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0" />
+        android:pathData="M16,16m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
     <path
-        android:fillColor="@color/widget_on_task"
-        android:pathData="M9.2,16.2L5.4,12.4L4,13.8L9.2,19L20,8.2L18.6,6.8Z" />
+        android:strokeColor="@color/widget_on_task"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M10.5,16L14.2,19.7L21.5,12.3" />
 </vector>

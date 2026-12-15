@@ -173,10 +173,15 @@ object LocalStore {
         save(context, board.copy(habits = board.habits.mark(), rosterHabits = board.rosterHabits.mark()))
     }
 
-    fun widget(board: Board, date: String): WidgetPayload {
+    fun widget(board: Board, date: String, groupBy: Boolean): WidgetPayload {
         val open = board.rosterOpen.filter { task -> task.dueOn != null && task.dueOn <= date }
         val finished = board.rosterDone.filter { task -> task.dueOn == date }
-        val tasks = (open + finished).distinctBy { it.id }.sortedWith(compareBy<TaskItem> { it.done }.thenBy { it.dueOn }.thenBy { it.position }.thenBy { it.title.lowercase() }).map { task ->
+        val sections = compareBy<TaskItem> { it.checked }.thenBy { it.dueOn }
+        val order = if (groupBy) sections.thenBy { it.project != null }
+            .thenBy { it.project?.position }.thenBy { it.project?.name?.lowercase() }.thenBy { it.project?.id }
+        else sections
+        val tasks = (open + finished).distinctBy { it.id }
+            .sortedWith(order.thenBy { it.position }.thenBy { it.title.lowercase() }.thenBy { it.id }).take(24).map { task ->
             WidgetTask(
                 id = task.id,
                 title = task.title,
@@ -186,6 +191,7 @@ object LocalStore {
                 category = task.category?.name ?: "",
                 color = task.project?.color ?: "#6B6560",
                 done = task.checked,
+                subtaskChecks = task.subtasks.map { it.done },
             )
         }
         val habits = board.rosterHabits.filter { occursOn(it.repeat, date) }.map { habit ->
@@ -251,6 +257,10 @@ object LocalStore {
             "orderTasks" -> {
                 val ids = body.getJSONArray("ids")
                 Api.orderTasks(base, List(ids.length()) { ids.getString(it) })
+            }
+            "orderSubtasks" -> {
+                val ids = body.getJSONArray("ids")
+                Api.orderSubtasks(base, body.getString("id"), List(ids.length()) { ids.getString(it) })
             }
             "postActivity" -> Api.postActivity(base, body.getString("body"), text(body, "taskId"), text(body, "habitId"))
         }

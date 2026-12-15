@@ -1,6 +1,10 @@
 package app.tasko.widget
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StrikethroughSpan
@@ -14,6 +18,7 @@ import app.tasko.data.Prefs
 import app.tasko.data.WidgetHabit
 import app.tasko.data.WidgetPayload
 import app.tasko.data.WidgetTask
+import kotlin.math.roundToInt
 
 class TaskoWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsService.RemoteViewsFactory = Factory(applicationContext)
@@ -47,11 +52,12 @@ class TaskoWidgetService : RemoteViewsService() {
                 return
             }
             val today = Api.deviceToday()
+            val groupBy = Prefs.groupTasks(context)
             var showingSaved = false
             val payload = try {
                 LocalStore.requireSynced(context)
-                val remote = Api.widget(base, today)
-                remote.copy(tasks = withFinished(base, today, remote.tasks))
+                val remote = Api.widget(base, today, groupBy)
+                remote.copy(tasks = withFinished(base, today, withSavedProgress(remote.tasks)))
             } catch (_: Exception) {
                 val saved = LocalStore.load(context)
                 if (saved == null) {
@@ -60,9 +66,19 @@ class TaskoWidgetService : RemoteViewsService() {
                     return
                 }
                 showingSaved = true
-                LocalStore.widget(saved, today)
+                LocalStore.widget(saved, today, groupBy)
             }
             show(payload, showingSaved)
+        }
+
+        private fun withSavedProgress(tasks: List<WidgetTask>): List<WidgetTask> {
+            if (tasks.none { it.subtaskChecks == null }) return tasks
+            val saved = LocalStore.load(context) ?: return tasks
+            val byId = (saved.rosterOpen + saved.rosterDone).associateBy { it.id }
+            return tasks.map { task ->
+                if (task.subtaskChecks != null) task
+                else task.copy(subtaskChecks = byId[task.id]?.subtasks?.map { it.done })
+            }
         }
 
         private fun withFinished(base: String, today: String, tasks: List<WidgetTask>): List<WidgetTask> {
@@ -82,9 +98,10 @@ class TaskoWidgetService : RemoteViewsService() {
                     category = task.category?.name ?: "",
                     color = task.project?.color ?: "",
                     done = true,
+                    subtaskChecks = task.subtasks.map { it.done },
                 )
             }
-            return (tasks + extra).distinctBy { it.id }.sortedWith(compareBy<WidgetTask> { it.done }.thenBy { it.dueOn }.thenBy { it.title.lowercase() })
+            return (tasks + extra).distinctBy { it.id }.sortedBy { it.done }
         }
 
         private fun show(payload: WidgetPayload, showingSaved: Boolean) {
@@ -113,7 +130,10 @@ class TaskoWidgetService : RemoteViewsService() {
                 is Row.Message -> RemoteViews(context.packageName, R.layout.tasko_widget_message).apply {
                     setTextViewText(R.id.message_text, row.text)
                 }
-                is Row.Task -> rowView(row.item.title, row.item.done, true, context.getColor(R.color.widget_task), note(row.item), row.item.overdue).apply {
+                is Row.Task -> rowView(
+                    row.item.title, row.item.done, true, context.getColor(R.color.widget_task), note(row.item),
+                    row.item.overdue, row.item.subtaskChecks.orEmpty(),
+                ).apply {
                     setOnClickFillInIntent(
                         R.id.row_root,
                         Intent()
@@ -134,11 +154,16 @@ class TaskoWidgetService : RemoteViewsService() {
             }
         }
 
-        private fun rowView(title: String, done: Boolean, task: Boolean, tone: Int, meta: String, late: Boolean): RemoteViews {
+        private fun rowView(title: String, done: Boolean, task: Boolean, tone: Int, meta: String, late: Boolean, steps: List<Boolean> = emptyList()): RemoteViews {
             val struck = SpannableString(title).apply {
                 if (task && done) setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             return RemoteViews(context.packageName, R.layout.tasko_widget_row).apply {
+                setViewVisibility(R.id.row_progress, if (steps.isEmpty()) View.GONE else View.VISIBLE)
+                if (steps.isNotEmpty()) {
+                    setImageViewBitmap(R.id.row_progress, progressRing(steps, tone))
+                    setContentDescription(R.id.row_progress, "${steps.count { it }} of ${steps.size} subtasks complete")
+                }
                 setViewVisibility(R.id.row_ring, if (done) View.GONE else View.VISIBLE)
                 setViewVisibility(R.id.row_done_task, if (done && task) View.VISIBLE else View.GONE)
                 setViewVisibility(R.id.row_done_habit, if (done && !task) View.VISIBLE else View.GONE)
@@ -153,6 +178,27 @@ class TaskoWidgetService : RemoteViewsService() {
                     setTextColor(R.id.row_meta, context.getColor(if (late) R.color.widget_today else R.color.widget_muted))
                 }
             }
+        }
+
+        private fun progressRing(steps: List<Boolean>, tone: Int): Bitmap {
+            val density = context.resources.displayMetrics.density
+            val size = (32 * density).roundToInt()
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val inset = density
+            val bounds = RectF(inset, inset, size - inset, size - inset)
+            val segment = 360f / steps.size
+            val gap = if (steps.size == 1) 0f else minOf(8f, segment / 3)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = tone
+                style = Paint.Style.STROKE
+                strokeWidth = 2f * density
+            }
+            steps.forEachIndexed { index, done ->
+                paint.alpha = if (done) 255 else 64
+                canvas.drawArc(bounds, -90f + index * segment + gap / 2, segment - gap, false, paint)
+            }
+            return bitmap
         }
 
         private fun note(task: WidgetTask): String = if (task.overdue) "Late" else task.project

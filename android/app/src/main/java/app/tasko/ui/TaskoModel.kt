@@ -729,10 +729,27 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     fun addSubtask(parentId: String, id: String, title: String): Boolean {
         val parent = taskForEdit(parentId) ?: return false
-        val child = TaskItem(id = id, title = title, dueOn = parent.dueOn, done = false, project = parent.project, category = null)
+        val position = (parent.subtasks.maxOfOrNull { it.position } ?: -1) + 1
+        val child = TaskItem(id = id, title = title, dueOn = parent.dueOn, done = false, project = parent.project, category = null, position = position)
         val body = taskOp(id, title, parent.project?.id, null, child.dueOn, 0, null, null, null, null, null, parentId, false)
         queueTaskEdit(parentId, "createTask", body) { it.copy(subtasks = it.subtasks + child) }
         return true
+    }
+
+    fun reorderSubtasks(parentId: String, ids: List<String>) {
+        val parent = taskForEdit(parentId) ?: return
+        val moved = ids.toSet()
+        val current = parent.subtasks.filter { it.id in moved }
+        if (ids.size != moved.size || ids.size != current.size || ids == current.map { it.id }) return
+        val byId = current.associateBy { it.id }
+        val order = ids.iterator()
+        val children = parent.subtasks.mapIndexed { index, child ->
+            val next = if (child.id in moved) byId.getValue(order.next()) else child
+            next.copy(position = index)
+        }
+        queueTaskEdit(parentId, "orderSubtasks", JSONObject().put("id", parentId).put("ids", JSONArray(ids))) {
+            it.copy(subtasks = children)
+        }
     }
 
     private fun taskForEdit(id: String): TaskItem? =
@@ -788,6 +805,10 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                         Api.updateTask(base, stepId, stepTitle, current.project?.id, current.category?.id, current.dueOn, current.priority, current.notes, current.repeat, current.remindAt, current.remindEarly, startOn = current.startOn)
                     }
                 }
+                val keptIds = stepIds.toSet()
+                val appended = saved.subtasks.map { it.id }.filter { it in keptIds } +
+                    steps.indices.filter { steps[it].first == null }.map { stepIds[it] }
+                if (stepIds.size > 1 && appended != stepIds) Api.orderSubtasks(base, saved.id, stepIds)
                 false
             }
             dropInFlight()
@@ -809,6 +830,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                     done = current?.done ?: false,
                     project = project,
                     category = current?.category,
+                    position = index,
                 )
             }
             val item = TaskItem(
@@ -844,6 +866,12 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             }
             kids.filter { step -> existing?.subtasks?.find { it.id == step.id }?.title?.let { it != step.title } == true }.forEach { step ->
                 LocalStore.enqueue(getApplication(), "updateTask", taskOp(step.id, step.title, projectId, null, step.dueOn, 0, null, null, null, null, null, null, false))
+            }
+            val keptIds = stepIds.toSet()
+            val appended = existing?.subtasks.orEmpty().map { it.id }.filter { it in keptIds } +
+                steps.indices.filter { steps[it].first == null }.map { stepIds[it] }
+            if (stepIds.size > 1 && appended != stepIds) {
+                LocalStore.enqueue(getApplication(), "orderSubtasks", JSONObject().put("id", freshId).put("ids", JSONArray(stepIds)))
             }
             dropInFlight()
             upsertTask(item)

@@ -106,6 +106,7 @@ data class WidgetTask(
     val category: String,
     val color: String,
     val done: Boolean = false,
+    val subtaskChecks: List<Boolean>? = null,
 )
 
 data class WidgetHabit(

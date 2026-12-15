@@ -3,7 +3,7 @@ import type { AccountMode } from "./Account";
 import { api, today, type AccountSession, type Habit, type Project, type Task } from "./api";
 import { HabitBand, HabitList, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
 import { DayCalendar, useMarks } from "./calendar";
-import { AddBar, AnytimeToggle, DayPulse, GroupChip, ModePills, OverdueStrip, PostponeDialog, RollingCount, Snackbar, TopBar, type Snack } from "./chrome";
+import { AddBar, AnytimeToggle, DayPulse, GroupChip, GroupTasksToggle, ModePills, OverdueStrip, PostponeDialog, RollingCount, Snackbar, TopBar, type Snack } from "./chrome";
 import { Composer } from "./Composer";
 import { failure, muteHabitReminder, useReminders, useRoster } from "./data";
 import { useStage } from "./gestures";
@@ -80,6 +80,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const [taskGroup, setTaskGroup] = useState(() => localStorage.getItem(TASK_GROUP_KEY) || localStorage.getItem(LEGACY_GROUP_KEY) || "all");
   const [habitGroup, setHabitGroup] = useState(() => localStorage.getItem(HABIT_GROUP_KEY) || "all");
   const [showAnytime, setShowAnytime] = useState(() => localStorage.getItem(ANYTIME_KEY) !== "0");
+  const [groupTasks, setGroupTasks] = useState(() => localStorage.getItem("tasko.group-tasks") !== "0");
   const [swipeStart, setSwipeStart] = useState<SwipeAction>(() => readSwipe(SWIPE_START_KEY, "done"));
   const [swipeEnd, setSwipeEnd] = useState<SwipeAction>(() => readSwipe(SWIPE_END_KEY, "open"));
   const [settings, setSettings] = useState(false);
@@ -310,7 +311,8 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   }
 
   function reorderTasks(visible: string[]) {
-    const everything = [...open, ...deferred, ...wont.filter((task) => !task.done)];
+    const hidden = [...deferred, ...wont, ...done].filter((task) => !task.done || task.doneWhen === "each");
+    const everything = [...new Map([...open, ...hidden].map((task) => [task.id, task])).values()];
     const ordered = everything.slice().sort((a, b) => a.position - b.position || a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id.localeCompare(b.id));
     const shown = new Set(visible);
     if (visible.length !== shown.size || visible.some((id) => !ordered.some((task) => task.id === id))) return;
@@ -470,16 +472,16 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     const aside = (task: Task) => void setAside(task);
     function taskSection(title: string | null, tasks: Task[], allowReorder = false) {
       if (tasks.length === 0) return null;
-      const rows = group === "all"
+      const rows = group === "all" && groupTasks
         ? stackBands(tasks.map((task): TaskFace => ({ task, late: false, anytime: false })), projects, false, (face) => face.task.project)
           .map((band) => (
             <TaskBand key={band.id} band={band} day={day} canDrag={allowReorder} onToggle={toggle}
               onReorder={reorderTasks} onWontDo={allowReorder ? aside : undefined} onOpen={openTask} />
           ))
-        : <TaskList tasks={tasks} day={day} nested={false} canDrag={allowReorder} onToggle={toggle}
+        : <TaskList tasks={tasks} day={day} nested={false} canDrag={allowReorder} groupCaption={group === "all"} onToggle={toggle}
             onReorder={reorderTasks} onWontDo={allowReorder ? aside : undefined} onOpen={openTask} />;
       return (
-        <section className="board-section" aria-label={title ?? "Completed tasks"}>
+        <section className="board-section board-task-section" key={`${title}|${groupTasks}`} aria-label={title ?? "Completed tasks"}>
           {title && <BoardSectionHeading key={String(showAnytime)} title={title} count={tasks.length} animateCount={allowReorder || title === "Completed"} />}
           {rows}
         </section>
@@ -573,7 +575,15 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                   setMenu(false);
                 }}
               />
-              {regular && <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />}
+              {regular && (
+                <>
+                  <GroupTasksToggle on={groupTasks} onToggle={() => {
+                    localStorage.setItem("tasko.group-tasks", groupTasks ? "0" : "1");
+                    setGroupTasks(!groupTasks);
+                  }} />
+                  <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />
+                </>
+              )}
               <span className="grow" />
               <ModePills view={view} onTasks={() => chooseView("tasks")} onHabits={() => chooseView("habits")} />
             </div>

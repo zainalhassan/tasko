@@ -35,7 +35,6 @@ data class TaskoColors(
     val high: Color,
 )
 
-/** Tasko night canvas — the only theme. */
 val TaskoTheme = TaskoColors(
     bg = Color(0xFF0C0E12),
     surface = Color(0xFF161A21),
@@ -54,8 +53,28 @@ val TaskoTheme = TaskoColors(
     high = Color(0xFFE28B84),
 )
 
-/** @deprecated Use [TaskoTheme]. Kept for any leftover call sites. */
-val LightColors = TaskoTheme
+val LightColors = TaskoColors(
+    bg = Color(0xFFF5F6F8),
+    surface = Color(0xFFFFFFFF),
+    sunken = Color(0xFFEDEFF3),
+    ink = Color(0xFF1B1F24),
+    muted = Color(0xFF5E6672),
+    faint = Color(0xFF6D7581),
+    line = Color(0xFFE3E6EB),
+    accent = Color(0xFF3F6B5E),
+    onAccent = Color(0xFFF6FBF9),
+    danger = Color(0xFFA9453F),
+    today = Color(0xFFA8623C),
+    task = Color(0xFF55689B),
+    onTask = Color(0xFFF7F9FF),
+    habit = Color(0xFF3F7A69),
+    high = Color(0xFFA9453F),
+)
 
-/** @deprecated Use [TaskoTheme]. Kept for any leftover call sites. */
 val DarkColors = TaskoTheme
+
+internal fun usesDarkTheme(mode: String, systemDark: Boolean): Boolean = when (mode) {
+    "dark" -> true
+    "light" -> false
+    else -> systemDark
+}

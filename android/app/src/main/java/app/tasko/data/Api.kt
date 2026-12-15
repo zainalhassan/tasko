@@ -170,6 +170,10 @@ object Api {
         request(base, "PUT", "/api/tasks/order", JSONObject().put("ids", JSONArray(ids)))
     }
 
+    fun orderSubtasks(base: String, parentId: String, ids: List<String>) {
+        request(base, "PUT", "/api/tasks/${encode(parentId)}/subtasks/order", JSONObject().put("ids", JSONArray(ids)))
+    }
+
     fun reachable(base: String): Boolean = try {
         JSONObject(request(base, "GET", "/api/health", token = null)).optBoolean("ok", true)
     } catch (error: ApiException) {
@@ -301,8 +305,8 @@ object Api {
         request(base, "DELETE", "/api/habits/${encode(id)}")
     }
 
-    fun widget(base: String, date: String): WidgetPayload {
-        val json = JSONObject(request(base, "GET", "/api/widget${query("date" to date)}"))
+    fun widget(base: String, date: String, groupBy: Boolean = false): WidgetPayload {
+        val json = JSONObject(request(base, "GET", "/api/widget${query("date" to date, "groupBy" to groupBy.toString())}"))
         val tasks = array(json.getJSONArray("tasks").toString()).map {
             WidgetTask(
                 id = it.getString("id"),
@@ -313,6 +317,9 @@ object Api {
                 category = it.optString("category"),
                 color = it.optString("color"),
                 done = it.optBoolean("done"),
+                subtaskChecks = it.optJSONArray("subtaskChecks")?.let { checks ->
+                    List(checks.length()) { index -> checks.optBoolean(index) }
+                },
             )
         }
         val habits = array(json.getJSONArray("habits").toString()).map {
