@@ -240,6 +240,7 @@ internal fun DayHome(
     val view = LocalView.current
     val day = Api.deviceToday()
     var showAnytime by remember { mutableStateOf(Prefs.showAnytime(context)) }
+    var groupHabits by remember { mutableStateOf(Prefs.groupHabits(context)) }
     var groupTasks by remember { mutableStateOf(Prefs.groupTasks(context)) }
     var focus by remember { mutableStateOf(day) }
     var completed by remember { mutableStateOf(false) }
@@ -578,10 +579,15 @@ internal fun DayHome(
                 onMenu = { overflow = false; menu = !menu },
                 onDismissMenu = { menu = false },
                 onGroup = { id -> if (habitsMode) habitGroup = id else taskGroup = id },
-                groupTasks = groupTasks,
+                groupTasks = if (habitsMode) groupHabits else groupTasks,
                 onGroupTasks = {
-                    groupTasks = !groupTasks
-                    Prefs.setGroupTasks(context, groupTasks)
+                    if (habitsMode) {
+                        groupHabits = !groupHabits
+                        Prefs.setGroupHabits(context, groupHabits)
+                    } else {
+                        groupTasks = !groupTasks
+                        Prefs.setGroupTasks(context, groupTasks)
+                    }
                     TaskoWidgetProvider.refresh(context)
                 },
                 showAnytime = showAnytime,
@@ -729,7 +735,7 @@ internal fun DayHome(
                             }
                         }
                     }
-                    if (mode && selected == "all") {
+                    if (mode && selected == "all" && groupHabits) {
                         val bands = stackBands(habitRows, state.projects, true) { it.project }
                         if (!showArchive && bands.any { it.items.size > 1 }) {
                             item(key = "reorder-hint") {
@@ -762,6 +768,7 @@ internal fun DayHome(
                                 !showArchive && habitRows.size > 1,
                                 nested = false,
                                 spaced = true,
+                                showGroup = selected == "all",
                                 onToggle = ::toggleHabit,
                                 onReorder = { model.reorderHabits(it) },
                                 onWontDo = if (showArchive) null else { habit -> muteHabit(habit, shown) },
@@ -1978,6 +1985,7 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
                 HabitIconBadge(habit.icon, groupColor)
                 Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = (-0.3).sp, lineHeight = 20.sp, modifier = Modifier.weight(1f, fill = false))
             }
+            Text("Your streak: ${habit.streak} ${if (habit.streak == 1) "day" else "days"}", color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
             if (showGroup && !nested) {
                 MetaChip(groupName, colors, dot = groupColor)
             }
@@ -2130,7 +2138,7 @@ private fun CheckBox(
         ) {
             if (waiting) {
                 Box(Modifier.size(10.dp, 2.dp).background(fill, RoundedCornerShape(1.dp)))
-            } else if (pop > 0.01f) {
+            } else if (done && pop > 0.01f) {
                 Text(
                     "✓",
                     color = if (waiting) fill else onFill,
@@ -2196,9 +2204,25 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
         if (sharingMessage.isNotBlank()) Text(sharingMessage, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 6.dp))
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.sunken).padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Stat("Streak", habit.streak, colors)
+            Stat("Your streak", habit.streak, colors)
             Stat("Total", habit.total, colors)
             Stat("Best", habit.best, colors)
+        }
+        if (habit.partners.isNotEmpty()) {
+            val leaders = (listOf(Triple("", "You", habit.streak)) + habit.partners.map { Triple(it.id, it.name, it.streak) })
+                .sortedWith(compareByDescending<Triple<String, String, Int>> { it.third }.thenBy { if (it.first.isEmpty()) "" else it.second.lowercase() })
+            Column(Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.sunken).padding(14.dp)) {
+                Text("Streak leaderboard", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                leaders.forEach { person ->
+                    val rank = leaders.indexOfFirst { it.third == person.third } + 1
+                    val tint = if (person.first.isEmpty()) colors.habit else colors.ink
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("$rank", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.width(28.dp))
+                        Text(person.second, color = tint, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text("${person.third} ${if (person.third == 1) "day" else "days"}", color = tint, fontFamily = Plex, fontSize = 13.sp)
+                    }
+                }
+            }
         }
         val label = LocalDate.parse("$month-01").month.name.lowercase().replaceFirstChar { it.titlecase() } + " " + month.take(4)
         Column(Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.sunken).flick { month = shiftMonth(month, it) }.padding(horizontal = 10.dp, vertical = 12.dp)) {
@@ -3933,11 +3957,11 @@ private fun HomeChrome(
                     }
                 }
             }
-            if (!habitsMode && !completed && !archive) {
+            if (habitsMode || (!completed && !archive)) {
                 Spacer(Modifier.width(8.dp))
                 BoardToggle(GroupTasksMark, "Group by project", groupTasks, accent, onAccent, colors, reduceMotion, onGroupTasks)
                 Spacer(Modifier.width(8.dp))
-                BoardToggle(InfinityMark, "Anytime", showAnytime, accent, onAccent, colors, reduceMotion, onAnytime)
+                if (!habitsMode) BoardToggle(InfinityMark, "Anytime", showAnytime, accent, onAccent, colors, reduceMotion, onAnytime)
             }
         }
     }
@@ -4170,6 +4194,7 @@ internal fun HabitReorder(
     canDrag: Boolean,
     nested: Boolean,
     spaced: Boolean,
+    showGroup: Boolean = false,
     onToggle: (HabitItem) -> Unit,
     onReorder: (List<String>) -> Unit,
     onWontDo: ((HabitItem) -> Unit)? = null,
@@ -4200,7 +4225,7 @@ internal fun HabitReorder(
                     habit,
                     colors,
                     canCheck,
-                    false,
+                    showGroup,
                     { onToggle(habit) },
                     modifier = Modifier.zIndex(if (isDragging) 1f else 0f),
                     gesture = Modifier.longPressDraggableHandle(

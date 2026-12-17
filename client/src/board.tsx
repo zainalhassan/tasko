@@ -64,7 +64,7 @@ function Check({ done, tone, onTone, label, burst, segments = [], progressLabel 
         </svg>
       )}
       <span className="disc">
-        {waiting ? <span className="partial-check-line" aria-hidden="true" /> : <CheckIcon size={12} />}
+        {waiting ? <span className="partial-check-line" aria-hidden="true" /> : done ? <CheckIcon size={12} /> : null}
       </span>
     </button>
   );
@@ -207,6 +207,7 @@ type HabitCardProps = {
   habit: Habit;
   canCheck: boolean;
   nested?: boolean;
+  groupCaption?: boolean;
   index?: number;
   reorder?: Reorder | null;
   onToggle: () => void;
@@ -214,7 +215,7 @@ type HabitCardProps = {
   onAside?: () => void;
 };
 
-export function HabitCard({ habit, canCheck, nested = false, index = 0, reorder, onToggle, onOpen, onAside }: HabitCardProps) {
+export function HabitCard({ habit, canCheck, groupCaption = false, nested = false, index = 0, reorder, onToggle, onOpen, onAside }: HabitCardProps) {
   const checked = isChecked(habit);
   const tone = habit.project?.color ?? FALLBACK_HABIT;
   const reminder = habit.remindAt ? remindLabel(habit.remindAt, habit.remindEarly) : null;
@@ -236,12 +237,19 @@ export function HabitCard({ habit, canCheck, nested = false, index = 0, reorder,
       asideLabel="Mute reminder"
       className="habit"
     >
-      <div className="card-row progress-card-row">
+      <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
         {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={false} label={checked && !habit.doneToday ? "Checked in, waiting for partners. Remove check-in" : checked ? "Remove check-in" : "Check in"}
           waiting={habit.doneWhen === "everyone" && !habit.doneToday && (checked || !!habit.partners?.some((person) => person.doneToday))} segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
         <button type="button" className="card-body" onClick={onOpen} data-solo={canCheck ? undefined : ""}>
           <span className="card-text">
             <span className="card-title habit-title">{habit.icon && <HabitIcon id={habit.icon} />}<span>{habit.title}</span></span>
+            <span className="card-sub">Your streak: {habit.streak} {habit.streak === 1 ? "day" : "days"}</span>
+            {groupCaption && (
+              <span className="task-group-caption">
+                <i aria-hidden="true" style={{ background: tone }} />
+                <span>{habit.project?.name ?? "Inbox"}</span>
+              </span>
+            )}
           </span>
           {((canCheck && !!habit.partners?.length) || reminder || priority) && (
             <span className="habit-card-details">
@@ -379,6 +387,7 @@ export function TaskBand({
 type HabitListProps = {
   habits: Habit[];
   nested: boolean;
+  groupCaption?: boolean;
   canCheck: boolean;
   canDrag: boolean;
   onToggle: (habit: Habit) => void;
@@ -387,7 +396,7 @@ type HabitListProps = {
   onOpen: (habit: Habit) => void;
 };
 
-export function HabitList({ habits, nested, canCheck, canDrag, onToggle, onReorder, onAside, onOpen }: HabitListProps) {
+export function HabitList({ habits, nested, groupCaption, canCheck, canDrag, onToggle, onReorder, onAside, onOpen }: HabitListProps) {
   const reorder = useReorder(habits.map((habit) => habit.id), onReorder);
   const enabled = canDrag && habits.length > 1;
   return (
@@ -396,6 +405,7 @@ export function HabitList({ habits, nested, canCheck, canDrag, onToggle, onReord
         <HabitCard
           key={habit.id}
           habit={habit}
+          groupCaption={groupCaption}
           index={index}
           nested={nested}
           canCheck={canCheck}

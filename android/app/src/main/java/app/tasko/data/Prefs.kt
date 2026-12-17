@@ -114,6 +114,12 @@ object Prefs {
 
     fun showAnytime(context: Context): Boolean = prefs(context).getBoolean(KEY_ANYTIME, true)
 
+    fun groupHabits(context: Context): Boolean = prefs(context).getBoolean("group_habits", true)
+
+    fun setGroupHabits(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("group_habits", enabled).apply()
+    }
+
     fun groupTasks(context: Context): Boolean = prefs(context).getBoolean(KEY_GROUP_TASKS, true)
 
     fun wontExpanded(context: Context): Boolean = prefs(context).getBoolean("wont_expanded", false)

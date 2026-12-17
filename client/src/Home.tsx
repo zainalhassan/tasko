@@ -84,6 +84,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const [taskGroup, setTaskGroup] = useState(() => localStorage.getItem(TASK_GROUP_KEY) || localStorage.getItem(LEGACY_GROUP_KEY) || "all");
   const [habitGroup, setHabitGroup] = useState(() => localStorage.getItem(HABIT_GROUP_KEY) || "all");
   const [showAnytime, setShowAnytime] = useState(() => localStorage.getItem(ANYTIME_KEY) !== "0");
+  const [groupHabits, setGroupHabits] = useState(() => localStorage.getItem("tasko.group-habits") !== "0");
   const [groupTasks, setGroupTasks] = useState(() => localStorage.getItem("tasko.group-tasks") !== "0");
   const [swipeStart, setSwipeStart] = useState<SwipeAction>(() => readSwipe(SWIPE_START_KEY, "done"));
   const [swipeEnd, setSwipeEnd] = useState<SwipeAction>(() => readSwipe(SWIPE_END_KEY, "open"));
@@ -457,20 +458,20 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     );
 
     if (habitsMode) {
-      const bands = group === "all" ? stackBands(habitDay, projects, true, (habit) => habit.project) : [];
+      const bands = group === "all" && groupHabits ? stackBands(habitDay, projects, true, (habit) => habit.project) : [];
       const canCheck = focus === day && !archive;
       const aside = archive ? undefined : (habit: Habit) => muteHabit(habit, focus);
       return (
         <>
           {empty}
           {!archive && habitDay.length > 1 && <p className="hold-hint">Hold to reorder</p>}
-          {group === "all" ? (
+          {group === "all" && groupHabits ? (
             bands.map((band) => (
               <HabitBand key={band.id} band={band} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
             ))
           ) : (
             habitDay.length > 0 && (
-              <HabitList habits={habitDay} nested={false} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
+              <HabitList habits={habitDay} groupCaption={group === "all"} nested={false} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
             )
           )}
         </>
@@ -605,6 +606,12 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                   setMenu(false);
                 }}
               />
+              {habitsMode && (
+                <GroupTasksToggle on={groupHabits} onToggle={() => {
+                  localStorage.setItem("tasko.group-habits", groupHabits ? "0" : "1");
+                  setGroupHabits(!groupHabits);
+                }} />
+              )}
               {regular && (
                 <>
                   <GroupTasksToggle on={groupTasks} onToggle={() => {

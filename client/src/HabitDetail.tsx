@@ -102,6 +102,10 @@ export function HabitDetail({
   const created = localDay(habit.createdAt);
   const label = new Date(`${month}-01T00:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const reminder = remindLabel(habit.remindAt, habit.remindEarly);
+  const leaderboard = [
+    { id: "", name: "You", streak: habit.streak },
+    ...(habit.partners ?? []),
+  ].sort((a, b) => b.streak - a.streak || (a.id === "" ? -1 : b.id === "" ? 1 : a.name.localeCompare(b.name)));
 
   return (
     <div className="panel habit-detail">
@@ -120,10 +124,27 @@ export function HabitDetail({
       )}
       {sharingError && <p className="sheet-error" role="alert">{sharingError}</p>}
       <div className="record">
-        <p><strong>{habit.streak}</strong><span>Streak</span></p>
+        <p><strong>{habit.streak}</strong><span>Your streak</span></p>
         <p><strong>{habit.total}</strong><span>Total</span></p>
         <p><strong>{habit.best}</strong><span>Best</span></p>
       </div>
+      {!!habit.partners?.length && (
+        <section className="streak-leaderboard" aria-labelledby="streak-leaderboard-title">
+          <h3 id="streak-leaderboard-title">Streak leaderboard</h3>
+          <ol>
+            {leaderboard.map((person) => {
+              const rank = leaderboard.findIndex((entry) => entry.streak === person.streak) + 1;
+              return (
+                <li key={person.id} value={rank} aria-current={person.id === "" ? "true" : undefined}>
+                  <span className="streak-rank" aria-label={`Rank ${rank}`}>{rank}</span>
+                  <span>{person.name}</span>
+                  <strong>{person.streak} {person.streak === 1 ? "day" : "days"}</strong>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
       {reminder && <p className="note">{reminder}</p>}
       <div className="month-bar">
         <button type="button" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>

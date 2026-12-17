@@ -433,6 +433,13 @@ h1, h2, h3, p { margin: 0; }
 .shared-people li > .text-btn { padding: 5px 0; color: var(--danger); }
 .habit-share { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .habit-share .field { flex: 1; min-width: 0; }
+.streak-leaderboard { margin: 16px 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
+.streak-leaderboard h3 { margin: 0 0 8px; font-size: 14px; }
+.streak-leaderboard ol { list-style: none; margin: 0; padding: 0; }
+.streak-leaderboard li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.streak-leaderboard li + li { border-top: 1px solid var(--line); }
+.streak-leaderboard li[aria-current] { color: var(--habit); }
+.streak-rank { color: var(--muted); font-variant-numeric: tabular-nums; }
 .habit-share > button { flex: none; }
 .task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-top: 3px; color: var(--muted); }
 .card-status { display: inline-flex; align-items: center; gap: 3px; font-size: .75rem; font-weight: 600; }

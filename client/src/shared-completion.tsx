@@ -96,7 +96,7 @@ export function SharedPanel({ item, onRemove, pendingRemoval }: { item: Entry; o
   const [limit, setLimit] = useState(8);
   if (!item.partners?.length) return null;
   const { partners, self, checked, people, label } = checkSummary(item);
-  const roster = [{ id: "", name: "You", username: "", doneToday: self, viaGroup: false, removable: false, streak: 0, hasAvatar: false }, ...partners.slice().sort((a, b) => a.name.localeCompare(b.name))];
+  const roster = [{ id: "", name: "You", username: "", doneToday: self, viaGroup: false, removable: false, streak: "streak" in item ? item.streak : 0, hasAvatar: false }, ...partners.slice().sort((a, b) => a.name.localeCompare(b.name))];
   const anyone = item.doneWhen !== "everyone" && item.doneWhen !== "each";
   return (
     <section className="shared-panel" aria-label="Shared progress">
