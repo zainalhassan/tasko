@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Habit, Task } from "./api";
 import { useReorder, useRowGesture, type Reorder } from "./gestures";
-import { BellIcon, CalendarIcon, CheckIcon, PriorityIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
+import { BellIcon, GroupIcon, CalendarIcon, CheckIcon, PriorityIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
 import { onPaint, SWIPE_LABEL, type Band, type SwipeAction } from "./util";
 import { clockLabel, priorityLabel, remindLabel } from "../../shared/schedule.ts";
 import { HabitPartnerAvatars, isChecked, sharedCardProgress } from "./shared-completion";
@@ -168,35 +168,30 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
   return (
     <SwipeRow id={task.id} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onWontDo}>
       <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
+        {(groupCaption || showGroup) && <span className="group-engraving" role="img" aria-label={`Group: ${task.project?.name ?? "Inbox"}`} title={task.project?.name ?? "Inbox"} style={{ color: tone }}><GroupIcon id={task.project?.icon} size={38} /></span>}
         <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={checked ? "Remove check" : "Check off"} segments={task.subtasks?.map((step) => step.done)} onToggle={onToggle} />
         <button type="button" className="card-body" onClick={onOpen}>
           <span className="card-text">
             <span className="card-title">
               <Strike text={task.title} done={task.done} />
             </span>
-            {status ? <span className="card-sub">{status}</span> : (groupCaption || showGroup) && (
-              <span className="task-group-caption">
-                <i aria-hidden="true" style={{ background: tone }} />
-                <span>{task.project?.name ?? "Inbox"}</span>
-              </span>
-            )}
-          </span>
+            {status && <span className="card-sub">{status}</span>}
             {(priority || late || startsLater || anytime || reminder) && (
-              <span className="task-meta">
+              <span className="habit-footer">
                 {late && <span className="card-status" style={{ color: "var(--danger)" }}><LateIcon size={12} />Overdue</span>}
                 {startsLater && <span className="card-status"><CalendarIcon size={12} />Starts later</span>}
                 {anytime && <span className="card-status"><InfinityIcon size={12} />Anytime</span>}
                 {(priority || reminder) && <span className="habit-timing">
-                {priority && task.priority !== 0 && (
-                  <span role="img" aria-label={`${priority} priority`} title={`${priority} priority`} style={{ color: priorityTone }}>
-                    <PriorityIcon level={task.priority} size={12} />
-                  </span>
-                )}
-                {reminder && task.remindAt && <CardReminder time={task.remindAt} summary={reminder} />}
+                  {priority && task.priority !== 0 && (
+                    <span role="img" aria-label={`${priority} priority`} title={`${priority} priority`} style={{ color: priorityTone }}>
+                      <PriorityIcon level={task.priority} size={11} />
+                    </span>
+                  )}
+                  {reminder && task.remindAt && <CardReminder time={task.remindAt} summary={reminder} />}
                 </span>}
               </span>
             )}
-
+          </span>
         </button>
       </div>
     </SwipeRow>
@@ -217,6 +212,8 @@ type HabitCardProps = {
 
 export function HabitCard({ habit, canCheck, groupCaption = false, nested = false, index = 0, reorder, onToggle, onOpen, onAside }: HabitCardProps) {
   const checked = isChecked(habit);
+  const burst = useJustCompleted(checked, 760);
+  const gold = habit.streak > 0 && habit.streak >= habit.best;
   const tone = habit.project?.color ?? FALLBACK_HABIT;
   const reminder = habit.remindAt ? remindLabel(habit.remindAt, habit.remindEarly) : null;
   const progress = canCheck ? sharedCardProgress(habit) : null;
@@ -238,33 +235,28 @@ export function HabitCard({ habit, canCheck, groupCaption = false, nested = fals
       className="habit"
     >
       <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
+        {groupCaption && <span className="group-engraving" role="img" aria-label={`Group: ${habit.project?.name ?? "Inbox"}`} title={habit.project?.name ?? "Inbox"} style={{ color: tone }}><GroupIcon id={habit.project?.icon} size={38} /></span>}
         {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={false} label={checked && !habit.doneToday ? "Checked in, waiting for partners. Remove check-in" : checked ? "Remove check-in" : "Check in"}
           waiting={habit.doneWhen === "everyone" && !habit.doneToday && (checked || !!habit.partners?.some((person) => person.doneToday))} segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
         <button type="button" className="card-body" onClick={onOpen} data-solo={canCheck ? undefined : ""}>
           <span className="card-text">
             <span className="card-title habit-title">{habit.icon && <HabitIcon id={habit.icon} />}<span>{habit.title}</span></span>
-            <span className="card-sub">Your streak: {habit.streak} {habit.streak === 1 ? "day" : "days"}</span>
-            {groupCaption && (
-              <span className="task-group-caption">
-                <i aria-hidden="true" style={{ background: tone }} />
-                <span>{habit.project?.name ?? "Inbox"}</span>
+            {(priority || reminder) && (
+              <span className="habit-footer">
+                {(priority || reminder) && <span className="habit-timing">
+                  {priority && habit.priority !== 0 && (
+                    <span role="img" aria-label={`${priority} priority`} title={`${priority} priority`} style={{ color: priorityTone }}>
+                      <PriorityIcon level={habit.priority} size={11} />
+                    </span>
+                  )}
+                  {reminder && habit.remindAt && <CardReminder time={habit.remindAt} summary={reminder} />}
+                </span>}
               </span>
             )}
           </span>
-          {((canCheck && !!habit.partners?.length) || reminder || priority) && (
-            <span className="habit-card-details">
-              {canCheck && <HabitPartnerAvatars habit={habit} />}
-              {(priority || reminder) && <span className="habit-timing">
-                {priority && habit.priority !== 0 && (
-                  <span role="img" aria-label={`${priority} priority`} title={`${priority} priority`} style={{ color: priorityTone }}>
-                    <PriorityIcon level={habit.priority} size={12} />
-                  </span>
-                )}
-                {reminder && habit.remindAt && <CardReminder time={habit.remindAt} summary={reminder} />}
-              </span>}
-            </span>
-          )}
+          {canCheck && !!habit.partners?.length && <span className="habit-card-details"><HabitPartnerAvatars habit={habit} /></span>}
         </button>
+        <span className={`streak${gold ? " gold" : habit.streak > 0 ? " live" : ""}${gold && burst ? " shine" : ""}`} aria-label={`${habit.streak} day streak${gold ? ", personal best" : ""}`}>{habit.streak}</span>
       </div>
     </SwipeRow>
   );
@@ -281,11 +273,11 @@ export function WontDoRow({ task, onRestore }: { task: Task; onRestore: () => vo
   );
 }
 
-export function GroupShell({ band, count, children }: { band: { name: string; color: string | null }; count: number; children: ReactNode }) {
+export function GroupShell({ band, count, children }: { band: { name: string; color: string | null; icon?: string | null }; count: number; children: ReactNode }) {
   return (
     <section className="shell">
       <header>
-        <i className="bar" style={{ background: band.color ?? "var(--faint)" }} />
+        {band.icon ? <span style={{ color: band.color ?? "var(--faint)", display: "flex" }}><GroupIcon id={band.icon} size={18} /></span> : <i className="bar" style={{ background: band.color ?? "var(--faint)" }} />}
         <span className="shell-name">{band.name}</span>
         <span className="shell-count">{count}</span>
       </header>

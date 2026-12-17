@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccountSettings, type AccountMode } from "./Account";
-import { api, palette, type AccountSession, type ActivityEvent, type GroupKind, type Habit, type Project, type SearchHit, type Task } from "./api";
+import { api, type AccountSession, type ActivityEvent, type Habit, type Project, type SearchHit, type Task } from "./api";
 import { SectionMark, TaskList } from "./board";
 import { Page } from "./chrome";
 import { failure } from "./data";
 import { useEdgeBack } from "./gestures";
 import { BackIcon, SearchIcon } from "./icons";
-import { Disclosure } from "./motion";
+import { GroupsPage } from "./Groups";
 import { activityVerb, daysBetween, dayName, localDay, NAME_KEY, relativeTime, SWIPE_ACTIONS, SWIPE_LABEL, type SwipeAction } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 
@@ -357,181 +357,6 @@ export function SearchPanel({ day, onClose, onTask, onHabit }: { day: string; on
 
 /* ───────────── settings ───────────── */
 
-function reserved(name: string): boolean {
-  const key = name.trim().toLowerCase();
-  return key === "inbox" || key === "all";
-}
-
-function GroupEditor({ kind, label, projects, onDelete, onChanged }: { kind: GroupKind; label: string; projects: Project[]; onDelete: (project: Project) => void; onChanged: () => void }) {
-  const [name, setName] = useState("");
-  const [message, setMessage] = useState("");
-  const [paint, setPaint] = useState<string | null>(null);
-
-  async function add(event: FormEvent) {
-    event.preventDefault();
-    const next = name.trim().replace(/\s+/g, " ");
-    if (!next) return;
-    if (reserved(next)) {
-      setMessage("Inbox and All are already there.");
-      return;
-    }
-    try {
-      await api.createProject(next, kind);
-      setName("");
-      setMessage("");
-      onChanged();
-    } catch (reason) {
-      setMessage(failure(reason));
-    }
-  }
-
-  async function move(index: number, delta: number) {
-    const next = projects.slice();
-    if (next[index + delta]?.mine === false) return;
-    const [item] = next.splice(index, 1);
-    next.splice(index + delta, 0, item);
-    try {
-      await api.orderProjects(kind, next.map((project) => project.id));
-      setMessage("");
-      onChanged();
-    } catch (reason) {
-      setMessage(failure(reason));
-    }
-  }
-
-  return (
-    <section>
-      <h3 className="field-label">{label}</h3>
-      {projects.length === 0 && <p className="note">None yet.</p>}
-      {projects.map((project, index) => project.mine === false ? (
-        <p className="shared-group" key={project.id}><i className="swatch" style={{ background: project.color }} />{project.name} <small>Shared with you</small></p>
-      ) : (
-        <GroupRow
-          key={project.id}
-          project={project}
-          first={index === 0 || projects[index - 1].mine === false}
-          last={index === projects.length - 1 || projects[index + 1].mine === false}
-          open={paint === project.id}
-          onPaint={() => setPaint(paint === project.id ? null : project.id)}
-          onMove={(delta) => void move(index, delta)}
-          onDelete={() => onDelete(project)}
-          onChanged={onChanged}
-          onError={setMessage}
-        />
-      ))}
-      <form className="inline-add" onSubmit={(event) => void add(event)}>
-        <input
-          className="field"
-          aria-label={`New ${kind} group`}
-          placeholder="New group"
-          maxLength={60}
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value);
-            setMessage("");
-          }}
-        />
-        <button className="add-pill" type="submit">Add</button>
-      </form>
-      {message && <p className="sheet-error">{message}</p>}
-    </section>
-  );
-}
-
-function GroupRow({
-  project,
-  first,
-  last,
-  open,
-  onPaint,
-  onMove,
-  onDelete,
-  onChanged,
-  onError,
-}: {
-  project: Project;
-  first: boolean;
-  last: boolean;
-  open: boolean;
-  onPaint: () => void;
-  onMove: (delta: number) => void;
-  onDelete: () => void;
-  onChanged: () => void;
-  onError: (message: string) => void;
-}) {
-  const [name, setName] = useState(project.name);
-  useEffect(() => setName(project.name), [project.name]);
-
-  async function commit() {
-    const next = name.trim().replace(/\s+/g, " ");
-    if (!next || next === project.name) {
-      setName(project.name);
-      return;
-    }
-    if (reserved(next)) {
-      onError("Inbox and All are already there.");
-      setName(project.name);
-      return;
-    }
-    try {
-      await api.updateProject(project.id, { name: next });
-      onError("");
-      onChanged();
-    } catch (reason) {
-      onError(failure(reason));
-      setName(project.name);
-    }
-  }
-
-  async function chooseColor(color: string) {
-    try {
-      await api.updateProject(project.id, { color });
-      onError("");
-      onChanged();
-    } catch (reason) {
-      onError(failure(reason));
-    }
-  }
-
-  return (
-    <div>
-      <div className="group-edit">
-        <button type="button" className="swatch-btn" aria-label={`Color for ${project.name}`} aria-expanded={open} onClick={onPaint}>
-          <i className="swatch" style={{ background: project.color, width: 16, height: 16 }} />
-        </button>
-        <input
-          className="field"
-          aria-label={`${project.name} name`}
-          value={name}
-          maxLength={60}
-          onChange={(event) => setName(event.target.value)}
-          onBlur={() => void commit()}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              event.currentTarget.blur();
-            }
-          }}
-        />
-        <div className="group-moves">
-          <button type="button" aria-label={`Move ${project.name} up`} disabled={first} onClick={() => onMove(-1)}>↑</button>
-          <button type="button" aria-label={`Move ${project.name} down`} disabled={last} onClick={() => onMove(1)}>↓</button>
-          <button type="button" className="danger" onClick={onDelete}>Delete</button>
-        </div>
-      </div>
-      <Disclosure open={open}>
-        <div className="swatches group-swatches">
-          {palette.map((color) => (
-            <button key={color} type="button" className="swatch-btn" aria-label={color} aria-pressed={project.color.toLowerCase() === color.toLowerCase()} onClick={() => void chooseColor(color)}>
-              <i className="swatch" style={{ background: color }} />
-            </button>
-          ))}
-        </div>
-      </Disclosure>
-    </div>
-  );
-}
-
 function SwipeChoice({ label, value, onPick }: { label: string; value: SwipeAction; onPick: (action: SwipeAction) => void }) {
   return (
     <>
@@ -580,16 +405,18 @@ export function SettingsPage({
   onArchived: () => void;
   onClose: () => void;
 }) {
+  const [groupsOpen, setGroupsOpen] = useState(false);
   const [draft, setDraft] = useState(name);
   const root = useRef<HTMLDivElement>(null);
-  useEdgeBack(root, onClose);
+  const back = groupsOpen ? () => setGroupsOpen(false) : onClose;
+  useEdgeBack(root, back);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !(document.querySelector("dialog[open]"))) onClose();
+      if (event.key === "Escape" && !(document.querySelector("dialog[open]"))) back();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  }, [onClose, groupsOpen]);
   function commit() {
     const next = draft.trim().replace(/\s+/g, " ").slice(0, 40);
     if (!next) {
@@ -600,6 +427,7 @@ export function SettingsPage({
     onName(next);
     setDraft(next);
   }
+  if (groupsOpen) return <GroupsPage projects={[...taskProjects, ...habitProjects]} signedIn={!!session} onChanged={onChanged} onDelete={onDelete} onBack={() => setGroupsOpen(false)} />;
   return (
     <div className="settings" ref={root}>
       <button className="back" type="button" onClick={onClose}>
@@ -607,7 +435,7 @@ export function SettingsPage({
         <span>Back</span>
       </button>
       <h1>Settings</h1>
-      <AccountSettings session={session} onAuth={onAuth} onSignOut={onSignOut} projects={[...taskProjects, ...habitProjects]} />
+      <AccountSettings session={session} onAuth={onAuth} onSignOut={onSignOut} />
       {!session && <section className="settings-card">
         <h2>You</h2>
         <label className="field-label" htmlFor="your-name">Your name</label>
@@ -621,8 +449,8 @@ export function SettingsPage({
       </section>
       <section className="settings-card">
         <h2>Groups</h2>
-        <GroupEditor kind="task" label="Task groups" projects={taskProjects} onDelete={onDelete} onChanged={onChanged} />
-        <GroupEditor kind="habit" label="Habit groups" projects={habitProjects} onDelete={onDelete} onChanged={onChanged} />
+        <p className="note">Names, icons, colours, ordering, and sharing — all in one place.</p>
+        <button className="menu-item" type="button" onClick={() => setGroupsOpen(true)}>Manage groups<span>›</span></button>
       </section>
       <section className="settings-card">
         <h2>Library</h2>

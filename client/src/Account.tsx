@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type AccountSession, type Actor, type Project } from "./api";
+import { api, type AccountSession, type Actor } from "./api";
 import { failure } from "./data";
-import { Disclosure } from "./motion";
 
 export type AccountMode = "sign-in" | "create";
 
@@ -62,14 +61,12 @@ export function AccountForm({ mode, onMode, onSession, onBack, expired }: {
   );
 }
 
-export function AccountSettings({ session, onAuth, onSignOut, projects }: {
+export function AccountSettings({ session, onAuth, onSignOut }: {
   session: AccountSession | null;
   onAuth: (mode: AccountMode) => void;
   onSignOut: () => Promise<void>;
-  projects: Project[];
 }) {
   const [signingOut, setSigningOut] = useState(false);
-  const owned = projects.filter((project) => project.mine !== false);
   return (
     <>
       <section className="settings-card">
@@ -88,30 +85,11 @@ export function AccountSettings({ session, onAuth, onSignOut, projects }: {
           </div>
         </>}
       </section>
-      {session && <section className="settings-card">
-        <h2>Collaboration</h2>
-        {owned.length === 0
-          ? <p className="note">Create a group below to share it.</p>
-          : <p className="note">Share a group by username. It will appear on that person’s Tasko board.</p>}
-        {owned.map((project) => <ShareGroup key={project.id} project={project} />)}
-      </section>}
     </>
   );
 }
 
-function ShareGroup({ project }: { project: Project }) {
-  const [isOpen, setOpen] = useState(false);
-  return (
-    <section className="share-group">
-      <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
-        {project.name} <small>{project.kind === "habit" ? "Habit group" : "Task group"}</small>
-      </button>
-      <Disclosure open={isOpen}><GroupMembers projectId={project.id} /></Disclosure>
-    </section>
-  );
-}
-
-function GroupMembers({ projectId }: { projectId: string }) {
+export function GroupMembers({ projectId }: { projectId: string }) {
   const [people, setPeople] = useState<Actor[]>([]);
   const [username, setUsername] = useState("");
   const [loading, setLoading] = useState(true);
@@ -155,6 +133,7 @@ function GroupMembers({ projectId }: { projectId: string }) {
   return (
     <div className="share-members">
       {loading && <p className="note" role="status">Loading collaborators…</p>}
+      {!loading && !message && people.length === 0 && <p className="note">Only you</p>}
       {people.length > 0 && <ul className="plain">
         {people.map((person) => (
           <li key={person.id} className="share-person">

@@ -763,3 +763,46 @@ test("PWA sign-ins preserve the guest board and revoked sessions cannot fall bac
   assert.equal((await call(api, tasks, { headers })).status, 401);
   assert.equal((await call(api, tasks)).body[0].id, guest.body.id);
 });
+
+test("group icons persist through edits, ordering, and nested task and habit responses", async () => {
+  const api = app();
+  for (const kind of ["task", "habit"]) {
+    const group = (await call(api, "/api/projects", post("/api/projects", { name: `Icon ${kind}`, kind }))).body;
+    const edit = (body: unknown) => call(api, `/api/projects/${group.id}`, { ...post("", body), method: "PATCH" });
+    assert.equal(group.icon, null);
+    assert.equal((await edit({ icon: "book" })).body.icon, "book");
+    assert.equal((await edit({ name: `Renamed ${kind}`, color: "#31436F" })).body.icon, "book");
+    assert.equal((await edit({ icon: "not-an-icon" })).status, 400);
+    const path = kind === "task" ? "/api/tasks" : "/api/habits";
+    const item = await call(api, path, post(path, { title: "Icon inheritance", projectId: group.id }));
+    assert.equal(item.status, 201);
+    assert.equal(item.body.project.icon, "book");
+    const listed = await call(api, "/api/projects");
+    assert.equal(listed.body.find((project: { id: string }) => project.id === group.id).icon, "book");
+    const ordered = await call(api, "/api/projects/order", { ...post("", { kind, ids: [group.id] }), method: "PUT" });
+    assert.equal(ordered.body[0].icon, "book");
+    const items = await call(api, path);
+    assert.equal(items.body.find((entry: { id: string }) => entry.id === item.body.id).project.icon, "book");
+    assert.equal((await edit({ icon: null })).body.icon, null);
+    assert.equal((await call(api, path)).body.find((entry: { id: string }) => entry.id === item.body.id).project.icon, null);
+  }
+});
+
+test("shared group icons are visible to members but only the owner can change them", async () => {
+  const api = app();
+  async function register(username: string) {
+    return (await call(api, "/api/account", post("", { username, email: `${username}@example.com`, password: "longenough" }))).body.token as string;
+  }
+  const owner = await register("group_icons_owner");
+  const member = await register("group_icons_member");
+  const write = (token: string, body: unknown, method = "POST") => ({ ...post("", body), method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" } });
+  const group = (await call(api, "/api/projects", write(owner, { name: "Household", icon: "home" }))).body;
+  assert.equal(group.icon, "home");
+  assert.equal((await call(api, `/api/projects/${group.id}/share`, write(owner, { username: "group_icons_member" }))).status, 200);
+  const visible = await call(api, "/api/projects", { headers: { authorization: `Bearer ${member}` } });
+  assert.equal(visible.body[0].icon, "home");
+  assert.equal(visible.body[0].mine, false);
+  assert.equal((await call(api, `/api/projects/${group.id}`, write(member, { icon: "work", name: "Changed" }, "PATCH"))).status, 404);
+  assert.equal((await call(api, `/api/projects/${group.id}`, write(owner, { color: "#31436F" }, "PATCH"))).body.icon, "home");
+  assert.equal((await call(api, "/api/projects", write(owner, { name: "Invalid", icon: "invalid" }))).status, 400);
+});

@@ -22,6 +22,7 @@ import {
 } from "./db.ts";
 import { addDays, habitStats, nextAfter, normalizeClock, normalizeEarly, normalizeRepeat, occursOn } from "../../shared/schedule.ts";
 import { habitIcons } from "../../shared/habit-icons.ts";
+import { groupIcons } from "../../shared/group-icons.ts";
 
 type Row = Record<string, unknown>;
 
@@ -32,6 +33,7 @@ function mapProject(row: Row, userId = ""): Project {
     kind: row.kind === "habit" ? "habit" : "task",
     color: typeof row.color === "string" && row.color ? row.color : "#6B6560",
     position: Number(row.position) || 0,
+    icon: typeof row.icon === "string" && groupIconIds.has(row.icon) ? row.icon : null,
     mine: String(row.owner_id ?? "") === userId,
   };
 }
@@ -69,6 +71,7 @@ function mapTask(row: Row): Task {
             kind: row.project_kind === "habit" ? "habit" : "task",
             color: typeof row.project_color === "string" && row.project_color ? String(row.project_color) : "#6B6560",
             position: Number(row.project_position) || 0,
+            icon: typeof row.project_icon === "string" && groupIconIds.has(row.project_icon) ? row.project_icon : null,
           },
     category:
       row.category_id == null
@@ -123,6 +126,7 @@ function mapHabit(row: Row): Habit {
             kind: row.project_kind === "habit" ? "habit" : "task",
             color: typeof row.project_color === "string" && row.project_color ? String(row.project_color) : "#6B6560",
             position: Number(row.project_position) || 0,
+            icon: typeof row.project_icon === "string" && groupIconIds.has(row.project_icon) ? row.project_icon : null,
             mine: false,
           },
     category:
@@ -146,7 +150,7 @@ function rollupDone(mode: DoneWhen, mine: boolean, any: boolean, all: boolean): 
 
 const TASK_SELECT = `
   SELECT t.id, t.title, t.due_on, t.start_on, t.done, t.wont_do, t.done_when, t.priority, t.notes, t.repeat, t.remind_at, t.remind_early, t.parent_id, t.assignee_id, t.position, t.owner_id,
-         p.id AS project_id, p.name AS project_name, p.kind AS project_kind, p.color AS project_color, p.position AS project_position, p.owner_id AS project_owner_id,
+         p.id AS project_id, p.name AS project_name, p.kind AS project_kind, p.icon AS project_icon, p.color AS project_color, p.position AS project_position, p.owner_id AS project_owner_id,
          c.id AS category_id, c.name AS category_name, c.color AS category_color,
          au.username AS assignee_username, au.display_name AS assignee_display
   FROM tasks t
@@ -157,7 +161,7 @@ const TASK_SELECT = `
 
 const HABIT_SELECT = `
   SELECT h.id, h.title, h.priority, h.notes, h.icon, h.repeat, h.remind_at, h.remind_early, h.archived, h.created_at, h.position, h.owner_id, h.done_when,
-         p.id AS project_id, p.name AS project_name, p.kind AS project_kind, p.color AS project_color, p.position AS project_position, p.owner_id AS project_owner_id,
+         p.id AS project_id, p.name AS project_name, p.kind AS project_kind, p.icon AS project_icon, p.color AS project_color, p.position AS project_position, p.owner_id AS project_owner_id,
          c.id AS category_id, c.name AS category_name, c.color AS category_color,
          CASE WHEN m.habit_id IS NULL THEN 0 ELSE 1 END AS done_today
   FROM habits h
@@ -171,6 +175,7 @@ function readDay(value: string | undefined): string | null {
   return isDate(day) ? day : null;
 }
 
+const groupIconIds = new Set(groupIcons.map((icon) => icon.id));
 const habitIconIds = new Set(habitIcons.map((icon) => icon.id));
 
 function readHabitIcon(body: Record<string, unknown> | null, fallback: string | null): string | null | false {
@@ -609,8 +614,8 @@ export function createApp(db: DatabaseSync) {
     const see = seeProject("projects", who.id);
     const rows = (
       kind
-        ? db.prepare(`SELECT id, name, kind, color, position, owner_id FROM projects WHERE kind = ? AND ${see.sql} ORDER BY position, name COLLATE NOCASE`).all(kind, ...see.params)
-        : db.prepare(`SELECT id, name, kind, color, position, owner_id FROM projects WHERE ${see.sql} ORDER BY kind, position, name COLLATE NOCASE`).all(...see.params)
+        ? db.prepare(`SELECT id, name, kind, color, icon, position, owner_id FROM projects WHERE kind = ? AND ${see.sql} ORDER BY position, name COLLATE NOCASE`).all(kind, ...see.params)
+        : db.prepare(`SELECT id, name, kind, color, icon, position, owner_id FROM projects WHERE ${see.sql} ORDER BY kind, position, name COLLATE NOCASE`).all(...see.params)
     ) as Row[];
     return c.json(rows.map((row) => mapProject(row, who.id)));
   });
@@ -625,13 +630,15 @@ export function createApp(db: DatabaseSync) {
     const who = actor(c);
     const color = typeof body?.color === "string" ? normalizeColor(body.color) : nextGroupColor(kind);
     if (!color) return c.json({ error: "Color is invalid." }, 400);
+    const icon = body?.icon ?? null;
+    if (icon !== null && (typeof icon !== "string" || !groupIconIds.has(icon))) return c.json({ error: "Icon is invalid." }, 400);
     const taken = db.prepare("SELECT 1 AS ok FROM projects WHERE kind = ? AND owner_id = ? AND name = ? COLLATE NOCASE").get(kind, who.id, name);
     if (taken) return c.json({ error: "That group already exists." }, 400);
     const position = Number(
       (db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM projects WHERE kind = ? AND owner_id = ?").get(kind, who.id) as Row).next,
     );
     const id = newId();
-    db.prepare("INSERT INTO projects (id, name, kind, color, position, owner_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+    db.prepare("INSERT INTO projects (id, name, kind, color, position, owner_id, created_at, icon) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
       id,
       name,
       kind,
@@ -639,8 +646,9 @@ export function createApp(db: DatabaseSync) {
       position,
       who.id,
       Date.now(),
+      icon,
     );
-    return c.json(mapProject({ id, name, kind, color, position, owner_id: who.id }, who.id), 201);
+    return c.json(mapProject({ id, name, kind, color, icon, position, owner_id: who.id }, who.id), 201);
   });
 
   app.put("/api/projects/order", async (c) => {
@@ -665,14 +673,14 @@ export function createApp(db: DatabaseSync) {
       throw error;
     }
     const listed = db
-      .prepare(`SELECT id, name, kind, color, position, owner_id FROM projects p WHERE kind = ? AND ${see.sql} ORDER BY position, name COLLATE NOCASE`)
+      .prepare(`SELECT id, name, kind, color, icon, position, owner_id FROM projects p WHERE kind = ? AND ${see.sql} ORDER BY position, name COLLATE NOCASE`)
       .all(kind, ...see.params) as Row[];
     return c.json(listed.map((row) => mapProject(row, who.id)));
   });
 
   app.patch("/api/projects/:id", async (c) => {
     const who = actor(c);
-    const existing = db.prepare("SELECT id, name, kind, color, position, owner_id FROM projects WHERE id = ? AND owner_id = ?").get(c.req.param("id"), who.id) as Row | undefined;
+    const existing = db.prepare("SELECT id, name, kind, color, icon, position, owner_id FROM projects WHERE id = ? AND owner_id = ?").get(c.req.param("id"), who.id) as Row | undefined;
     if (!existing) return c.json({ error: "Not found." }, 404);
     const body = await readJson(c);
     const name = body && "name" in body ? cleanText(body.name, 60) : String(existing.name);
@@ -680,10 +688,12 @@ export function createApp(db: DatabaseSync) {
     if (!name) return c.json({ error: "Name is required." }, 400);
     if (reservedGroup(name)) return c.json({ error: "Inbox and All are already there." }, 400);
     if (!color) return c.json({ error: "Color is invalid." }, 400);
+    const icon = body && "icon" in body ? body.icon : existing.icon ?? null;
+    if (icon !== null && (typeof icon !== "string" || !groupIconIds.has(icon))) return c.json({ error: "Icon is invalid." }, 400);
     const taken = db.prepare("SELECT 1 AS ok FROM projects WHERE kind = ? AND owner_id = ? AND name = ? COLLATE NOCASE AND id != ?").get(existing.kind, who.id, name, existing.id);
     if (taken) return c.json({ error: "That group already exists." }, 400);
-    db.prepare("UPDATE projects SET name = ?, color = ? WHERE id = ?").run(name, color, existing.id);
-    return c.json(mapProject({ ...existing, name, color }, who.id));
+    db.prepare("UPDATE projects SET name = ?, color = ?, icon = ? WHERE id = ?").run(name, color, icon, existing.id);
+    return c.json(mapProject({ ...existing, name, color, icon }, who.id));
   });
 
   app.delete("/api/projects/:id", (c) => {

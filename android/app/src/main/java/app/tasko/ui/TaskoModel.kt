@@ -593,6 +593,10 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun restyleProject(id: String, name: String, color: String, icon: String?): String? = mutate {
+        Api.updateProject(base(), id, name, color, icon, updateIcon = true)
+    }
+
     suspend fun recolorProject(id: String, color: String): String? {
         val previous = state
         dropInFlight()

@@ -3,372 +3,191 @@ package app.tasko.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.zIndex
-import android.view.HapticFeedbackConstants
-import sh.calvin.reorderable.ReorderableColumn
-import sh.calvin.reorderable.ReorderableItem
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.tasko.data.Api
-import app.tasko.data.HabitItem
-import app.tasko.data.Partner
-import app.tasko.data.Prefs
-import app.tasko.data.Project
-import app.tasko.data.categoryColors
+import app.tasko.data.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CollaborationPage(model: TaskoModel, colors: TaskoColors, notice: String = "", onBack: () -> Unit, onDelete: (Project) -> Unit) {
-    val context = LocalContext.current
-    val signedIn = Prefs.accountToken(context).isNotBlank()
-    val taskGroups = model.state.projects.filter { it.kind != "habit" }.sortedBy { it.position }
-    val habitGroups = model.state.projects.filter { it.kind == "habit" }.sortedBy { it.position }
-    val habits = (model.state.rosterHabits + model.state.rosterArchived).distinctBy { it.id }
-    var shares by remember { mutableStateOf(mapOf<String, List<Partner>>()) }
-    var openTask by remember { mutableStateOf<String?>(null) }
-    var openHabitGroup by remember { mutableStateOf<String?>(null) }
-    var openHabit by remember { mutableStateOf<String?>(null) }
+internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String = "", onBack: () -> Unit, onDelete: (Project) -> Unit) {
+    var kind by remember { mutableStateOf("task") }
+    var open by remember { mutableStateOf<String?>(null) }
+    var adding by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(signedIn, taskGroups.joinToString { it.id }, habitGroups.joinToString { it.id }) {
-        if (!signedIn) {
-            shares = emptyMap()
-            return@LaunchedEffect
-        }
-        val base = Prefs.baseUrl(context)
-        val next = mutableMapOf<String, List<Partner>>()
-        (taskGroups + habitGroups).filter { it.mine }.forEach { project ->
-            next[project.id] = runCatching { Api.projectShares(base, project.id) }.getOrDefault(emptyList())
-        }
-        shares = next
-    }
-    fun reload(id: String) {
+    val groups = model.state.projects.filter { it.kind == kind }.sortedBy { it.position }
+    val signedIn = Prefs.accountToken(LocalContext.current).isNotBlank()
+    fun move(index: Int, delta: Int) {
+        val next = groups.toMutableList()
+        val target = index + delta
+        if (busy || target !in next.indices) return
+        next.add(target, next.removeAt(index))
         scope.launch {
-            val people = runCatching { Api.projectShares(Prefs.baseUrl(context), id) }.getOrDefault(shares[id].orEmpty())
-            shares = shares + (id to people)
+            busy = true
+            error = model.orderProjects(kind, next.map { it.id }).orEmpty()
+            busy = false
         }
     }
     Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(onBack = onBack).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-        ScreenHeading("Collaboration", null, colors, "Back", onBack, horizontalPadding = 0.dp)
-        Text("People on a shared group can see the work. On each task or habit, Done when chooses Anyone, Everyone, or Each of us.", color = colors.muted, fontFamily = Plex, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 8.dp))
-        if (!signedIn) Text("Create an account before sharing. Groups still work on this phone.", color = colors.ink, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
-        if (notice.isNotBlank()) Text(notice, color = colors.danger, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
-        Nest("Task groups", colors) {
-            GroupSection(model, taskGroups, "task", shares, openTask, signedIn, colors, onOpen = { openTask = if (openTask == it) null else it }, onReload = ::reload, onDelete = onDelete)
-        }
-        Nest("Habit groups", colors) {
-            GroupSection(model, habitGroups, "habit", shares, openHabitGroup, signedIn, colors, onOpen = { openHabitGroup = if (openHabitGroup == it) null else it }, onReload = ::reload, onDelete = onDelete, caption = { project ->
-                val count = habits.count { it.project?.id == project.id }
-                if (count == 1) " · 1 habit" else " · $count habits"
-            }) { project ->
-                val inside = habits.filter { it.project?.id == project.id }
-                Text("Habits", color = colors.faint, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-                if (inside.isEmpty()) Text("No habits in this group.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
-                inside.sortedBy { it.position }.forEach { habit ->
-                    HabitNest(model, habit, openHabit == habit.id, signedIn, colors) { openHabit = if (openHabit == habit.id) null else habit.id }
-                }
+        ScreenHeading("Groups", "Organise, personalise, and share.", colors, "Back", onBack, horizontalPadding = 0.dp)
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("task" to "Tasks", "habit" to "Habits").forEach { (id, label) ->
+                FilterChip(enabled = !busy, selected = kind == id, onClick = { kind = id; open = null; adding = ""; error = "" }, label = { Text(label, fontFamily = Plex) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
             }
-            val inbox = habits.filter { it.project == null }
-            if (inbox.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-                Text("Inbox", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-                Text("Habits without a group.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
-                inbox.sortedBy { it.position }.forEach { habit ->
-                    HabitNest(model, habit, openHabit == habit.id, signedIn, colors) { openHabit = if (openHabit == habit.id) null else habit.id }
+        }
+        Text("Tap a group to edit it. Inbox and All are always available.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+        if (groups.isEmpty()) Text("No ${if (kind == "habit") "habit" else "task"} groups yet. Add your first below.", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(vertical = 18.dp))
+        groups.forEachIndexed { index, project ->
+            key(project.id) {
+                Column(Modifier.padding(top = 10.dp).fillMaxWidth().paper(colors).padding(12.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = if (open == project.id) "Expanded" else "Collapsed" }.clickable(role = Role.Button) { open = if (open == project.id) null else project.id }, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(groupIcon(project.icon).mark, null, tint = parseHex(project.color), modifier = Modifier.size(28.dp))
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                            Text(if (project.mine) "Edit appearance & sharing" else "Shared with you · Owner manages this group", color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
+                        }
+                        DisclosureArrow(open == project.id, colors)
+                    }
+                    Reveal(open == project.id) {
+                        GroupDetails(model, project, colors, signedIn, busy,
+                            canUp = index > 0 && groups[index - 1].mine,
+                            canDown = index < groups.lastIndex && groups[index + 1].mine,
+                            onMove = { move(index, it) }, onDelete = { onDelete(project) })
+                    }
                 }
             }
         }
+        SectionLabel("New ${if (kind == "habit") "habit" else "task"} group", colors)
+        Field(adding, { adding = it }, "Group name", colors)
+        Button(enabled = adding.isNotBlank() && !busy, onClick = {
+            scope.launch {
+                busy = true
+                error = model.addProject(adding.trim(), kind).orEmpty()
+                if (error.isEmpty()) adding = ""
+                busy = false
+            }
+        }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) { Text("Add group", fontFamily = Plex) }
+        if (error.isNotBlank() || notice.isNotBlank()) Text(error.ifBlank { notice }, color = colors.danger, fontFamily = Plex, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(top = 8.dp))
         Spacer(Modifier.height(28.dp))
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Nest(title: String, colors: TaskoColors, content: @Composable () -> Unit) {
-    SectionLabel(title, colors)
-    Column(Modifier.fillMaxWidth().paper(colors).padding(horizontal = 14.dp, vertical = 6.dp)) { content() }
-}
-
-@Composable
-private fun GroupSection(
-    model: TaskoModel,
-    projects: List<Project>,
-    kind: String,
-    shares: Map<String, List<Partner>>,
-    openId: String?,
-    signedIn: Boolean,
-    colors: TaskoColors,
-    onOpen: (String) -> Unit,
-    onReload: (String) -> Unit,
-    onDelete: (Project) -> Unit,
-    caption: (Project) -> String = { "" },
-    extra: @Composable (Project) -> Unit = {},
-) {
-    var adding by remember(kind) { mutableStateOf("") }
+private fun GroupDetails(model: TaskoModel, project: Project, colors: TaskoColors, signedIn: Boolean, ordering: Boolean, canUp: Boolean, canDown: Boolean, onMove: (Int) -> Unit, onDelete: () -> Unit) {
+    var name by remember(project.name) { mutableStateOf(project.name) }
+    var color by remember(project.color) { mutableStateOf(project.color) }
+    var icon by remember(project.icon) { mutableStateOf(project.icon) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var picker by remember { mutableStateOf<String?>(null) }
+    var username by remember { mutableStateOf("") }
+    var people by remember { mutableStateOf<List<Partner>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf("") }
+    var retry by remember { mutableStateOf(0) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    if (projects.isEmpty()) Text("No groups yet.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(vertical = 10.dp))
-    projects.forEachIndexed { index, project ->
-        key(project.id) {
-        if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-        val people = shares[project.id].orEmpty()
-        val open = openId == project.id
-        Row(Modifier.fillMaxWidth().clickable { onOpen(project.id) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Dot(project.color)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                Text(
-                    when {
-                        !project.mine -> "Shared with you"
-                        people.isEmpty() -> "Only you"
-                        people.size == 1 -> "1 person"
-                        else -> "${people.size} people"
-                    } + caption(project),
-                    color = colors.muted,
-                    fontFamily = Plex,
-                    fontSize = 13.sp,
-                )
-            }
-            DisclosureArrow(open, colors)
+    LaunchedEffect(project.id, signedIn, retry) {
+        if (signedIn && project.mine) {
+            loading = true
+            loadError = ""
+            try { people = withContext(Dispatchers.IO) { Api.projectShares(Prefs.baseUrl(context), project.id) } }
+            catch (error: Exception) { if (error is kotlinx.coroutines.CancellationException) throw error; loadError = error.message ?: "Couldn't load people." }
+            finally { loading = false }
         }
-        Reveal(open) {
-            Column(Modifier.padding(bottom = 12.dp).fillMaxWidth().background(colors.sunken, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(12.dp)) {
-                if (project.mine) {
-                    var renaming by remember(project.id) { mutableStateOf(false) }
-                    var name by remember(project.id, project.name) { mutableStateOf(project.name) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text(if (renaming) "Close" else "Rename", color = colors.ink, fontFamily = Plex, modifier = Modifier.clickable { renaming = !renaming }.padding(vertical = 4.dp))
-                        Text("Delete", color = colors.danger, fontFamily = Plex, modifier = Modifier.clickable { onDelete(project) }.padding(vertical = 4.dp))
-                    }
-                    Reveal(renaming) {
-                        Spacer(Modifier.height(8.dp))
-                        Field(name, { name = it }, "Name", colors)
-                        if (name.isNotBlank() && name.trim() != project.name) Text("Save name", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { scope.launch { model.renameProject(project.id, name.trim()) } }.padding(top = 8.dp))
+    }
+    Column(Modifier.padding(top = 12.dp)) {
+        if (project.mine) {
+            Text("Name", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(bottom = 6.dp))
+            Field(name, { name = it.take(60) }, "Group name", colors)
+            TextButton(onClick = { picker = if (picker == "icon") null else "icon" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = if (picker == "icon") "Expanded" else "Collapsed" }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(groupIcon(icon).mark, null, tint = parseHex(color), modifier = Modifier.size(20.dp))
+                    Text("Icon · ${groupIcon(icon).label}", color = colors.ink, fontFamily = Plex, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    DisclosureArrow(picker == "icon", colors)
+                }
+            }
+            Reveal(picker == "icon") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                groupIconChoices.forEach { choice ->
+                    OutlinedButton(enabled = !busy, onClick = { icon = choice.id }, modifier = Modifier.semantics { selected = icon == choice.id }.heightIn(min = 48.dp), contentPadding = PaddingValues(8.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (icon == choice.id) parseHex(color) else colors.line)) {
+                        Icon(choice.mark, null, tint = if (icon == choice.id) parseHex(color) else colors.muted, modifier = Modifier.size(18.dp))
+                        Text(choice.label, color = colors.ink, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp))
                     }
                 }
-                Text("People", color = colors.faint, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-                if (!project.mine) Text("You can use this group. Only the owner can change who is on it.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
-                else if (people.isEmpty()) Text("Only you.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+            }
+            }
+            TextButton(onClick = { picker = if (picker == "colour") null else "colour" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = if (picker == "colour") "Expanded" else "Collapsed" }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(16.dp).background(parseHex(color), RoundedCornerShape(4.dp)))
+                    Text("Colour", color = colors.ink, fontFamily = Plex, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                    DisclosureArrow(picker == "colour", colors)
+                }
+            }
+            Reveal(picker == "colour") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                categoryColors.zip(listOf("Terracotta", "Blue", "Green", "Rose", "Purple", "Gold", "Teal", "Stone")).forEach { (swatch, label) ->
+                    OutlinedButton(enabled = !busy, onClick = { color = swatch }, modifier = Modifier.semantics { selected = color.equals(swatch, true) }.heightIn(min = 48.dp), contentPadding = PaddingValues(8.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (color.equals(swatch, true)) colors.ink else colors.line)) {
+                        Box(Modifier.size(12.dp).background(parseHex(swatch), RoundedCornerShape(4.dp)))
+                        Text(label, color = colors.ink, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp))
+                    }
+                }
+            }
+            }
+            Button(enabled = !busy && name.isNotBlank() && (name.trim() != project.name || color != project.color || icon != project.icon), onClick = {
+                scope.launch {
+                    busy = true
+                    message = model.restyleProject(project.id, name.trim(), color, icon) ?: "Changes saved"
+                    busy = false
+                }
+            }, modifier = Modifier.padding(top = 10.dp).heightIn(min = 48.dp)) { Text(if (busy) "Saving…" else "Save changes", fontFamily = Plex) }
+            SectionLabel("Order", colors)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = canUp && !ordering && !busy, onClick = { onMove(-1) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Move ${project.name} up" }) { Text("↑ Move up") }
+                OutlinedButton(enabled = canDown && !ordering && !busy, onClick = { onMove(1) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Move ${project.name} down" }) { Text("↓ Move down") }
+            }
+            SectionLabel("Sharing", colors)
+            Text("People you add can see and use this group's ${if (project.kind == "habit") "habits" else "tasks"}.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+            if (!signedIn) Text("Sign in from Settings to share this group.", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(vertical = 8.dp))
+            else {
+                if (loading) Text("Loading people…", color = colors.muted, fontFamily = Plex)
+                if (loadError.isNotBlank()) {
+                    Text(loadError, color = colors.danger, fontFamily = Plex)
+                    TextButton(onClick = { retry++ }) { Text("Retry") }
+                } else if (!loading && people.isEmpty()) Text("Only you", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp))
                 people.forEach { person ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(person.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        if (project.mine) Text("Remove", color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.clickable {
-                            scope.launch {
-                                model.unshareProject(project.id, person.id)
-                                onReload(project.id)
-                            }
-                        })
-                    }
-                }
-                if (project.mine && signedIn) ShareRow(colors, "Username") { handle ->
-                    val error = model.shareProject(project.id, handle)
-                    if (error == null) onReload(project.id)
-                    error
-                }
-                extra(project)
-            }
-        }
-        }
-    }
-    Row(Modifier.padding(top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Field(adding, { adding = it }, "New group", colors) }
-        Text("Add", color = colors.onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp).background(colors.accent, androidx.compose.foundation.shape.CircleShape).clickable {
-            scope.launch { if (model.addProject(adding, kind) == null) adding = "" }
-        }.padding(horizontal = 14.dp, vertical = 12.dp))
-    }
-}
-
-@Composable
-private fun HabitNest(model: TaskoModel, habit: HabitItem, open: Boolean, signedIn: Boolean, colors: TaskoColors, onOpen: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var sharingError by remember(habit.id) { mutableStateOf("") }
-    Column(Modifier.padding(top = 6.dp).fillMaxWidth().background(colors.bg, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
-                Text(
-                    when {
-                        !habit.mine -> "Shared with you"
-                        habit.partners.isEmpty() -> "Only you"
-                        else -> habit.partners.joinToString { it.name }
-                    },
-                    color = colors.muted,
-                    fontFamily = Plex,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                )
-            }
-            DisclosureArrow(open, colors)
-        }
-        Reveal(open) {
-            Column(Modifier.padding(top = 8.dp)) {
-                if (habit.partners.isEmpty() && !habit.mine) Text("Shared with you.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
-                if (habit.mine && !signedIn) Text("Create an account to share this habit.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
-                habit.partners.forEach { person ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(person.name, color = colors.ink, fontFamily = Plex)
-                            if (person.viaGroup) Text("Via ${habit.project?.name ?: "group"}", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
+                            Text("@${person.username}", color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
                         }
-                        Text(if (person.doneToday) "Done" else "Not yet", color = if (person.doneToday) colors.habit else colors.muted, fontFamily = Plex, fontSize = 13.sp)
-                        if (person.removable) Text("Remove", color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp).clickable {
-                            scope.launch { sharingError = model.unshareHabit(habit.id, person.id).orEmpty() }
-                        })
+                        TextButton(enabled = !busy, onClick = { scope.launch { busy = true; message = model.unshareProject(project.id, person.id).orEmpty(); retry++; busy = false } }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Remove ${person.name} from ${project.name}" }) { Text("Remove", color = colors.danger) }
                     }
                 }
-                if (sharingError.isNotBlank()) Text(sharingError, color = colors.danger, fontFamily = Plex, fontSize = 12.sp)
-                if (habit.mine && signedIn) ShareRow(colors, "Username") { model.shareHabit(habit.id, it) }
+                Spacer(Modifier.height(8.dp))
+                Field(username, { username = it }, "Username to invite", colors)
+                TextButton(enabled = !busy && !loading && loadError.isEmpty() && username.isNotBlank(), onClick = { scope.launch { busy = true; message = model.shareProject(project.id, username.trim()).orEmpty(); if (message.isEmpty()) { username = ""; retry++ }; busy = false } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Share group") }
             }
-        }
-    }
-}
-
-@Composable
-private fun ShareRow(colors: TaskoColors, placeholder: String, share: suspend (String) -> String?) {
-    var username by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Field(username, { username = it }, placeholder, colors) }
-        Text("Share", color = colors.onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp).background(colors.accent, androidx.compose.foundation.shape.CircleShape).clickable {
-            val handle = username.trim()
-            if (handle.isBlank()) return@clickable
-            scope.launch {
-                note = share(handle).orEmpty()
-                if (note.isBlank()) username = ""
-            }
-        }.padding(horizontal = 14.dp, vertical = 12.dp))
-    }
-    if (note.isNotBlank()) Text(note, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-}
-
-@Composable
-internal fun GroupOrderList(model: TaskoModel, kind: String, title: String, colors: TaskoColors, onError: (String) -> Unit) {
-    val projects = model.state.projects.filter { if (kind == "habit") it.kind == "habit" else it.kind != "habit" }.sortedBy { it.position }
-    var rows by remember { mutableStateOf(projects) }
-    var painting by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(projects) { rows = projects }
-    val canDrag = rows.count { it.mine } > 1
-    val view = LocalView.current
-    val scope = rememberCoroutineScope()
-    Text(title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-    if (rows.isEmpty()) {
-        Text("None yet.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
-        return
-    }
-    ReorderableColumn(
-        list = rows,
-        onSettle = { from, to ->
-            if (from == to) return@ReorderableColumn
-            val next = rows.toMutableList().apply { add(to, removeAt(from)) }
-            rows = next
-            painting = null
-            scope.launch { onError(model.orderProjects(kind, next.map { it.id }).orEmpty()) }
-        },
-        onMove = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
-        modifier = Modifier.fillMaxWidth(),
-    ) { index, project, dragging ->
-        key(project.id) {
-            ReorderableItem {
-                if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .zIndex(if (dragging) 1f else 0f)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                        .background(if (dragging) colors.sunken else Color.Transparent)
-                        .padding(vertical = 8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (project.mine && canDrag) {
-                            Icon(
-                                GripMark,
-                                "Reorder",
-                                tint = colors.faint,
-                                modifier = Modifier.padding(end = 8.dp).size(22.dp).longPressDraggableHandle(
-                                    onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
-                                    onDragStopped = {},
-                                ),
-                            )
-                        } else if (canDrag) {
-                            Spacer(Modifier.width(30.dp))
-                        }
-                        Box(
-                            Modifier
-                                .clip(CircleShape)
-                                .clickable(enabled = project.mine) {
-                                    view.pulse()
-                                    painting = if (painting == project.id) null else project.id
-                                }
-                                .padding(2.dp),
-                        ) {
-                            Dot(project.color)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    }
-                    Reveal(painting == project.id && project.mine) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(start = if (canDrag) 40.dp else 0.dp, top = 10.dp),
-                        ) {
-                            categoryColors.forEach { swatch ->
-                                Box(
-                                    Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .border(
-                                            2.dp,
-                                            if (project.color.equals(swatch, true)) colors.ink else Color.Transparent,
-                                            CircleShape,
-                                        )
-                                        .clickable {
-                                            view.pulse()
-                                            painting = null
-                                            scope.launch { onError(model.recolorProject(project.id, swatch).orEmpty()) }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Dot(swatch)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+            HorizontalDivider(color = colors.line, modifier = Modifier.padding(top = 12.dp))
+            TextButton(enabled = !busy, onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp)) { Text("Delete group…", color = colors.danger) }
+            Text("Choose whether to keep its items in Inbox before deleting.", color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
+        } else Text("Only the owner can edit this group or manage its members. You can still use the items shared with you.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+        if (message.isNotBlank()) Text(message, color = colors.ink, fontFamily = Plex, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(top = 8.dp))
     }
 }

@@ -1,5 +1,5 @@
 export type GroupKind = "task" | "habit";
-export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; mine?: boolean };
+export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; icon?: string | null; mine?: boolean };
 export type Category = { id: string; name: string; color: string };
 export type Priority = 0 | 1 | 2 | 3;
 type CompletionMode = "anyone" | "everyone" | "each";
@@ -243,7 +243,7 @@ export const api = {
   unshareProject: (id: string, userId: string) => request<void>(`/api/projects/${id}/share/${userId}`, send("DELETE")),
   projects: () => request<Project[]>("/api/projects"),
   createProject: (name: string, kind: GroupKind) => request<Project>("/api/projects", send("POST", { name, kind })),
-  updateProject: (id: string, body: { name?: string; color?: string }) => request<Project>(`/api/projects/${id}`, send("PATCH", body)),
+  updateProject: (id: string, body: { name?: string; color?: string; icon?: string | null }) => request<Project>(`/api/projects/${id}`, send("PATCH", body)),
   orderProjects: (kind: GroupKind, ids: string[]) => request<Project[]>("/api/projects/order", send("PUT", { kind, ids })),
   deleteProject: (id: string) => request<void>(`/api/projects/${id}`, send("DELETE")),
   categories: () => request<Category[]>("/api/categories"),

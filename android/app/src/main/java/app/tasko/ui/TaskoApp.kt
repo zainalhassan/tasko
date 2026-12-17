@@ -558,7 +558,7 @@ private fun Home(
             when (state.sheet) {
                 "task" -> TaskEditor(model, (state.rosterOpen + state.rosterDone).find { it.id == state.editingTaskId }, ordered, state.categories, colors)
                 "habit" -> HabitEditor(model, state.rosterHabits.find { it.id == state.editingHabitId }, ordered, state.categories, colors)
-                "manage" -> ManageEditor(model, state.projects, state.categories, colors)
+                "manage" -> ManageEditor(model, colors)
                 "account" -> AccountSheet(model, colors, displayName, onNamed)
             }
         }
@@ -1109,178 +1109,25 @@ private fun CategoryPicker(
 }
 
 @Composable
-private fun ManageEditor(model: TaskoModel, projects: List<Project>, categories: List<Category>, colors: TaskoColors) {
-    val context = LocalContext.current
-    var server by remember { mutableStateOf(Prefs.baseUrl(context)) }
-    var projectName by remember { mutableStateOf("") }
-    var habitGroupName by remember { mutableStateOf("") }
-    var categoryName by remember { mutableStateOf("") }
-    var color by remember { mutableStateOf(categoryColors.first()) }
-    var message by remember { mutableStateOf("") }
+private fun ManageEditor(model: TaskoModel, colors: TaskoColors) {
     var pending by remember { mutableStateOf<Project?>(null) }
+    var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val openIn: (String) -> Int = { id -> model.state.rosterOpen.count { it.project?.id == id } }
-    Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text("Groups", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
-        Spacer(Modifier.height(8.dp))
-        Text("Reorder, rename, and recolor groups here. Inbox and All stay put.", color = colors.muted, fontFamily = Plex)
-        SectionLabel("Server", colors)
-        Field(server, { server = it }, "http://192.168.1.10:8787", colors, KeyboardType.Uri)
-        Spacer(Modifier.height(8.dp))
-        PrimaryButton("Save server", colors) { scope.launch { message = model.saveServer(server).orEmpty() } }
-        SectionLabel("Task groups", colors)
-        val taskGroups = projects.filter { it.kind != "habit" }.sortedBy { it.position }
-        taskGroups.forEachIndexed { index, project ->
-            GroupLine(project, index, taskGroups.size, colors, model, { message = it }, {
-                if (openIn(project.id) > 0) pending = project
-                else scope.launch { message = model.deleteGroup(project.id, "none").orEmpty() }
-            })
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Field(projectName, { projectName = it }, "New task group", colors) }
-            Spacer(Modifier.width(8.dp))
-            Text("Add", color = colors.onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(colors.accent).clickable {
-                scope.launch {
-                    message = model.addProject(projectName, "task").orEmpty()
-                    if (message.isBlank()) projectName = ""
-                }
-            }.padding(horizontal = 16.dp, vertical = 14.dp))
-        }
-        SectionLabel("Habit groups", colors)
-        val habitGroups = projects.filter { it.kind == "habit" }.sortedBy { it.position }
-        habitGroups.forEachIndexed { index, project ->
-            GroupLine(project, index, habitGroups.size, colors, model, { message = it }, {
-                val owned = model.state.rosterHabits.count { it.project?.id == project.id }
-                if (owned > 0) pending = project
-                else scope.launch { message = model.deleteGroup(project.id, "none").orEmpty() }
-            })
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Field(habitGroupName, { habitGroupName = it }, "New habit group", colors) }
-            Spacer(Modifier.width(8.dp))
-            Text("Add", color = colors.onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(colors.accent).clickable {
-                scope.launch {
-                    message = model.addProject(habitGroupName, "habit").orEmpty()
-                    if (message.isBlank()) habitGroupName = ""
-                }
-            }.padding(horizontal = 16.dp, vertical = 14.dp))
-        }
-        SectionLabel("Categories", colors)
-        categories.forEach { category ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Dot(category.color)
-                Spacer(Modifier.width(8.dp))
-                Text(category.name, color = colors.ink, fontFamily = Plex, modifier = Modifier.weight(1f))
-                Text("Delete", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { scope.launch { message = model.deleteCategory(category.id).orEmpty() } }.padding(8.dp))
-            }
-        }
-        Field(categoryName, { categoryName = it }, "New category", colors)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            categoryColors.forEach { swatch ->
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).border(2.dp, if (color == swatch) colors.ink else Color.Transparent, CircleShape).clickable { color = swatch },
-                    contentAlignment = Alignment.Center,
-                ) { Dot(swatch) }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        PrimaryButton("Add category", colors) {
-            scope.launch {
-                message = model.addCategory(categoryName, color).orEmpty()
-                if (message.isBlank()) categoryName = ""
-            }
-        }
-        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp))
-        Spacer(Modifier.height(12.dp))
-    }
-    val target = pending
-    if (target != null) {
-        val habitGroup = target.kind == "habit"
-        val open = if (habitGroup) model.state.rosterHabits.count { it.project?.id == target.id } else openIn(target.id)
-        val noun = if (habitGroup) if (open == 1) "habit" else "habits" else if (open == 1) "task" else "tasks"
+    GroupsPage(model, colors, message, onBack = { model.closeSheet() }, onDelete = { pending = it })
+    pending?.let { project ->
         AlertDialog(
             onDismissRequest = { pending = null },
-            containerColor = colors.surface,
-            title = { Text("Delete ${target.name}?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold) },
-            text = { Text("$open ${if (habitGroup) "" else "open "}$noun. Move them to Inbox, or delete them with the group.", color = colors.muted, fontFamily = Plex) },
-            confirmButton = {
-                TextButton(onClick = {
-                    pending = null
-                    scope.launch { message = model.deleteGroup(target.id, "none").orEmpty() }
-                }) { Text("Move to Inbox", color = colors.ink, fontFamily = Plex) }
-            },
+            title = { Text("Delete ${project.name}?") },
+            text = { Text("Move its items to Inbox, or delete them with the group.") },
+            confirmButton = { TextButton(onClick = { pending = null; scope.launch { message = model.deleteGroup(project.id, "none").orEmpty() } }) { Text("Move to Inbox") } },
             dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        pending = null
-                        scope.launch { message = model.deleteGroup(target.id, if (habitGroup) "habits" else "tasks").orEmpty() }
-                    }) { Text(if (habitGroup) "Delete habits" else "Delete tasks", color = colors.danger, fontFamily = Plex) }
-                    TextButton(onClick = { pending = null }) { Text("Cancel", color = colors.muted, fontFamily = Plex) }
+                Column {
+                    TextButton(onClick = { pending = null; scope.launch { message = model.deleteGroup(project.id, if (project.kind == "habit") "habits" else "tasks").orEmpty() } }) { Text("Delete items", color = colors.danger) }
+                    TextButton(onClick = { pending = null }) { Text("Cancel") }
                 }
             },
         )
     }
-}
-
-@Composable
-private fun GroupLine(
-    project: Project,
-    index: Int,
-    total: Int,
-    colors: TaskoColors,
-    model: TaskoModel,
-    onMessage: (String) -> Unit,
-    onDelete: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var name by remember(project.id, project.name) { mutableStateOf(project.name) }
-    var painting by remember(project.id) { mutableStateOf(false) }
-    val fill = runCatching { Color(android.graphics.Color.parseColor(project.color)) }.getOrDefault(colors.muted)
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(22.dp).clip(CircleShape).background(fill).clickable { painting = !painting })
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f)) { Field(name, { name = it }, "Name", colors) }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
-            if (name.trim() != project.name && name.isNotBlank()) {
-                Text("Save", color = colors.accent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
-                    scope.launch { onMessage(model.renameProject(project.id, name.trim()).orEmpty()) }
-                }.padding(vertical = 8.dp))
-            }
-            Text("Up", color = if (index == 0) colors.muted else colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(enabled = index > 0) {
-                scope.launch { onMessage(model.orderProjects(project.kind, moved(model, project, -1)).orEmpty()) }
-            }.padding(vertical = 8.dp))
-            Text("Down", color = if (index == total - 1) colors.muted else colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(enabled = index < total - 1) {
-                scope.launch { onMessage(model.orderProjects(project.kind, moved(model, project, 1)).orEmpty()) }
-            }.padding(vertical = 8.dp))
-            Text("Delete", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onDelete).padding(vertical = 8.dp))
-        }
-        if (painting) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                categoryColors.forEach { swatch ->
-                    Box(
-                        Modifier.size(32.dp).clip(CircleShape).border(2.dp, if (project.color.equals(swatch, true)) colors.ink else Color.Transparent, CircleShape).clickable {
-                            painting = false
-                            scope.launch { onMessage(model.recolorProject(project.id, swatch).orEmpty()) }
-                        },
-                        contentAlignment = Alignment.Center,
-                    ) { Dot(swatch) }
-                }
-            }
-        }
-    }
-}
-
-private fun moved(model: TaskoModel, project: Project, delta: Int): List<String> {
-    val ids = model.state.projects.filter { it.kind == project.kind }.sortedBy { it.position }.map { it.id }.toMutableList()
-    val from = ids.indexOf(project.id)
-    val to = from + delta
-    if (from < 0 || to < 0 || to >= ids.size) return ids
-    val item = ids.removeAt(from)
-    ids.add(to, item)
-    return ids
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -140,7 +140,7 @@ export function matches(project: Project | null, selected: string): boolean {
   return project?.id === selected;
 }
 
-export type Band<T> = { id: string; name: string; color: string | null; items: T[] };
+export type Band<T> = { id: string; name: string; color: string | null; icon?: string | null; items: T[] };
 
 /** Inbox first, then groups in their saved order, then anything unknown. */
 export function stackBands<T>(items: T[], projects: Project[], habit: boolean, projectOf: (item: T) => Project | null): Array<Band<T>> {
@@ -158,14 +158,14 @@ export function stackBands<T>(items: T[], projects: Project[], habit: boolean, p
     const list = buckets.get(id);
     if (!list) return;
     used.add(id);
-    out.push({ id, name, color, items: list });
+    out.push({ id, name, color, icon: known.find((project) => project.id === id)?.icon, items: list });
   };
   take("inbox", "Inbox", null);
   for (const project of known) take(project.id, project.name, project.color);
   for (const [id, list] of buckets) {
     if (used.has(id)) continue;
     const project = list.map(projectOf).find(Boolean) ?? null;
-    out.push({ id, name: project?.name ?? "Inbox", color: project?.color ?? null, items: list });
+    out.push({ id, name: project?.name ?? "Inbox", color: project?.color ?? null, icon: project?.icon, items: list });
   }
   return out;
 }

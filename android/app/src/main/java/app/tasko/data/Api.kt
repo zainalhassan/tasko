@@ -154,10 +154,11 @@ object Api {
     fun createProject(base: String, name: String, kind: String): Project =
         project(JSONObject(request(base, "POST", "/api/projects", JSONObject().put("name", name).put("kind", kind))))
 
-    fun updateProject(base: String, id: String, name: String?, color: String?) {
+    fun updateProject(base: String, id: String, name: String?, color: String?, icon: String? = null, updateIcon: Boolean = false) {
         val body = JSONObject()
         if (name != null) body.put("name", name)
         if (color != null) body.put("color", color)
+        if (updateIcon) body.put("icon", icon ?: JSONObject.NULL)
         request(base, "PATCH", "/api/projects/${encode(id)}", body)
     }
 
@@ -436,6 +437,7 @@ object Api {
         json.optString("color", "#6B6560"),
         json.optInt("position", 0),
         json.optBoolean("mine", true),
+        json.optString("icon").takeIf { it.isNotBlank() && it != "null" },
     )
 
     private fun category(json: JSONObject) = Category(json.getString("id"), json.getString("name"), json.getString("color"))
@@ -592,6 +594,7 @@ object Api {
         .put("color", project.color)
         .put("position", project.position)
         .put("mine", project.mine)
+        .put("icon", project.icon ?: JSONObject.NULL)
 
     fun writeCategory(category: Category) = JSONObject()
         .put("id", category.id)

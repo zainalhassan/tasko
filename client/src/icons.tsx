@@ -1,4 +1,5 @@
 import { habitIcons } from "../../shared/habit-icons.ts";
+import { groupIcons } from "../../shared/group-icons.ts";
 
 type IconProps = { size?: number; className?: string };
 
@@ -97,3 +98,9 @@ export function BackIcon() {
     </svg>
   );
 }
+
+export const GroupIcon = ({ id, ...props }: IconProps & { id?: string | null }) => id ? (
+  <svg width={props.size ?? 22} height={props.size ?? 22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={groupIcons.find((icon) => icon.id === id)?.path} /></svg>
+) : (
+  <Glyph {...props} path="M10,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8l-2,-2z" />
+);

@@ -18,6 +18,7 @@ data class Project(
     val color: String = "#6B6560",
     val position: Int = 0,
     val mine: Boolean = true,
+    val icon: String? = null,
 )
 
 data class Category(val id: String, val name: String, val color: String)
