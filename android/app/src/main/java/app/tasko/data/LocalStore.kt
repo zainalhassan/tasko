@@ -229,6 +229,7 @@ object LocalStore {
                 if (body.optBoolean("setAssignee") && text(body, "assigneeId") != saved.assignee?.id) throw java.io.IOException("The server ignored the assignee.")
             }
             "toggleTask" -> Api.toggleTask(base, body.getString("id"), body.getBoolean("done"))
+            "renameSubtask" -> Api.renameSubtask(base, body.getString("id"), body.getString("title"))
             "updateTaskNote" -> Api.updateTaskNote(base, body.getString("id"), text(body, "notes"))
             "wontTask" -> Api.wontDoTask(base, body.getString("id"), body.getBoolean("wontDo"))
             "deleteTask" -> Api.deleteTask(base, body.getString("id"))

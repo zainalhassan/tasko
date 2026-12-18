@@ -263,7 +263,7 @@ export const api = {
     request<Task[]>(
       `/api/tasks${query({ today: today(), status: filter.status, when: filter.when, projectId: filter.projectId, categoryId: filter.categoryId })}`,
     ),
-  createTask: (body: ItemBody) => request<Task>("/api/tasks", send("POST", body)),
+  createTask: (body: ItemBody & { parentId?: string; id?: string }) => request<Task>("/api/tasks", send("POST", body)),
   updateTask: (id: string, body: TaskPatch) => request<Task>(`/api/tasks/${id}`, send("PATCH", body)),
   wontDoTask: (id: string, wontDo = true) => request<Task>(`/api/tasks/${id}/wont`, send("POST", { wontDo })),
   orderTasks: (ids: string[]) => request<Task[]>("/api/tasks/order", send("PUT", { ids })),

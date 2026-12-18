@@ -4,14 +4,14 @@ import type { AccountMode } from "./Account";
 import { api, today, type AccountSession, type Habit, type Project, type Task } from "./api";
 import { HabitBand, HabitList, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
 import { DayCalendar, useMarks } from "./calendar";
-import { AddBar, AnytimeToggle, BoardNavigation, DayPulse, GroupChip, GroupTasksToggle, OverdueStrip, PostponeDialog, RollingCount, Snackbar, TopBar, type Snack } from "./chrome";
+import { AddBar, AnytimeToggle, BoardNavigation, DayPulse, GroupChip, GroupTasksToggle, OverdueStrip, PostponeDialog, RollingCount, Snackbar, TodayButton, TopBar, type Snack } from "./chrome";
 import { ProgressPage, WeekEncouragement } from "./Progress";
 import { WorkspaceNavigation } from "./WorkspaceNavigation";
 import { Composer } from "./Composer";
 import { failure, muteHabitReminder, useReminders, useRoster } from "./data";
 import { useStage } from "./gestures";
 import { HabitDetail } from "./HabitDetail";
-import { CalendarIcon, CheckIcon, Chevron, SettingsIcon } from "./icons";
+import { CheckIcon, Chevron } from "./icons";
 import { ActivityPage, SearchPanel, SettingsPage, TimelinePage, UpcomingPage } from "./pages";
 import { completionAfterCheck, isChecked } from "./shared-completion";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
@@ -91,7 +91,6 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const [swipeStart, setSwipeStart] = useState<SwipeAction>(() => readSwipe(SWIPE_START_KEY, "done"));
   const [swipeEnd, setSwipeEnd] = useState<SwipeAction>(() => readSwipe(SWIPE_END_KEY, "open"));
   const [settings, setSettings] = useState(false);
-  const [settingsGroups, setSettingsGroups] = useState(false);
   const [overflow, setOverflow] = useState(false);
   const [menu, setMenu] = useState(false);
   const [monthOpen, setMonthOpen] = useState(false);
@@ -226,7 +225,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     : regular
       ? meterBandsFor([...due, ...anytime], projects, false, (task): [Project | null, boolean] => [task.project, isChecked(task)])
       : [];
-  const title = archive ? "Archived habits" : completed ? "Completed tasks" : focus === day ? "Today" : shortDate(focus);
+  const title = archive ? "Archived habits" : completed ? "Completed tasks" : focus === day ? "Today" : null;
   const marks = useMarks(open, done, habits, day);
 
   function countFor(id: string): number {
@@ -461,14 +460,14 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     );
 
     if (habitsMode) {
-      const bands = group === "all" && groupHabits ? stackBands(habitDay, projects, true, (habit) => habit.project) : [];
+      const bands = groupHabits ? stackBands(habitDay, projects, true, (habit) => habit.project) : [];
       const canCheck = focus === day && !archive;
       const aside = archive ? undefined : (habit: Habit) => muteHabit(habit, focus);
       return (
         <>
           {empty}
           {!archive && habitDay.length > 1 && <p className="hold-hint">Hold to reorder</p>}
-          {group === "all" && groupHabits ? (
+          {groupHabits ? (
             <div className="habit-group-columns">{bands.map((band) => (
               <HabitBand key={band.id} band={band} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
             ))}</div>
@@ -486,7 +485,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     function taskSection(title: string | null, tasks: Task[], allowReorder = false, collapsible = false) {
       if (tasks.length === 0) return null;
       const expanded = !collapsible || completedExpanded;
-      const rows = group === "all" && groupTasks
+      const rows = groupTasks
         ? stackBands(tasks.map((task): TaskFace => ({ task, late: false, anytime: false })), projects, false, (face) => face.task.project)
           .map((band) => (
             <TaskBand key={band.id} band={band} day={day} canDrag={allowReorder} anytimeSection={title === "Anytime"} onToggle={toggle}
@@ -521,9 +520,9 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             {overdueToday.length > 0 && (
               <OverdueStrip tasks={overdueToday} day={day} onDone={toggle} onPostpone={setPostponing} onWont={aside} onOpen={openTask} />
             )}
-            {taskSection(focus === day ? "Due today" : "Due this day", group === "all" && groupTasks ? due : dueOpen, true)}
+            {taskSection(focus === day ? "Due today" : "Due this day", groupTasks ? due : dueOpen, true)}
             {taskSection("Anytime", anytime, true)}
-            {!(group === "all" && groupTasks) && taskSection("Completed", dueDone, false, true)}
+            {!groupTasks && taskSection("Completed", dueDone, false, true)}
             {wontRows.length > 0 && (
               <section className="board-section board-accordion wont-accordion" aria-label="Won’t do">
                 <h2 className="board-section-heading board-disclosure">
@@ -561,7 +560,6 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           onUpcoming={() => { setSettings(false); setPage("upcoming"); }}
           onProgress={() => { setSettings(false); setPage("progress"); }}
           onSearch={() => { setSettings(false); setPage("search"); }}
-          onSettings={() => { setPage(null); setSettingsGroups(false); setSettings(true); }}
           onAdd={() => { setSettings(false); setPage(null); setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task" }); }} />
         <div className="home" inert={settings || page !== null}>
           <TopBar
@@ -569,12 +567,6 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             archive={archive}
             completed={completed}
             overflow={overflow}
-            showToday={browsing && (focus !== day || monthOpen)}
-            onToday={() => {
-              closeMenus();
-              closeMonth();
-              setFocus(day);
-            }}
             onOverflow={() => {
               setMenu(false);
               setOverflow((value) => !value);
@@ -591,12 +583,21 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               }
             }}
             onSearch={() => { closeMenus(); setPage("search"); }}
-            onSettings={() => { setSettingsGroups(false); setSettings(true); }}
+            onSettings={() => setSettings(true)}
             onProgress={() => { closeMenus(); setPage("progress"); }}
           />
 
 
-          {browsing && <div className="calendar-heading"><h2>{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2><button className="icon-btn" type="button" aria-label={monthOpen ? "Collapse calendar" : "Expand calendar"} aria-expanded={monthOpen} onClick={() => monthOpen ? closeMonth() : openMonth()}><CalendarIcon size={19} /></button></div>}
+          {browsing && (
+            <div className="calendar-heading">
+              <h2>{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2>
+              <TodayButton visible={focus !== day || monthOpen} onToday={() => {
+                closeMenus();
+                closeMonth();
+                setFocus(day);
+              }} />
+            </div>
+          )}
           {browsing && <div className="expanded-calendar" ref={calRef}><DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} /></div>}
           <div className="workspace-heading"><DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} /></div>
 
@@ -636,25 +637,25 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                   <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />
                 </>
               )}
-              <button className="board-toggle" type="button" aria-label="Manage groups" onClick={() => { closeMenus(); setSettingsGroups(true); setSettings(true); }}><SettingsIcon size={18} /></button>
+              <BoardNavigation
+                view={view}
+                upcomingButton={upcomingButton}
+                onProgress={() => { closeMenus(); setPage("progress"); }}
+                onView={(next) => {
+                  closeMenus();
+                  setArchive(false);
+                  setCompleted(false);
+                  chooseView(next);
+                }}
+                onUpcoming={() => {
+                  closeMenus();
+                  setPage("upcoming");
+                }}
+              />
+
             </div>
           </div>
 
-          <BoardNavigation
-            view={view}
-            upcomingButton={upcomingButton}
-            onProgress={() => { closeMenus(); setPage("progress"); }}
-            onView={(next) => {
-              closeMenus();
-              setArchive(false);
-              setCompleted(false);
-              chooseView(next);
-            }}
-            onUpcoming={() => {
-              closeMenus();
-              setPage("upcoming");
-            }}
-          />
           {(completed || archive) && (
             <p className="lens">
               <button type="button" onClick={() => { setCompleted(false); setArchive(false); }}>{habitsMode ? "Back to habits" : "Back to tasks"}</button>
@@ -703,7 +704,6 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
         {shownSettings && (
           <div className="page-layer" data-closing={!settings ? "" : undefined} inert={!settings}>
             <SettingsPage
-              initialGroups={settingsGroups}
               name={name}
               onName={onName}
               session={session}

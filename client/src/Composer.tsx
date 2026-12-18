@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useState } from "react";
 import { api, today, type Habit, type Priority, type Project, type Task } from "./api";
 import { omit, parse, type Kind, type MarkField } from "../../shared/parse.ts";
 import { addDays, daysOf, earlyLabel, onOrAfter, priorityLabel, REMIND_EARLY, remindLabel, repeatFromDays, repeatLabel } from "../../shared/schedule.ts";
 import { habitIcons } from "../../shared/habit-icons.ts";
-import { Caret, CheckIcon, HabitIcon, PriorityIcon } from "./icons";
-import { isChecked, SharedPanel } from "./shared-completion";
+import { CalendarIcon, Caret, GroupIcon, HabitIcon, PriorityIcon } from "./icons";
+import { SharedPanel } from "./shared-completion";
 import { Disclosure } from "./motion";
 
 type Hold = {
@@ -57,29 +57,6 @@ export function Composer({
   const [icon, setIcon] = useState<string | null | undefined>(undefined);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [pendingChecks, setPendingChecks] = useState<Record<string, boolean>>({});
-  const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
-  const savedSteps = task?.subtasks ?? [];
-  const steps = pendingOrder
-    ? [...savedSteps].sort((a, b) => pendingOrder.indexOf(a.id) - pendingOrder.indexOf(b.id))
-    : savedSteps;
-  const taskId = task?.id;
-  const nextStepId = steps.find((step) => !(pendingChecks[step.id] ?? isChecked(step)))?.id;
-  const nextStepRef = useRef<HTMLLIElement>(null);
-  const revealedTask = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!taskId || !nextStepId || revealedTask.current === taskId) return;
-    const frame = requestAnimationFrame(() => {
-      const step = nextStepRef.current;
-      const scroller = step?.closest(".composer-body");
-      if (!step || !scroller) return;
-      const stepBounds = step.getBoundingClientRect();
-      const visible = scroller.getBoundingClientRect();
-      if (stepBounds.bottom > visible.bottom) scroller.scrollTop += stepBounds.bottom - visible.bottom + 8;
-      revealedTask.current = taskId;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [taskId, nextStepId]);
   const kept = (key: keyof Hold) => Object.prototype.hasOwnProperty.call(hold, key);
   const leaning = parse(text, { today: day, prefer: task ? "task" : habit ? "habit" : prefer });
   const kind: Kind = kept("kind") ? hold.kind! : leaning.kind;
@@ -130,40 +107,6 @@ export function Composer({
     const next = base.includes(index) ? base.filter((dayIndex) => dayIndex !== index) : [...base, index];
     const rule = repeatFromDays(next);
     keep({ repeat: rule, kind: rule ? kind : "task" }, ["repeat"]);
-  }
-
-  async function toggleSubtask(step: Task) {
-    if (pendingChecks[step.id] !== undefined) return;
-    const checked = !isChecked(step);
-    setPendingChecks((current) => ({ ...current, [step.id]: checked }));
-    try {
-      await api.toggleTask(step.id, checked);
-      await onSaved();
-    } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "Couldn't update the subtask.");
-    } finally {
-      setPendingChecks((current) => {
-        const next = { ...current };
-        delete next[step.id];
-        return next;
-      });
-    }
-  }
-
-  async function moveSubtask(index: number, direction: number) {
-    if (!task || pendingOrder) return;
-    const ids = steps.map((step) => step.id);
-    ids.splice(index + direction, 0, ids.splice(index, 1)[0]);
-    setPendingOrder(ids);
-    setMessage("");
-    try {
-      await api.orderSubtasks(task.id, ids);
-      await onSaved();
-    } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "Couldn't reorder the subtasks.");
-    } finally {
-      setPendingOrder(null);
-    }
   }
 
   async function save() {
@@ -235,13 +178,13 @@ export function Composer({
     >
       <div className="composer-body">
       <div className="handle" />
-      <div className="editor-heading">
-        <h2>{task ? "Edit task" : habit ? "Edit habit" : kind === "habit" ? "New habit" : "New task"}</h2>
-        <button className="page-close" type="button" onClick={onClose}>Close</button>
+      <div className="capture-head">
+        {task || habit ? <h2>{task ? "Edit task" : "Edit habit"}</h2> : <h2>Quick add</h2>}
+        <button className="capture-close" type="button" aria-label="Close" onClick={onClose}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
       </div>
-      <div className="kind-switch" role="tablist" aria-label="Kind">
-        <button type="button" role="tab" aria-selected={kind === "task"} onClick={() => keep({ kind: "task" }, ["kind"])}>Task</button>
-        <button type="button" role="tab" aria-selected={kind === "habit"} onClick={() => keep({ kind: "habit", repeat: repeat ?? "daily" }, ["kind"])}>Habit</button>
+      <div className="kind-switch" role="group" aria-label="Entry type">
+        <button type="button" aria-pressed={kind === "task"} onClick={() => keep({ kind: "task" }, ["kind"])}>Task</button>
+        <button type="button" aria-pressed={kind === "habit"} onClick={() => keep({ kind: "habit", repeat: repeat ?? "daily" }, ["kind"])}>Habit</button>
       </div>
       <label className="write">
         <span className="write-mirror" aria-hidden="true">
@@ -251,9 +194,9 @@ export function Composer({
         <textarea
           className="write-input"
           aria-label="What do you want to do?"
-          placeholder="Buy milk tomorrow, or shower every day"
+          placeholder={kind === "habit" ? "Habit name" : "Task name"}
           value={text}
-          autoFocus={!task && !habit}
+          data-initial-focus={!task && !habit ? "" : undefined}
           rows={2}
           maxLength={500}
           onChange={(event) => setText(event.target.value)}
@@ -266,25 +209,12 @@ export function Composer({
         />
       </label>
       {task && <SharedPanel item={task} />}
-      {steps.length > 0 && (
-        <ul className="composer-subtasks" aria-label="Subtasks" style={{ "--step-tone": task?.project?.color || "var(--task)" } as CSSProperties}>
-          {steps.map((step, index) => (
-            <li key={step.id} ref={step.id === nextStepId ? nextStepRef : undefined}>
-              <label className="subtask-label">
-                <input type="checkbox" checked={pendingChecks[step.id] ?? isChecked(step)} disabled={pendingChecks[step.id] !== undefined} onChange={() => void toggleSubtask(step)} />
-                <span className="subtask-check"><CheckIcon size={14} /></span>
-                <span className="subtask-title">{step.title}</span>
-              </label>
-              {steps.length > 1 && (
-                <div className="subtask-order">
-                  <button type="button" aria-label={`Move ${step.title} up`} disabled={!!pendingOrder || index === 0} onClick={() => void moveSubtask(index, -1)}><Caret /></button>
-                  <button type="button" aria-label={`Move ${step.title} down`} disabled={!!pendingOrder || index === steps.length - 1} onClick={() => void moveSubtask(index, 1)}><Caret /></button>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <button type="button" className="capture-options" aria-label="Schedule, group and more options" aria-expanded={details} aria-controls="editor-details" onClick={() => { setPanel(null); setDetails(!details); }}>
+        <span><CalendarIcon size={15} />{dateText === "Date" ? "Anytime" : dateText}</span>
+        <span><GroupIcon id={project?.icon} size={15} />{project?.name ?? "Inbox"}</span>
+        <Caret />
+      </button>
+      <Disclosure id="editor-details" open={details}>
       <div className="props">
         <button type="button" className="prop" aria-expanded={panel === "date"} onClick={() => open("date")}>
           <span>When</span>
@@ -362,14 +292,6 @@ export function Composer({
           </>
         )}
       </div>
-      <button type="button" className="edit-details" aria-expanded={details} aria-controls="editor-details"
-        onClick={() => {
-          if (details && (panel === "priority" || panel === "remind")) setPanel(null);
-          setDetails(!details);
-        }}>
-        {details ? "Hide details" : "More details"}
-      </button>
-      <Disclosure id="editor-details" open={details}>
       <textarea
         className="notes"
         aria-label="Description"
@@ -434,7 +356,7 @@ export function Composer({
       {message && <p className="sheet-error" role="status">{message}</p>}
       </div>
       <div className="composer-foot">
-        <button className="add-pill" type="submit" disabled={!title || busy}>{busy ? (task || habit ? "Saving" : "Adding") : task || habit ? "Save" : "Add"}</button>
+        <button className="add-pill" type="submit" disabled={!title || busy}>{busy ? (task || habit ? "Saving" : "Adding") : task || habit ? "Save changes" : kind === "habit" ? "Add habit" : "Add task"}</button>
         {(task || habit) && (
           <button
             className="composer-delete"

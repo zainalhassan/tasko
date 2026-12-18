@@ -142,9 +142,10 @@ internal fun <T : Any> AnimatedSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
+        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.52f),
         containerColor = colors.surface,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         dragHandle = { BottomSheetDefaults.DragHandle(color = colors.ink.copy(alpha = 0.28f), width = 36.dp, height = 4.dp) },
     ) {
         val focus = LocalFocusManager.current

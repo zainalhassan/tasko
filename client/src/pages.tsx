@@ -373,7 +373,6 @@ function SwipeChoice({ label, value, onPick }: { label: string; value: SwipeActi
 }
 
 export function SettingsPage({
-  initialGroups = false,
   name,
   onName,
   session,
@@ -390,7 +389,6 @@ export function SettingsPage({
   onArchived,
   onClose,
 }: {
-  initialGroups?: boolean;
   name: string;
   onName: (name: string) => void;
   session: AccountSession | null;
@@ -408,7 +406,7 @@ export function SettingsPage({
   onClose: () => void;
 }) {
   const [theme, setTheme] = useState(() => localStorage.getItem("tasko.theme") ?? "system");
-  const [groupsOpen, setGroupsOpen] = useState(initialGroups);
+  const [groupsOpen, setGroupsOpen] = useState(false);
   const [draft, setDraft] = useState(name);
   const root = useRef<HTMLDivElement>(null);
   const back = groupsOpen ? () => setGroupsOpen(false) : onClose;

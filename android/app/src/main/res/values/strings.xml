@@ -3,4 +3,6 @@
     <string name="app_name">Tasko</string>
     <string name="widget_name">Today</string>
     <string name="widget_description">Finish and add today\'s tasks and habits.</string>
+    <string name="widget_add_task">Add task</string>
+    <string name="widget_add_habit">Add habit</string>
 </resources>

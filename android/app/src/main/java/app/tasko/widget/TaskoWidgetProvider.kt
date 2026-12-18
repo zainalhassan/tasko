@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.RemoteViews
+import app.tasko.MainActivity
+import app.tasko.data.Prefs
 import app.tasko.R
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -40,22 +42,19 @@ class TaskoWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
             )
             views.setPendingIntentTemplate(R.id.widget_list, pending)
-            val add = Intent(context, WidgetClickReceiver::class.java).apply {
-                action = WidgetClickReceiver.ACTION
-                putExtra(WidgetClickReceiver.EXTRA_KIND, "add")
-                data = Uri.parse("tasko://widget/add/$id")
+            val kind = Prefs.widgetTab(context)
+            val habit = kind == "habit"
+            val add = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_COMPOSE, kind)
+                data = Uri.parse("tasko://widget/add/$id/$kind")
             }
             views.setOnClickPendingIntent(
                 R.id.widget_plus,
-                PendingIntent.getBroadcast(
-                    context,
-                    id + 1000,
-                    add,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
+                PendingIntent.getActivity(context, id, add, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
             )
-            val habit = app.tasko.data.Prefs.widgetTab(context) == "habit"
-            views.setInt(R.id.widget_plus, "setBackgroundResource", if (habit) R.drawable.widget_plus_habit else R.drawable.widget_plus_task)
+            views.setTextViewText(R.id.widget_plus, context.getString(if (habit) R.string.widget_add_habit else R.string.widget_add_task))
+            views.setInt(R.id.widget_plus, "setBackgroundResource", if (habit) R.drawable.widget_tab_habit else R.drawable.widget_tab_task)
             views.setTextColor(R.id.widget_plus, context.getColor(if (habit) R.color.widget_on_habit else R.color.widget_on_task))
             manager.updateAppWidget(id, views)
             manager.notifyAppWidgetViewDataChanged(id, R.id.widget_list)

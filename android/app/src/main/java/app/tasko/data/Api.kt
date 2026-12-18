@@ -208,6 +208,10 @@ object Api {
         return task(JSONObject(request(base, "PATCH", "/api/tasks/${encode(id)}", body)))
     }
 
+    fun renameSubtask(base: String, id: String, title: String) {
+        request(base, "PATCH", "/api/tasks/${encode(id)}", JSONObject().put("title", title))
+    }
+
     fun updateTaskNote(base: String, id: String, notes: String?) {
         request(base, "PATCH", "/api/tasks/${encode(id)}", JSONObject().put("notes", notes ?: JSONObject.NULL))
     }

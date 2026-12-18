@@ -80,20 +80,22 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick, active }: {
 
   useLayoutEffect(() => {
     const element = ref.current;
+    window.clearTimeout(settle.current);
     if (!active || !element || element.clientWidth === 0) return;
     const next = pageOf(focus);
     setPage(next);
     const target = next * element.clientWidth;
-    if (Math.abs(element.scrollLeft - target) < 2) {
+    if (!quiet.current && Math.abs(element.scrollLeft - target) < 2) {
       mounted.current = true;
       return;
     }
     quiet.current = true;
-    element.scrollTo({ left: target, behavior: mounted.current && !reducedMotion() ? "smooth" : "auto" });
+    const animate = mounted.current && focus !== day && !reducedMotion() && Math.abs(element.scrollLeft - target) <= element.clientWidth;
+    element.scrollTo({ left: target, behavior: animate ? "smooth" : "instant" });
     window.clearTimeout(release.current);
     release.current = window.setTimeout(() => {
       quiet.current = false;
-    }, mounted.current ? 480 : 60);
+    }, animate ? 480 : 60);
     mounted.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus, active]);

@@ -97,7 +97,7 @@ h1, h2, h3, p { margin: 0; }
 .topbar { display: flex; align-items: center; min-height: 44px; padding: 0 10px 0 22px; }
 .topbar h1 { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.013em; }
 .today-action { display: grid; place-items: center; flex: none; min-height: 44px; padding: 0 3px; border: 0; border-radius: 999px; background: none; }
-.today-action > span { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 999px; background: var(--today); color: var(--bg); font-size: 13px; font-weight: 700; }
+.today-action > span { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 999px; background: var(--selected); color: var(--accent); white-space: nowrap; font-size: 13px; font-weight: 600; }
 .today-action:focus-visible { outline-color: var(--today); }
 .icon-btn {
   width: 44px;
@@ -896,7 +896,6 @@ dialog.postpone .postpone-task { margin: 2px 0 8px; font-size: 14px; white-space
   .footer-dock .aim p { color: var(--muted); }
 }
 
-.today-slot { display: flex; align-items: center; justify-content: flex-end; flex: none; width: 90px; min-height: 44px; }
 @keyframes today-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes today-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-3px); } }
 

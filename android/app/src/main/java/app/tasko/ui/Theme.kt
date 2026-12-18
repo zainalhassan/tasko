@@ -30,6 +30,7 @@ data class TaskoColors(
     val onTask: Color,
     val habit: Color,
     val high: Color,
+    val card: Color = surface,
 )
 
 val TaskoTheme = TaskoColors(
@@ -40,7 +41,7 @@ val TaskoTheme = TaskoColors(
     habit = Color(0xFFFFB17E), high = Color(0xFFFFADA4),
 )
 val LightColors = TaskoColors(
-    bg = Color.White, surface = Color.White, sunken = Color(0xFFF2F6FC),
+    bg = Color.White, surface = Color.White, card = Color(0xFFEBF1F8), sunken = Color(0xFFF2F6FC),
     ink = Color(0xFF19283E), muted = Color(0xFF617088), faint = Color(0xFF617088), line = Color(0xFFE4EAF3),
     accent = Color(0xFF265FE5), onAccent = Color.White, danger = Color(0xFFB74738),
     today = Color(0xFF265FE5), task = Color(0xFF265FE5), onTask = Color.White,

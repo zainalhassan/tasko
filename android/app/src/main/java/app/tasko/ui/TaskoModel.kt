@@ -740,6 +740,18 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    fun renameSubtask(parentId: String, id: String, title: String) {
+        queueTaskEdit(parentId, "renameSubtask", JSONObject().put("id", id).put("title", title)) { parent ->
+            parent.copy(subtasks = parent.subtasks.map { if (it.id == id) it.copy(title = title) else it })
+        }
+    }
+
+    fun removeSubtask(parentId: String, id: String) {
+        queueTaskEdit(parentId, "deleteTask", JSONObject().put("id", id)) { parent ->
+            parent.copy(subtasks = parent.subtasks.filterNot { it.id == id })
+        }
+    }
+
     fun reorderSubtasks(parentId: String, ids: List<String>) {
         val parent = taskForEdit(parentId) ?: return
         val moved = ids.toSet()
@@ -825,7 +837,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             val existing = editing?.let(::taskForEdit)
             val project = state.projects.find { it.id == projectId }
             val category = state.categories.find { it.id == categoryId }
-            val kids = steps.mapIndexed { index, (stepId, stepTitle) ->
+            val kids = if (editing != null && steps.isEmpty() && removed.isEmpty()) existing?.subtasks.orEmpty() else steps.mapIndexed { index, (stepId, stepTitle) ->
                 val current = existing?.subtasks?.find { it.id == stepId }
                 TaskItem(
                     id = stepIds[index],

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Project, Task } from "./api";
 import { pulse } from "./gestures";
-import { CalendarIcon, CheckIcon, Caret, GroupTasksIcon, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon, ProgressIcon } from "./icons";
+import { CalendarIcon, CheckIcon, Caret, GroupIcon, GroupTasksIcon, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon, ProgressIcon } from "./icons";
 import { daysBetween, monthName, plusMonth, shortDate, type MeterBand, type View } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
@@ -32,13 +32,22 @@ export function useDismiss(ref: RefObject<HTMLElement | null>, active: boolean, 
 
 /* ───────────── top bar ───────────── */
 
+export function TodayButton({ visible, onToday }: { visible: boolean; onToday: () => void }) {
+  const mounted = useExitValue(visible ? true : null);
+  return mounted ? (
+    <button type="button" className="today-action" aria-label="Back to today"
+      data-closing={!visible ? "" : undefined} inert={!visible}
+      onClick={() => { pulse(); onToday(); }}>
+      <span><CalendarIcon size={14} />Today</span>
+    </button>
+  ) : null;
+}
+
 export function TopBar({
   focus,
   archive,
   completed,
   overflow,
-  showToday,
-  onToday,
   onOverflow,
   onCloseOverflow,
   onUpcoming,
@@ -53,8 +62,6 @@ export function TopBar({
   archive: boolean;
   completed: boolean;
   overflow: boolean;
-  showToday: boolean;
-  onToday: () => void;
   onOverflow: () => void;
   onCloseOverflow: () => void;
   onUpcoming: () => void;
@@ -68,7 +75,6 @@ export function TopBar({
   const root = useRef<HTMLDivElement>(null);
   useDismiss(root, overflow, onCloseOverflow);
   const showMenu = useExitValue(overflow ? true : null);
-  const todayButton = useExitValue(showToday ? true : null);
   const browse = !completed && !archive;
   const item = (label: string, action: () => void) => (
     <button
@@ -89,20 +95,6 @@ export function TopBar({
       <h1><span className="tasko-brand-mark"><CheckIcon size={17} /></span>Tasko<span className="topbar-month"> · {monthName(focus)} {focus.slice(0, 4)}</span></h1>
       <button type="button" className="icon-btn" aria-label="Search" onClick={onSearch}><SearchIcon size={21} /></button>
       <button type="button" className="icon-btn" aria-label="Progress" onClick={onProgress}><ProgressIcon size={21} /></button>
-      <div className="today-slot">
-      {todayButton && (
-        <button
-          type="button"
-          className="today-action"
-          aria-label="Back to today"
-          data-closing={!showToday ? "" : undefined}
-          inert={!showToday}
-          onClick={() => { pulse(); onToday(); }}
-        >
-          <span><CalendarIcon size={14} />Today</span>
-        </button>
-      )}
-      </div>
       <div className="popwrap" ref={root}>
         <button type="button" className="icon-btn" aria-label="More" aria-haspopup="menu" aria-expanded={overflow} data-on={overflow ? "" : undefined} onClick={onOverflow}>
           <MoreIcon />
@@ -266,7 +258,7 @@ export function DayPulse({
   countKey,
   subtitle,
 }: {
-  title: string;
+  title: string | null;
   summary: string;
   showMeter: boolean;
   bands: MeterBand[];
@@ -281,7 +273,7 @@ export function DayPulse({
     <div className="pulse">
       <div className="pulse-row">
         <div className="pulse-copy">
-          <h2 className="pulse-title" key={title}>{title}</h2>
+          {title && <h2 className="pulse-title" key={title}>{title}</h2>}
           {subtitle && <p className="workspace-date">{subtitle}</p>}
           {caption && <div className="pulse-caption"><span data-clear={clear ? "" : undefined}>{caption}</span></div>}
         </div>
@@ -292,7 +284,7 @@ export function DayPulse({
           </p>
         )}
       </div>
-      {showMeter && bands.length > 0 && <><GroupMeter bands={bands} /><div className="meter-legend">{bands.map(band => <span key={band.id}><i style={{ background: band.color ?? "var(--tone)" }} />{band.name} {band.done}/{band.total}</span>)}</div><p className="progress-motivation">{clear ? "Everything for today is complete." : `${total - done} to go. Every one counts.`}</p></>}
+      {showMeter && bands.length > 0 && <><GroupMeter bands={bands} /><div className="meter-legend">{bands.map(band => <span key={band.id}><i style={{ background: band.color ?? "var(--tone)" }} />{band.name} {band.done}/{band.total}</span>)}</div></>}
     </div>
   );
 }
@@ -320,9 +312,9 @@ export function GroupChip({
   useDismiss(root, open, onClose);
   const showMenu = useExitValue(open ? true : null);
   const current = groups.find((project) => project.id === group);
-  const label = group === "inbox" ? "Inbox" : current?.name ?? "All groups";
+  const label = group === "inbox" ? "Inbox" : current?.name ?? "All";
   const options: Array<{ id: string; label: string; color?: string }> = [
-    { id: "all", label: "All groups" },
+    { id: "all", label: "All" },
     { id: "inbox", label: "Inbox" },
     ...groups.slice().sort((a, b) => a.position - b.position).map((project) => ({ id: project.id, label: project.name, color: project.color })),
   ];
@@ -407,6 +399,7 @@ export function AddBar({
   const [hover, setHover] = useState<string | null>(null);
   const press = useRef<{ x: number; y: number; timer: number | null; long: boolean } | null>(null);
   const suppress = useRef(false);
+  const pointer = useRef<number | null>(null);
   const kind = view === "habits" ? "habit" : "task";
   const groups = projects.filter((project) => project.kind === kind).sort((a, b) => a.position - b.position);
   const label = !aiming
@@ -433,22 +426,68 @@ export function AddBar({
     return element?.dataset.aim ?? null;
   }
 
+  useEffect(() => {
+    if (!aiming) return;
+    let position: PointerEvent | null = null;
+    let frame = 0;
+    function track() {
+      if (position) {
+        const list = document.elementFromPoint(position.clientX, position.clientY)?.closest(".aim-list");
+        if (list) {
+          const bounds = list.getBoundingClientRect();
+          if (position.clientY < bounds.top + 24) list.scrollTop -= 5;
+          if (position.clientY > bounds.bottom - 24) list.scrollTop += 5;
+        }
+        setHover(pick(position));
+      }
+      frame = requestAnimationFrame(track);
+    }
+    function move(event: PointerEvent) {
+      if (event.pointerId === pointer.current) position = event;
+    }
+    function release(event: PointerEvent) {
+      if (event.pointerId !== pointer.current) return;
+      const target = pick(event);
+      suppress.current = true;
+      reset();
+      if (target) onPlace(target === "inbox" ? null : target);
+    }
+    function cancel(event: PointerEvent) {
+      if (event.pointerId === pointer.current) reset();
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") { suppress.current = true; reset(); }
+    }
+    frame = requestAnimationFrame(track);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("keydown", escape);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", cancel, true);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [aiming, onPlace]);
+
   return (
     <div className="addwrap">
       {showPicker && (
         <>
           <div className="aim-scrim" data-closing={!aiming ? "" : undefined} />
           <div className="aim" role="listbox" aria-label="Add to group" data-closing={!aiming ? "" : undefined} inert={!aiming}>
-            <p>Release on a group</p>
+            <p>Slide to a group and release</p>
             <div className="aim-list">
               {groups.map((project) => (
-                <div key={project.id} className="aim-row" data-aim={project.id} data-hover={hover === project.id ? "" : undefined}>
-                  <i className="dot" style={{ background: project.color }} />
+                <div key={project.id} className="aim-row" role="option" aria-selected={hover === project.id} data-aim={project.id} data-hover={hover === project.id ? "" : undefined}>
+                  <i className="aim-icon" style={{ color: project.color }}><GroupIcon id={project.icon} size={17} /></i>
                   <span>{project.name}</span>
                 </div>
               ))}
-              <div className="aim-row" data-aim="inbox" data-hover={hover === "inbox" ? "" : undefined}>
-                <i className="dot hollow" />
+              <div className="aim-row" role="option" aria-selected={hover === "inbox"} data-aim="inbox" data-hover={hover === "inbox" ? "" : undefined}>
+                <i className="aim-icon"><GroupIcon size={17} /></i>
                 <span>Inbox</span>
               </div>
             </div>
@@ -461,8 +500,8 @@ export function AddBar({
         aria-label={label}
         title={label}
         data-aiming={aiming ? "" : undefined}
-        onClick={() => {
-          if (suppress.current) {
+        onClick={(event) => {
+          if (suppress.current && event.detail !== 0) {
             suppress.current = false;
             return;
           }
@@ -472,6 +511,8 @@ export function AddBar({
         onContextMenu={(event) => event.preventDefault()}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
+          pointer.current = event.pointerId;
+          suppress.current = false;
           reset();
           const entry = { x: event.clientX, y: event.clientY, timer: null as number | null, long: false };
           entry.timer = window.setTimeout(() => {
@@ -490,22 +531,14 @@ export function AddBar({
             entry.timer = null;
           }
         }}
-        onPointerUp={(event) => {
+        onPointerUp={() => {
           const entry = press.current;
           if (!entry) return;
-          if (entry.long) {
-            suppress.current = true;
-            window.setTimeout(() => {
-              suppress.current = false;
-            }, 80);
-            const target = pick(event);
-            reset();
-            if (target) onPlace(target === "inbox" ? null : target);
-          } else reset();
+          if (!entry.long) reset();
         }}
         onPointerCancel={reset}
       >
-        <PlusIcon /><span>{view === "habits" ? "New habit" : "New task"}</span>
+        <PlusIcon /><span>{aiming ? label : view === "habits" ? "New habit" : "New task"}</span>
       </button>
     </div>
   );

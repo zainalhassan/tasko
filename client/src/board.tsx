@@ -4,7 +4,7 @@ import { StreakIcon } from "./icons";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Habit, Task } from "./api";
 import { useReorder, useRowGesture, type Reorder } from "./gestures";
-import { GroupIcon, CheckIcon, PriorityIcon, HabitIcon, LateIcon } from "./icons";
+import { GroupIcon, CheckIcon, PriorityIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
 import { onPaint, SWIPE_LABEL, type Band, type SwipeAction } from "./util";
 import { clockLabel, priorityLabel } from "../../shared/schedule.ts";
 import { HabitPartnerAvatars, TaskPartnerAvatars, isChecked, sharedCardProgress } from "./shared-completion";
@@ -119,7 +119,7 @@ function SwipeRow({ id, index, done, canComplete, tone, nested, reorder, onCompl
       data-rid={id}
       data-checked={done || undefined}
       className={["swipe", nested ? "nested" : "card", lifted ? "lifted" : "", shift && !lifted ? "shifted" : "", className ?? ""].filter(Boolean).join(" ")}
-      style={{ ...shift, ["--group-tone" as string]: tone }}
+      style={{ ...shift, ["--group-tone" as string]: tone, ["--group-ink" as string]: onPaint(tone) }}
     >
       <div className="swipe-surface">
       <div className="swipe-back" aria-hidden="true">
@@ -168,9 +168,8 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
 
       <button type="button" className="card-body" aria-expanded={expanded} aria-controls={`task-inline-${task.id}-${detailsId}`} onClick={() => setExpanded(value => !value)} onKeyDown={event => { if (event.key === "Escape") setExpanded(false); }}>
         <span className="card-text"><span className="card-title"><Strike text={task.title} done={task.done} /></span><span className="habit-footer">
-          <span className="card-status meta-group"><GroupIcon id={task.project?.icon} size={11} />{task.project?.name ?? "Inbox"}</span><span className="meta-separator">·</span><span className="card-status">{task.remindAt ? clockLabel(task.remindAt) : "Anytime"}</span>
+          {!nested && <span className="card-status meta-group"><GroupIcon id={task.project?.icon} size={11} />{task.project?.name ?? "Inbox"}</span>}
           {(showGroup || groupCaption) && <span className="visually-hidden">Group: {task.project?.name ?? "Inbox"}</span>}
-          {priority && task.priority !== 0 && <span title={`${priority} priority`} style={{ color: task.priority === 3 ? "var(--danger)" : "var(--muted)" }}><PriorityIcon level={task.priority} size={11} /></span>}
           {late && <span className="card-status" style={{ color: "var(--danger)" }}><LateIcon size={11} />Overdue</span>}
           {startsLater && <span className="card-status">Starts later</span>}
           {anytime && !task.remindAt && <span className="visually-hidden">Anytime</span>}
@@ -178,6 +177,12 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
           {status && <span className="card-status">{status}</span>}
         </span></span>
       </button>
+      <span className="card-meta">
+        {task.remindAt
+          ? <span className="card-status">{clockLabel(task.remindAt)}</span>
+          : <span className="card-status" title="Anytime" aria-label="Anytime"><InfinityIcon size={12} /></span>}
+        {priority && task.priority !== 0 && <span title={`${priority} priority`} style={{ color: task.priority === 3 ? "var(--danger)" : "var(--muted)" }}><PriorityIcon level={task.priority} size={11} /></span>}
+      </span>
       <TaskPartnerAvatars task={task} />
 
     </div>
@@ -210,10 +215,17 @@ export function HabitCard({ habit, canCheck, groupCaption = false, nested = fals
       {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={checked ? "Remove check-in" : "Check in"} waiting={habit.doneWhen === "everyone" && checked && !habit.doneToday} segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
 
       <button type="button" className="card-body" aria-expanded={expanded} aria-controls={`habit-inline-${habit.id}-${detailsId}`} onClick={() => setExpanded(value => !value)} onKeyDown={event => { if (event.key === "Escape") setExpanded(false); }}>
-        <span className="card-text"><span className="card-title">{habit.title}</span><span className="habit-footer"><span className="card-status meta-group">{habit.icon ? <HabitIcon id={habit.icon} /> : <GroupIcon id={habit.project?.icon} size={11} />}{habit.project?.name ?? "Inbox"}</span><span className="meta-separator">·</span><span className="card-status">{habit.remindAt ? clockLabel(habit.remindAt) : "Anytime"}</span>
-        {priority && habit.priority !== 0 && <span title={`${priority} priority`} style={{ color: habit.priority === 3 ? "var(--danger)" : "var(--muted)" }}><PriorityIcon level={habit.priority} size={11} /></span>}
-        {habit.doneWhen === "everyone" && checked && !habit.doneToday && <span className="card-status">Waiting</span>}</span></span>
+        <span className="card-text"><span className="card-title">{habit.title}</span><span className="habit-footer">
+          {!nested && <span className="card-status meta-group">{habit.icon ? <HabitIcon id={habit.icon} /> : <GroupIcon id={habit.project?.icon} size={11} />}{habit.project?.name ?? "Inbox"}</span>}
+          {habit.doneWhen === "everyone" && checked && !habit.doneToday && <span className="card-status">Waiting</span>}
+        </span></span>
       </button>
+      <span className="card-meta">
+        {habit.remindAt
+          ? <span className="card-status">{clockLabel(habit.remindAt)}</span>
+          : <span className="card-status" title="Anytime" aria-label="Anytime"><InfinityIcon size={12} /></span>}
+        {priority && habit.priority !== 0 && <span title={`${priority} priority`} style={{ color: habit.priority === 3 ? "var(--danger)" : "var(--muted)" }}><PriorityIcon level={habit.priority} size={11} /></span>}
+      </span>
       {canCheck && !!habit.partners?.length && <HabitPartnerAvatars habit={habit} />}
       <span className={`streak${gold ? " gold" : habit.streak > 0 ? " live" : ""}${gold && burst ? " shine" : ""}`} aria-label={`${habit.streak} day streak${gold ? ", personal best" : ""}`}><StreakIcon size={12} /><RollingCount value={habit.streak} animate /></span>
 

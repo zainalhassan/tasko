@@ -48,7 +48,10 @@ export function MotionDialog<T>({ value, className, label, onClose, children }: 
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (visible && !dialog.open) dialog.showModal();
+    if (visible && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus({ preventScroll: true });
+    }
     if (!visible && dialog.open) dialog.close();
   }, [visible]);
   return (

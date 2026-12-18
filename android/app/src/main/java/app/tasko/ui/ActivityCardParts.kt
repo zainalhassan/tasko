@@ -6,8 +6,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import java.util.UUID
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -38,32 +47,82 @@ internal val LocalInlineModel = staticCompositionLocalOf<TaskoModel?> { null }
 internal fun timeLabel(time: String): String = runCatching { LocalTime.parse(time).format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())) }.getOrDefault(time)
 
 @Composable
-internal fun InlineTaskDetails(task: TaskItem, colors: TaskoColors, onOpen: () -> Unit, onClose: () -> Unit) {
+internal fun InlineTaskDetails(task: TaskItem, colors: TaskoColors, tone: Color, onOpen: () -> Unit, onClose: () -> Unit) {
     val model = LocalInlineModel.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var draft by rememberSaveable(task.id) { mutableStateOf("") }
+    var editing by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
+    var name by rememberSaveable(task.id) { mutableStateOf("") }
+    var menu by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, bottom = 10.dp)) {
-        Text(task.project?.name ?: "Inbox", color = colors.muted, fontFamily = Plex, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
         if (!task.notes.isNullOrBlank()) Text(task.notes, color = colors.muted, fontFamily = Plex, fontSize = 12.sp, lineHeight = 18.sp)
         if (task.subtasks.isNotEmpty()) {
             val count = task.subtasks.count { it.checked }
-            androidx.compose.material3.LinearProgressIndicator(progress = { count.toFloat() / task.subtasks.size }, color = colors.accent, trackColor = colors.line, modifier = Modifier.fillMaxWidth().height(3.dp).semantics { contentDescription = "$count of ${task.subtasks.size} subtasks complete" })
-            task.subtasks.forEach { step ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = step.checked, enabled = pending == null && model != null, onCheckedChange = {
-                        pending = step.id; message = null
-                        scope.launch { try { message = model?.toggleTask(step.id) } finally { pending = null } }
-                    }, colors = CheckboxDefaults.colors(checkedColor = colors.accent, uncheckedColor = colors.muted))
-                    Text(step.title, color = colors.ink, fontFamily = Plex, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f))
+            androidx.compose.material3.LinearProgressIndicator(progress = { count.toFloat() / task.subtasks.size }, color = tone, trackColor = tone.copy(alpha = 0.18f), modifier = Modifier.fillMaxWidth().height(3.dp).semantics { contentDescription = "$count of ${task.subtasks.size} subtasks complete" })
+            task.subtasks.forEachIndexed { index, step ->
+                key(step.id) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CheckBox(step.checked, tone, onPaint(tone), label = step.title, enabled = pending == null && model != null) {
+                            pending = step.id
+                            scope.launch { try { message = model?.toggleTask(step.id) } finally { pending = null } }
+                        }
+                        Text(step.title, color = androidx.compose.ui.graphics.lerp(tone, colors.ink, 0.45f), fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Box {
+                            IconButton(enabled = model != null && pending == null, onClick = { menu = step.id }) {
+                                Icon(MoreMark, "Options for ${step.title}", tint = colors.muted, modifier = Modifier.size(16.dp))
+                            }
+                            DropdownMenu(expanded = menu == step.id, onDismissRequest = { menu = null }) {
+                                DropdownMenuItem(text = { Text("Rename") }, onClick = { name = step.title; editing = step.id; menu = null })
+                                listOf(-1 to "Move up", 1 to "Move down").forEach { (offset, label) ->
+                                    DropdownMenuItem(text = { Text(label) }, enabled = index + offset in task.subtasks.indices, onClick = {
+                                        val ids = task.subtasks.map { it.id }.toMutableList()
+                                        ids.add(index + offset, ids.removeAt(index))
+                                        model?.reorderSubtasks(task.id, ids)
+                                        menu = null
+                                    })
+                                }
+                                DropdownMenuItem(text = { Text("Remove") }, onClick = { model?.removeSubtask(task.id, step.id); menu = null })
+                            }
+                        }
+                    }
+                    if (editing == step.id) SubtaskEntry(name, { name = it }, "Subtask name", "Save", colors, tone) {
+                        model?.renameSubtask(task.id, step.id, name.trim())
+                        editing = null
+                    }
                 }
             }
+        }
+        if (model != null) SubtaskEntry(draft, { draft = it }, "Add a subtask", "Add", colors, tone) {
+            if (model.addSubtask(task.id, UUID.randomUUID().toString(), draft.trim())) {
+                draft = ""
+                message = null
+            } else message = "Couldn't add this subtask. Try again."
         }
         if (message != null) Text(message!!, color = colors.danger, fontFamily = Plex, fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onOpen) { Text("Task details", color = colors.accent, fontFamily = Plex, fontSize = 11.sp) }
             TextButton(onClick = onClose) { Text("Close", color = colors.muted, fontFamily = Plex, fontSize = 11.sp) }
         }
+    }
+}
+
+@Composable
+private fun SubtaskEntry(value: String, onChange: (String) -> Unit, label: String, action: String, colors: TaskoColors, tone: Color, submit: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(value, { if (it.length <= 200) onChange(it) }, singleLine = true,
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
+            textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 14.sp),
+            cursorBrush = SolidColor(tone), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (value.isNotBlank()) submit() }),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(8.dp)).padding(10.dp)) {
+                    if (value.isEmpty()) Text(label, color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+                    inner()
+                }
+            })
+        TextButton(enabled = value.isNotBlank(), onClick = submit) { Text(action, color = if (value.isBlank()) colors.muted else androidx.compose.ui.graphics.lerp(tone, colors.ink, 0.35f)) }
     }
 }
 
@@ -81,7 +140,7 @@ internal fun InlineHabitDetails(habit: HabitItem, colors: TaskoColors, onOpen: (
     val today = LocalDate.parse(Api.deviceToday())
     val start = today.minusDays((today.dayOfWeek.value - 1).toLong())
     Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp)) {
-        Text("${habit.project?.name ?: "Inbox"} · Your check-ins", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
+        Text("Your check-ins", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
         if (habit.doneWhen == "everyone" && habit.checked && !habit.doneToday) Text("You've checked in. Waiting for the rest of the group.", color = colors.muted, fontFamily = Plex, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
         if (error) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("History unavailable offline.", color = colors.muted, fontFamily = Plex, fontSize = 11.sp, modifier = Modifier.weight(1f))
@@ -116,15 +175,14 @@ internal fun LayeredTaskoMark() {
 
 @Composable
 internal fun StructuredModeSwitch(habits: Boolean, colors: TaskoColors, reduce: Boolean, onTasks: () -> Unit, onHabits: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(14.dp)).background(colors.sunken).padding(4.dp)) {
+    BoxWithConstraints(Modifier.width(122.dp).clip(RoundedCornerShape(14.dp)).background(colors.sunken).padding(4.dp)) {
         val half = maxWidth / 2
         val offset by animateDpAsState(if (habits) half else 0.dp, tween(if (reduce) 0 else 320, easing = FastOutSlowInEasing), label = "work mode pill")
-        Box(Modifier.offset(x = offset).width(half).height(40.dp).clip(RoundedCornerShape(11.dp)).background(colors.surface))
+        Box(Modifier.offset(x = offset).width(half).height(34.dp).clip(RoundedCornerShape(11.dp)).background(colors.surface))
         Row(Modifier.fillMaxWidth()) {
-            listOf(Triple("Tasks", TasksMark, !habits), Triple("Habits", HabitsMark, habits)).forEach { (label, icon, active) ->
-                Row(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(11.dp)).semantics { selected = active }.clickable(role = Role.Tab, onClick = if (label == "Tasks") onTasks else onHabits), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            listOf("Tasks" to !habits, "Habits" to habits).forEach { (label, active) ->
+                Row(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(11.dp)).semantics { selected = active }.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = if (label == "Tasks") onTasks else onHabits), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     val ink = if (active) colors.accent else colors.muted
-                    Icon(icon, null, tint = ink, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(7.dp))
                     Text(label, color = ink, fontFamily = Plex, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp)
                 }
             }
