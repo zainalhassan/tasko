@@ -38,7 +38,7 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                 TextButton(onClick = onBack) { Text("Back", color = colors.accent, fontFamily = Plex) }
                 Spacer(Modifier.weight(1f)); Icon(ProgressMark, null, tint = colors.muted, modifier = Modifier.size(21.dp))
             }
-            Text("Your progress", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, letterSpacing = (-0.5).sp)
+            Text("Your progress", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, letterSpacing = (-0.5).sp)
             Text("Small steps. A week of progress.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 16.dp))
             Row(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(10.dp)).padding(3.dp)) {
                 listOf("week" to "This week", "month" to "30 days", "all" to "All time").forEach { (id, label) ->
@@ -75,7 +75,7 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                     ProgressPanel(colors) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (period == "week") "Your week" else if (period == "month") "Last 30 days" else "Your activity", color = colors.ink, fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text("${tasks + habits} actions", color = colors.muted, fontFamily = Plex, fontSize = 10.sp)
+                            Text("${tasks + habits} actions", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             ProgressTotal("Tasks", tasks, "checked off", colors, Modifier.weight(1f))
@@ -87,12 +87,12 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                                 Column(Modifier.weight(1f).height(136.dp).semantics { contentDescription = "${bucket.key}: ${bucket.tasks} task check-offs, ${bucket.habits} habit check-ins" }
                                     .clickable(enabled = !bucket.future, role = Role.Button) { selectedNote = "${bucket.key}: ${bucket.tasks} task check-offs · ${bucket.habits} habit check-ins" }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
                                     Column(Modifier.height(108.dp).fillMaxWidth(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                                        if (bucket.tasks > 0) Box(Modifier.widthIn(max = 27.dp).fillMaxWidth().height((bucket.tasks * 100f / max).dp).background(colors.accent, RoundedCornerShape(3.dp)))
+                                        if (bucket.tasks > 0) Box(Modifier.widthIn(max = 27.dp).fillMaxWidth().height((bucket.tasks * 100f / max).dp).background(colors.task, RoundedCornerShape(3.dp)))
                                         if (bucket.tasks > 0 && bucket.habits > 0) Spacer(Modifier.height(2.dp))
-                                        if (bucket.habits > 0) Box(Modifier.widthIn(max = 27.dp).fillMaxWidth().height((bucket.habits * 100f / max).dp).background(colors.accent.copy(alpha = 0.4f), RoundedCornerShape(3.dp)))
+                                        if (bucket.habits > 0) Box(Modifier.widthIn(max = 27.dp).fillMaxWidth().height((bucket.habits * 100f / max).dp).background(colors.habit, RoundedCornerShape(3.dp)))
                                         if (bucket.tasks + bucket.habits == 0) Box(Modifier.fillMaxWidth().height(2.dp).background(colors.line))
                                     }
-                                    Text(bucket.label, color = if (bucket.future) colors.faint else colors.muted, fontFamily = Plex, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                                    Text(bucket.label, color = if (bucket.future) colors.faint else colors.muted, fontFamily = Plex, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
                                 }
                             }
                         }
@@ -159,11 +159,7 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
             }
             Spacer(Modifier.height(24.dp))
         }
-        NavigationBar(containerColor = colors.surface, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0), modifier = Modifier.navigationBarsPadding()) {
-            listOf(Triple("tasks", "Tasks", TasksMark), Triple("habits", "Habits", HabitsMark), Triple("upcoming", "Upcoming", CalendarMark), Triple("progress", "Progress", ProgressMark)).forEach { (id, label, icon) ->
-                NavigationBarItem(selected = id == "progress", onClick = { if (id != "progress") onNavigate(id) }, icon = { Icon(icon, label, modifier = Modifier.size(21.dp)) }, label = { Text(label, fontSize = 11.sp, fontFamily = Plex) })
-            }
-        }
+
     }
 }
 
@@ -171,7 +167,7 @@ private data class ProgressBucket(val key: String, val label: String, val tasks:
 
 @Composable
 private fun ProgressPanel(colors: TaskoColors, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().paper(colors, radius = 12.dp).padding(17.dp), content = content)
+    Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(17.dp), content = content)
 }
 @Composable
 private fun ProgressTotal(label: String, count: Int, caption: String, colors: TaskoColors, modifier: Modifier) {
@@ -188,6 +184,6 @@ private fun ProgressTotal(label: String, count: Int, caption: String, colors: Ta
 private fun ProgressKey(label: String, fill: Color, colors: TaskoColors) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.size(6.dp).background(fill, RoundedCornerShape(2.dp)))
-        Text(label, color = colors.muted, fontFamily = Plex, fontSize = 10.sp)
+        Text(label, color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
     }
 }

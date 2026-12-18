@@ -166,7 +166,8 @@ fun TaskoApp() {
         model.openNew(text)
     }
     val dark = usesDarkTheme(themeMode, androidx.compose.foundation.isSystemInDarkTheme())
-    val colors = if (dark) DarkColors else LightColors
+    val baseColors = if (dark) DarkColors else LightColors
+    val colors = if (model.state.screen == "habits") baseColors.copy(accent = baseColors.habit, today = baseColors.habit) else baseColors
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = colors.accent,
         onPrimary = colors.onAccent,
@@ -176,7 +177,7 @@ fun TaskoApp() {
         onSurface = colors.ink,
         primaryContainer = colors.sunken,
         onPrimaryContainer = colors.accent,
-        secondaryContainer = if (dark) Color(0xFF233E60) else Color(0xFFE4EEFC),
+        secondaryContainer = colors.sunken,
         onSecondaryContainer = colors.accent,
         secondary = colors.accent,
         onSecondary = colors.onAccent,
@@ -194,10 +195,11 @@ fun TaskoApp() {
             isAppearanceLightNavigationBars = !dark
         }
     }
-    MaterialTheme(colorScheme = scheme) {
+    MaterialTheme(colorScheme = scheme, typography = TaskoTypography) {
         Surface(modifier = Modifier.fillMaxSize(), color = colors.bg) {
             val swipeScope = rememberCoroutineScope()
             CompositionLocalProvider(
+                LocalInlineModel provides model,
                 LocalSwipes provides SwipeConfig(model.state.swipeStart, model.state.swipeEnd) { id ->
                     swipeScope.launch { model.setTaskWontDo(id, true) }
                 },

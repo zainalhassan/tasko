@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type ProgressData, type ProgressPeriod } from "./api";
 import { addDays, weekday } from "../../shared/schedule.ts";
-import { BackIcon, CalendarIcon, CheckIcon, HabitsIcon, ProgressIcon, TasksIcon, SunIcon } from "./icons";
+import { BackIcon, CheckIcon, HabitsIcon, ProgressIcon, TasksIcon, SunIcon } from "./icons";
 import { failure } from "./data";
 
 export function progressSummary(data: ProgressData, period: ProgressPeriod) {
@@ -14,7 +14,7 @@ export function progressSummary(data: ProgressData, period: ProgressPeriod) {
   return { since, monday, tasks, habits, habitCounts };
 }
 
-export function ProgressPage({ onClose, onHabit, onHabits, onTasks, onUpcoming }: {
+export function ProgressPage({ onClose, onHabit, onHabits, onTasks }: {
   onClose: () => void; onHabit: (id: string) => void; onHabits: () => void; onTasks: () => void; onUpcoming: () => void;
 }) {
   const [period, setPeriod] = useState<ProgressPeriod>("week");
@@ -85,7 +85,7 @@ export function ProgressPage({ onClose, onHabit, onHabits, onTasks, onUpcoming }
         </>}
       </>}
     </div>
-    <nav className="progress-mobile-nav" aria-label="Main"><button type="button" onClick={onTasks}><TasksIcon /><span>Tasks</span></button><button type="button" onClick={onHabits}><HabitsIcon /><span>Habits</span></button><button type="button" onClick={onUpcoming}><CalendarIcon /><span>Upcoming</span></button><button type="button" aria-current="page"><ProgressIcon /><span>Progress</span></button></nav>
+    <nav className="progress-mobile-nav" aria-label="Main"><button type="button" onClick={onTasks}><TasksIcon /><span>Tasks</span></button><button type="button" onClick={onHabits}><HabitsIcon /><span>Habits</span></button><button type="button" aria-current="page"><ProgressIcon /><span>Progress</span></button></nav>
   </section>;
 }
 

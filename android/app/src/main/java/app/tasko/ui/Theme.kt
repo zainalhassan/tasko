@@ -6,8 +6,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import app.tasko.R
 
-val Plex = FontFamily.Default
-val Display = FontFamily.Default
+val Plex = FontFamily(
+    Font(R.font.switzer_regular, FontWeight.Normal),
+    Font(R.font.switzer_medium, FontWeight.Medium),
+    Font(R.font.switzer_semibold, FontWeight.SemiBold),
+    Font(R.font.switzer_bold, FontWeight.Bold),
+)
+val Display = Plex
 
 data class TaskoColors(
     val bg: Color,
@@ -28,18 +33,18 @@ data class TaskoColors(
 )
 
 val TaskoTheme = TaskoColors(
-    bg = Color(0xFF101824), surface = Color(0xFF172231), sunken = Color(0xFF1D2B3E),
-    ink = Color(0xFFE6EDF7), muted = Color(0xFFACBDD3), faint = Color(0xFF91A6C1), line = Color(0xFF30435C),
-    accent = Color(0xFFA6C9FF), onAccent = Color(0xFF10325C), danger = Color(0xFFFFB4AB),
-    today = Color(0xFFA6C9FF), task = Color(0xFFA6C9FF), onTask = Color(0xFF10325C),
-    habit = Color(0xFFA6C9FF), high = Color(0xFFFFB4AB),
+    bg = Color.Black, surface = Color(0xFF0E1117), sunken = Color(0xFF161B24),
+    ink = Color(0xFFEEF3FC), muted = Color(0xFF9AA9BF), faint = Color(0xFF9AA9BF), line = Color(0xFF252E3C),
+    accent = Color(0xFF9BBAFF), onAccent = Color(0xFF101724), danger = Color(0xFFFFADA4),
+    today = Color(0xFF9BBAFF), task = Color(0xFF9BBAFF), onTask = Color(0xFF101724),
+    habit = Color(0xFFFFB17E), high = Color(0xFFFFADA4),
 )
 val LightColors = TaskoColors(
-    bg = Color(0xFFF7F9FD), surface = Color.White, sunken = Color(0xFFEDF3FB),
-    ink = Color(0xFF182A40), muted = Color(0xFF53677F), faint = Color(0xFF657991), line = Color(0xFFDCE5F1),
-    accent = Color(0xFF245FAB), onAccent = Color.White, danger = Color(0xFFAD3C38),
-    today = Color(0xFF245FAB), task = Color(0xFF245FAB), onTask = Color.White,
-    habit = Color(0xFF245FAB), high = Color(0xFFAD3C38),
+    bg = Color.White, surface = Color.White, sunken = Color(0xFFF2F6FC),
+    ink = Color(0xFF19283E), muted = Color(0xFF617088), faint = Color(0xFF617088), line = Color(0xFFE4EAF3),
+    accent = Color(0xFF265FE5), onAccent = Color.White, danger = Color(0xFFB74738),
+    today = Color(0xFF265FE5), task = Color(0xFF265FE5), onTask = Color.White,
+    habit = Color(0xFFBA5011), high = Color(0xFFB74738),
 )
 
 val DarkColors = TaskoTheme
@@ -49,3 +54,22 @@ internal fun usesDarkTheme(mode: String, systemDark: Boolean): Boolean = when (m
     "light" -> false
     else -> systemDark
 }
+
+private val BaseTypography = androidx.compose.material3.Typography()
+val TaskoTypography = androidx.compose.material3.Typography(
+    displayLarge = BaseTypography.displayLarge.copy(fontFamily = Plex),
+    displayMedium = BaseTypography.displayMedium.copy(fontFamily = Plex),
+    displaySmall = BaseTypography.displaySmall.copy(fontFamily = Plex),
+    headlineLarge = BaseTypography.headlineLarge.copy(fontFamily = Plex),
+    headlineMedium = BaseTypography.headlineMedium.copy(fontFamily = Plex),
+    headlineSmall = BaseTypography.headlineSmall.copy(fontFamily = Plex),
+    titleLarge = BaseTypography.titleLarge.copy(fontFamily = Plex),
+    titleMedium = BaseTypography.titleMedium.copy(fontFamily = Plex),
+    titleSmall = BaseTypography.titleSmall.copy(fontFamily = Plex),
+    bodyLarge = BaseTypography.bodyLarge.copy(fontFamily = Plex),
+    bodyMedium = BaseTypography.bodyMedium.copy(fontFamily = Plex),
+    bodySmall = BaseTypography.bodySmall.copy(fontFamily = Plex),
+    labelLarge = BaseTypography.labelLarge.copy(fontFamily = Plex),
+    labelMedium = BaseTypography.labelMedium.copy(fontFamily = Plex),
+    labelSmall = BaseTypography.labelSmall.copy(fontFamily = Plex),
+)

@@ -373,6 +373,7 @@ function SwipeChoice({ label, value, onPick }: { label: string; value: SwipeActi
 }
 
 export function SettingsPage({
+  initialGroups = false,
   name,
   onName,
   session,
@@ -389,6 +390,7 @@ export function SettingsPage({
   onArchived,
   onClose,
 }: {
+  initialGroups?: boolean;
   name: string;
   onName: (name: string) => void;
   session: AccountSession | null;
@@ -406,7 +408,7 @@ export function SettingsPage({
   onClose: () => void;
 }) {
   const [theme, setTheme] = useState(() => localStorage.getItem("tasko.theme") ?? "system");
-  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(initialGroups);
   const [draft, setDraft] = useState(name);
   const root = useRef<HTMLDivElement>(null);
   const back = groupsOpen ? () => setGroupsOpen(false) : onClose;
@@ -436,10 +438,15 @@ export function SettingsPage({
         <span>Back</span>
       </button>
       <h1>Settings</h1>
+      <section className="settings-card">
+        <h2>Groups</h2>
+        <p className="note">Names, icons, colours, ordering, and sharing — all in one place.</p>
+        <button className="menu-item" type="button" onClick={() => setGroupsOpen(true)}>Manage groups<span>›</span></button>
+      </section>
       <section className="settings-card"><h2>Appearance</h2><label className="field-label" htmlFor="theme">Theme</label><select className="field" id="theme" value={theme} onChange={(event) => {
         const value = event.target.value; setTheme(value); localStorage.setItem("tasko.theme", value);
         if (value === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = value;
-      }}><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></section>
+      }}><option value="system">Follow system</option><option value="light">Light</option><option value="dark">AMOLED dark</option></select></section>
       <AccountSettings session={session} onAuth={onAuth} onSignOut={onSignOut} />
       {!session && <section className="settings-card">
         <h2>You</h2>
@@ -452,11 +459,7 @@ export function SettingsPage({
         <SwipeChoice label="Swipe left" value={swipeEnd} onPick={(action) => onSwipe("end", action)} />
         <p className="note">Won't do mutes a habit's reminder for the selected day.</p>
       </section>
-      <section className="settings-card">
-        <h2>Groups</h2>
-        <p className="note">Names, icons, colours, ordering, and sharing — all in one place.</p>
-        <button className="menu-item" type="button" onClick={() => setGroupsOpen(true)}>Manage groups<span>›</span></button>
-      </section>
+
       <section className="settings-card">
         <h2>Library</h2>
         <button className="menu-item" type="button" onClick={onCompleted}>Completed tasks<span>›</span></button>

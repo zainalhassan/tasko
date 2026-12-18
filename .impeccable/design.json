@@ -1,138 +1,402 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-18T00:49:57.140685+00:00",
+  "generatedAt": "2026-12-18T09:07:07.305675+00:00",
   "title": "Design System: Tasko",
   "extensions": {
     "colorMeta": {
       "bg": {
         "role": "bg",
         "displayName": "Bg",
-        "canonical": "#f7f9fd",
-        "dark": "#101824"
+        "canonical": "#fff",
+        "dark": "#000",
+        "tonalRamp": [
+          "#262626",
+          "#434343",
+          "#616161",
+          "#7e7e7e",
+          "#9b9b9b",
+          "#b8b8b8",
+          "#d5d5d5",
+          "#f2f2f2"
+        ]
       },
       "surface": {
         "role": "surface",
         "displayName": "Surface",
         "canonical": "#fff",
-        "dark": "#172231"
+        "dark": "#0e1117",
+        "tonalRamp": [
+          "#262626",
+          "#434343",
+          "#616161",
+          "#7e7e7e",
+          "#9b9b9b",
+          "#b8b8b8",
+          "#d5d5d5",
+          "#f2f2f2"
+        ]
       },
       "sunken": {
         "role": "sunken",
         "displayName": "Sunken",
-        "canonical": "#edf3fb",
-        "dark": "#1d2b3e"
+        "canonical": "#f2f6fc",
+        "dark": "#161b24",
+        "tonalRamp": [
+          "#172335",
+          "#243d63",
+          "#2e5693",
+          "#336fc8",
+          "#5f8fd6",
+          "#92b0dd",
+          "#c2d1e8",
+          "#edf1f7"
+        ]
       },
       "ink": {
         "role": "ink",
         "displayName": "Ink",
-        "canonical": "#182a40",
-        "dark": "#e6edf7"
+        "canonical": "#19283e",
+        "dark": "#eef3fc",
+        "tonalRamp": [
+          "#1c2431",
+          "#2e3f59",
+          "#3e5a83",
+          "#4b74b0",
+          "#7293c3",
+          "#9eb3d1",
+          "#c8d3e2",
+          "#eff2f6"
+        ]
       },
       "muted": {
         "role": "muted",
         "displayName": "Muted",
-        "canonical": "#53677f",
-        "dark": "#acbdd3"
+        "canonical": "#617088",
+        "dark": "#9aa9bf",
+        "tonalRamp": [
+          "#22252a",
+          "#3b414c",
+          "#535d6e",
+          "#6a7992",
+          "#8b97ab",
+          "#aeb6c2",
+          "#d0d4da",
+          "#f1f2f4"
+        ]
       },
       "faint": {
         "role": "faint",
         "displayName": "Faint",
-        "canonical": "#657991",
-        "dark": "#91a6c1"
+        "canonical": "#617088",
+        "dark": "#9aa9bf",
+        "tonalRamp": [
+          "#22252a",
+          "#3b414c",
+          "#535d6e",
+          "#6a7992",
+          "#8b97ab",
+          "#aeb6c2",
+          "#d0d4da",
+          "#f1f2f4"
+        ]
       },
       "line": {
         "role": "line",
         "displayName": "Line",
-        "canonical": "#dce5f1",
-        "dark": "#30435c"
+        "canonical": "#e4eaf3",
+        "dark": "#252e3c",
+        "tonalRamp": [
+          "#1d2430",
+          "#304057",
+          "#415a80",
+          "#5075ac",
+          "#7694bf",
+          "#a1b3cf",
+          "#c9d3e1",
+          "#eff2f5"
+        ]
       },
       "accent": {
         "role": "accent",
         "displayName": "Accent",
-        "canonical": "#245fab",
-        "dark": "#a6c9ff"
+        "canonical": "#265fe5",
+        "dark": "#9bbaff",
+        "tonalRamp": [
+          "#131f39",
+          "#1c346b",
+          "#2047a1",
+          "#2058db",
+          "#507de5",
+          "#89a5e7",
+          "#bdcbed",
+          "#ecf0f9"
+        ]
+      },
+      "accent-hi": {
+        "role": "accent-hi",
+        "displayName": "Accent Hi",
+        "canonical": "#3066dc",
+        "dark": "#c1d4ff",
+        "tonalRamp": [
+          "#111e3c",
+          "#173370",
+          "#1845a9",
+          "#1456e7",
+          "#477bef",
+          "#83a4ed",
+          "#bacbf1",
+          "#ebf0f9"
+        ]
+      },
+      "task": {
+        "role": "task",
+        "displayName": "Task",
+        "canonical": "#265fe5",
+        "dark": "#9bbaff",
+        "tonalRamp": [
+          "#131f39",
+          "#1c346b",
+          "#2047a1",
+          "#2058db",
+          "#507de5",
+          "#89a5e7",
+          "#bdcbed",
+          "#ecf0f9"
+        ]
+      },
+      "habit": {
+        "role": "habit",
+        "displayName": "Habit",
+        "canonical": "#ba5011",
+        "dark": "#ffb17e",
+        "tonalRamp": [
+          "#3b2112",
+          "#6d391a",
+          "#a44f1d",
+          "#e1641a",
+          "#ea874c",
+          "#eaab86",
+          "#efcfbb",
+          "#f9f1eb"
+        ]
+      },
+      "habit-hi": {
+        "role": "habit-hi",
+        "displayName": "Habit Hi",
+        "canonical": "#bd5618",
+        "dark": "#ffd0ae",
+        "tonalRamp": [
+          "#382214",
+          "#683c1f",
+          "#9d5424",
+          "#d66b26",
+          "#e18c55",
+          "#e4af8c",
+          "#ecd0be",
+          "#f8f1ec"
+        ]
+      },
+      "habit-soft": {
+        "role": "habit-soft",
+        "displayName": "Habit Soft",
+        "canonical": "#fff2e9",
+        "dark": "#301d13",
+        "tonalRamp": [
+          "#3f220e",
+          "#753a12",
+          "#b2520f",
+          "#f56807",
+          "#fa8a3c",
+          "#f4ad7c",
+          "#f4cfb6",
+          "#faf1ea"
+        ]
       },
       "on-tone": {
         "role": "on-tone",
         "displayName": "On Tone",
         "canonical": "#fff",
-        "dark": "#10325c"
+        "dark": "#101724",
+        "tonalRamp": [
+          "#262626",
+          "#434343",
+          "#616161",
+          "#7e7e7e",
+          "#9b9b9b",
+          "#b8b8b8",
+          "#d5d5d5",
+          "#f2f2f2"
+        ]
       },
       "danger": {
         "role": "danger",
         "displayName": "Danger",
-        "canonical": "#ad3c38",
-        "dark": "#ffb4ab"
+        "canonical": "#b74738",
+        "dark": "#ffada4",
+        "tonalRamp": [
+          "#331c19",
+          "#5e2f29",
+          "#8c3f35",
+          "#bd4d3e",
+          "#cd7468",
+          "#d8a098",
+          "#e6c9c5",
+          "#f7efee"
+        ]
       },
       "selected": {
         "role": "selected",
         "displayName": "Selected",
-        "canonical": "#e4eefc",
-        "dark": "#233e60"
+        "canonical": "#edf3ff",
+        "dark": "#14213a",
+        "tonalRamp": [
+          "#0e1e3f",
+          "#123375",
+          "#0f45b2",
+          "#0756f5",
+          "#3c7bfa",
+          "#7ca4f4",
+          "#b6cbf4",
+          "#eaf0fa"
+        ]
       },
       "selected-ink": {
         "role": "selected-ink",
         "displayName": "Selected Ink",
-        "canonical": "#164a8c",
-        "dark": "#cfe2ff"
-      },
-      "milestone": {
-        "role": "milestone",
-        "displayName": "Milestone",
-        "canonical": "#fff9e9",
-        "dark": "#30291c"
-      },
-      "milestone-line": {
-        "role": "milestone-line",
-        "displayName": "Milestone Line",
-        "canonical": "#e5c98d",
-        "dark": "#75603c"
-      },
-      "milestone-ink": {
-        "role": "milestone-ink",
-        "displayName": "Milestone Ink",
-        "canonical": "#70521e",
-        "dark": "#f3d69a"
+        "canonical": "#265fe5",
+        "dark": "#9bbaff",
+        "tonalRamp": [
+          "#131f39",
+          "#1c346b",
+          "#2047a1",
+          "#2058db",
+          "#507de5",
+          "#89a5e7",
+          "#bdcbed",
+          "#ecf0f9"
+        ]
       },
       "gold": {
         "role": "gold",
         "displayName": "Gold",
-        "canonical": "#8a5f16",
-        "dark": "#edc87c"
+        "canonical": "#956514",
+        "dark": "#f1c56a",
+        "tonalRamp": [
+          "#392b14",
+          "#694d1d",
+          "#9f7022",
+          "#d99523",
+          "#e3ad52",
+          "#e6c48a",
+          "#eddbbd",
+          "#f8f4ec"
+        ]
+      },
+      "milestone": {
+        "role": "milestone",
+        "displayName": "Milestone",
+        "canonical": "#fff8e6",
+        "dark": "#211b10",
+        "tonalRamp": [
+          "#3f310e",
+          "#755912",
+          "#b2840f",
+          "#f5b207",
+          "#fac53c",
+          "#f4d27c",
+          "#f4e3b6",
+          "#faf6ea"
+        ]
+      },
+      "milestone-line": {
+        "role": "milestone-line",
+        "displayName": "Milestone Line",
+        "canonical": "#dfc17b",
+        "dark": "#715b2e",
+        "tonalRamp": [
+          "#352c17",
+          "#625025",
+          "#92742f",
+          "#c69b35",
+          "#d5b261",
+          "#ddc793",
+          "#e8ddc2",
+          "#f7f4ed"
+        ]
+      },
+      "milestone-ink": {
+        "role": "milestone-ink",
+        "displayName": "Milestone Ink",
+        "canonical": "#80590e",
+        "dark": "#f1c56a",
+        "tonalRamp": [
+          "#3a2c13",
+          "#6b501b",
+          "#a2751f",
+          "#dd9c1e",
+          "#e7b34f",
+          "#e8c788",
+          "#eeddbc",
+          "#f9f4ec"
+        ]
       }
     },
     "typographyMeta": {
       "card-title": {
-        "displayName": "Daily card title",
-        "purpose": "Task and habit titles on web."
+        "displayName": "Work card title",
+        "purpose": "Daily task and habit titles."
       },
-      "streak": {
-        "displayName": "Personal streak",
-        "purpose": "Right-side habit streak."
+      "metadata": {
+        "displayName": "Readable metadata",
+        "purpose": "Group, reminder and participation status."
+      },
+      "heading": {
+        "displayName": "Screen heading",
+        "purpose": "Daily, settings and page headings."
       }
     },
     "shadows": [
       {
         "name": "lift",
-        "value": "0 12px 36px rgb(25 45 73 / .15)",
-        "purpose": "Raised web overlays."
+        "value": "0 12px 30px rgb(25 40 62 / .13)",
+        "purpose": "Raised overlays."
       },
       {
         "name": "add-action",
-        "value": "0 3px 10px rgb(23 44 73 / .1)",
-        "purpose": "Mobile web add action."
+        "value": "0 4px 8px rgb(36 79 165 / .10)",
+        "purpose": "Wide Add footer action."
+      },
+      {
+        "name": "selected-date",
+        "value": "0 4px 9px rgb(35 91 221 / .12)",
+        "purpose": "Selected calendar date."
       }
     ],
     "motion": [
       {
-        "name": "chart-height",
-        "value": "height 220ms ease",
-        "purpose": "Web chart bars; disabled for reduced motion."
+        "name": "inline-open",
+        "value": "320ms cubic-bezier(.16,1,.3,1)",
+        "purpose": "Anchored web reveal; reduced-motion alternative."
       },
       {
-        "name": "completion-burst",
+        "name": "inline-close",
+        "value": "220ms cubic-bezier(.16,1,.3,1)",
+        "purpose": "Anchored web collapse."
+      },
+      {
+        "name": "check",
+        "value": "280ms",
+        "purpose": "Completion feedback."
+      },
+      {
+        "name": "flame",
         "value": "520ms",
-        "purpose": "Default web completion burst, skipped for reduced motion."
+        "purpose": "Completion flame."
+      },
+      {
+        "name": "gold-sweep",
+        "value": "850ms ease-out",
+        "purpose": "Personal streak feedback."
       }
     ],
     "breakpoints": [
@@ -141,96 +405,133 @@
         "value": "800px"
       },
       {
-        "name": "wide",
-        "value": "1400px"
+        "name": "two-group-columns",
+        "value": "above 1120px"
       },
       {
         "name": "compact",
         "value": "360px"
       }
     ],
-    "sourceNotes": "Only observed tokens are recorded. No synthesized tonal ramps or undocumented interaction states. Component snippets illustrate web; Android uses native Compose/Material.",
     "webHeat": {
       "light": [
-        "#eaf0f8",
-        "#d4e2f8",
-        "#a6c2ea",
-        "#668fcb",
-        "#245fab"
+        "#f1f4fa",
+        "#e5eeff",
+        "#bfD2ff",
+        "#7c9fed",
+        "#265fe5"
       ],
       "dark": [
-        "#203047",
-        "#2c496c",
-        "#416b9d",
-        "#739bce",
-        "#a6c9ff"
+        "#161b24",
+        "#1c2a43",
+        "#2f4a78",
+        "#668acb",
+        "#9bbaff"
       ]
-    }
+    },
+    "gradients": {
+      "brand": "linear-gradient(150deg,#5689ff,#2254d5)",
+      "brand-front": "linear-gradient(145deg,#fff,#dce7ff)",
+      "primary": "linear-gradient(170deg,var(--accent-hi),var(--accent))",
+      "selected-date": "linear-gradient(160deg,var(--accent-hi),var(--accent))"
+    },
+    "sourceNotes": "Observed current source. Tonal ramps are documentation-only HSL synthesis, not shipping tokens. Previews use literal web CSS; Android uses native Compose controls. Font licences ship with bundled Switzer. Brand is authored vector/code with derived launcher PNGs, not AI imagery."
   },
   "components": [
     {
-      "name": "Primary button",
+      "name": "Primary action",
       "kind": "button",
-      "description": "Implemented web appearance; static documentation preview.",
-      "html": "<button class=\"ds-primary\">Save</button>",
-      "css": ".ds-primary{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;min-height:48px;border:0;border-radius:10px;background:#245fab;color:#fff;font-size:13px;font-weight:600}.ds-primary:focus-visible{outline:2px solid #245fab;outline-offset:3px}",
+      "description": "Current web visual primitive; preview does not execute product logic.",
+      "html": "<button class=\"ds-primary\">Save changes</button>",
+      "css": ".ds-primary{font-family:Switzer,system-ui,sans-serif;box-sizing:border-box;min-height:48px;border:0;border-radius:14px;padding:0 18px;background:linear-gradient(170deg,#3066dc,#265fe5);color:#fff;font-size:13px;font-weight:600;}.ds-primary:hover{filter:brightness(.98)}.ds-primary:focus-visible{outline:2px solid #265fe5;outline-offset:3px}.ds-primary:active{filter:brightness(.94)}",
       "refersTo": "primary-button"
+    },
+    {
+      "name": "Habit capture action",
+      "kind": "button",
+      "description": "Current web visual primitive; preview does not execute product logic.",
+      "html": "<button class=\"ds-habit\">+ Add habit</button>",
+      "css": ".ds-habit{font-family:Switzer,system-ui,sans-serif;box-sizing:border-box;width:100%;height:49px;border:0;border-radius:14px;background:linear-gradient(170deg,#bd5618,#ba5011);color:#fff;font-size:13px;font-weight:500;}.ds-habit:hover{filter:brightness(.98)}.ds-habit:focus-visible{outline:2px solid #265fe5;outline-offset:3px}.ds-habit:active{filter:brightness(.94)}"
     },
     {
       "name": "Field",
       "kind": "input",
-      "description": "Implemented web appearance; static documentation preview.",
+      "description": "Current web visual primitive; preview does not execute product logic.",
       "html": "<input class=\"ds-field\" aria-label=\"Title\" placeholder=\"Title\">",
-      "css": ".ds-field{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;min-height:48px;border:1px solid #dce5f1;background:#fff;color:#182a40;border-radius:10px;font-size:15px}.ds-field:focus{border-color:#245fab}.ds-field:focus-visible{outline:2px solid #245fab;outline-offset:3px}"
+      "css": ".ds-field{font-family:Switzer,system-ui,sans-serif;box-sizing:border-box;min-height:48px;border:1px solid #e4eaf3;background:#f2f6fc;color:#19283e;border-radius:12px;padding:10px 12px;font-size:14px;}.ds-field:hover{filter:brightness(.98)}.ds-field:focus-visible{outline:2px solid #265fe5;outline-offset:3px}.ds-field:active{filter:brightness(.94)}",
+      "refersTo": "field"
     },
     {
-      "name": "Daily habit card",
+      "name": "Daily card",
       "kind": "card",
-      "description": "Implemented web appearance; static documentation preview.",
-      "html": "<div class=\"ds-card\"><button class=\"ds-check\" aria-label=\"Check in\">\u25cb</button><div><strong>Read a chapter</strong><small>Reminder 20:00</small></div><span class=\"ds-streak\">4</span></div>",
-      "css": ".ds-card{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;display:flex;align-items:center;gap:8px;min-height:72px;box-sizing:border-box;padding:8px 16px 8px 6px;border:1px solid #dce5f1;border-radius:16px;background:#fff;color:#182a40}.ds-card:hover{border-color:#657991}.ds-card strong{font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.018em}.ds-card small{display:block;font-size:11px;color:#53677f;line-height:16px}.ds-check{width:48px;height:48px;border:0;background:none;color:#657991}.ds-check:focus-visible{outline:2px solid #245fab;outline-offset:3px}.ds-streak{margin-left:auto;font-size:18px;font-weight:600;color:#53677f;letter-spacing:-.025em}",
+      "description": "Current web visual primitive; preview does not execute product logic.",
+      "html": "<div class=\"ds-card\"><button class=\"ds-check\" aria-label=\"Check in\">\u25cb</button><div class=\"ds-copy\"><strong>Read a chapter</strong><small>Personal \u00b7 20:00</small></div><span class=\"ds-streak\">4</span></div>",
+      "css": ".ds-card{font-family:Switzer,system-ui,sans-serif;box-sizing:border-box;display:flex;align-items:center;gap:8px;min-height:76px;padding:10px 12px 10px 8px;border:1px solid #e4eaf3;border-radius:16px;background:#fff;color:#19283e;}.ds-check{width:44px;min-height:48px;border:0;background:none;color:#265fe5;border-radius:50%;font-size:22px}.ds-check:focus-visible{outline:2px solid #265fe5;outline-offset:3px}.ds-copy strong{font-size:14px;font-weight:500;line-height:1.4}.ds-copy small{display:block;font-size:11px;line-height:16px;color:#617088}.ds-streak{margin-left:auto;color:#956514;font-size:16px}.ds-card:hover{filter:brightness(.98)}.ds-card:focus-visible{outline:2px solid #265fe5;outline-offset:3px}.ds-card:active{filter:brightness(.94)}",
       "refersTo": "daily-card"
     },
     {
-      "name": "Period tabs",
-      "kind": "custom",
-      "description": "Implemented web appearance; static documentation preview.",
-      "html": "<div class=\"ds-tabs\"><button aria-pressed=\"true\">This week</button><button>30 days</button><button>All time</button></div>",
-      "css": ".ds-tabs{display:flex;gap:4px;padding:4px;border-radius:10px;background:#edf3fb}.ds-tabs button{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;flex:1;min-height:40px;border:0;padding:7px 12px;border-radius:7px;background:none;color:#53677f;font-size:12px}.ds-tabs button[aria-pressed=true]{background:#fff;color:#245fab;font-weight:600}.ds-tabs button:focus-visible{outline:2px solid #245fab;outline-offset:3px}"
+      "name": "Work-mode pill",
+      "kind": "nav",
+      "description": "Current web visual primitive; preview does not execute product logic.",
+      "html": "<nav class=\"ds-modes\" aria-label=\"Work mode\"><button aria-current=\"page\">Tasks</button><button>Habits</button></nav>",
+      "css": ".ds-modes{font-family:Switzer,system-ui,sans-serif;box-sizing:border-box;display:flex;background:#f2f6fc;border-radius:14px;padding:4px;min-height:44px;}.ds-modes button{flex:1;min-height:36px;border:0;border-radius:11px;background:none;font-family:Switzer,system-ui,sans-serif;font-size:12px;color:#617088}.ds-modes [aria-current]{background:#fff;color:#265fe5}.ds-modes button:focus-visible{outline:2px solid #265fe5;outline-offset:1px}.ds-modes:hover{filter:brightness(.98)}.ds-modes:focus-visible{outline:2px solid #265fe5;outline-offset:3px}.ds-modes:active{filter:brightness(.94)}"
     },
     {
-      "name": "Rail navigation item",
-      "kind": "nav",
-      "description": "Implemented web appearance; static documentation preview.",
-      "html": "<button class=\"ds-nav\" aria-current=\"page\">Tasks</button>",
-      "css": ".ds-nav{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;display:flex;align-items:center;justify-content:center;min-height:64px;padding:10px 0;width:74px;border-radius:12px;border:0;background:#e4eefc;color:#245fab;font-size:10px}.ds-nav:focus-visible{outline:2px solid #245fab;outline-offset:3px}"
+      "name": "Selected date",
+      "kind": "chip",
+      "description": "Current web visual primitive; preview does not execute product logic.",
+      "html": "<button class=\"ds-day\" aria-pressed=\"true\"><span>Fri</span><strong>18</strong></button>",
+      "css": ".ds-day{font-family:Switzer,system-ui,sans-serif;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:46px;min-height:64px;border:0;border-radius:16px;background:linear-gradient(160deg,#3066dc,#265fe5);color:#fff;font-size:11px;}.ds-day strong{font-size:16px;font-weight:500}.ds-day:hover{filter:brightness(.98)}.ds-day:focus-visible{outline:2px solid #265fe5;outline-offset:3px}.ds-day:active{filter:brightness(.94)}"
     },
     {
       "name": "Progress panel",
       "kind": "card",
-      "description": "Implemented web appearance; static documentation preview.",
+      "description": "Current web visual primitive; preview does not execute product logic.",
       "html": "<section class=\"ds-panel\"><h2>Your week</h2><strong>12</strong><small>Tasks checked off</small></section>",
-      "css": ".ds-panel{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;border:1px solid #dce5f1;border-radius:13px;background:#fff;color:#182a40;padding:17px}.ds-panel h2{margin:0;font-size:14px;font-weight:600}.ds-panel strong{display:block;margin-top:7px;font-size:32px;font-weight:650;letter-spacing:-.025em}.ds-panel small{font-size:11px;color:#53677f}"
+      "css": ".ds-panel{font-family:Switzer,system-ui,sans-serif;box-sizing:border-box;border:1px solid #e4eaf3;border-radius:16px;background:#fff;color:#19283e;padding:18px;}.ds-panel h2{margin:0;font-size:14px;font-weight:600}.ds-panel strong{display:block;margin-top:7px;font-size:32px;font-weight:500}.ds-panel small{font-size:11px;color:#617088}.ds-panel:hover{filter:brightness(.98)}.ds-panel:focus-visible{outline:2px solid #265fe5;outline-offset:3px}.ds-panel:active{filter:brightness(.94)}"
+    },
+    {
+      "name": "Group filter",
+      "kind": "chip",
+      "description": "Current web visual primitive; preview does not execute product logic.",
+      "html": "<button class=\"ds-filter\">All groups \u25be</button>",
+      "css": ".ds-filter{font-family:Switzer,system-ui,sans-serif;box-sizing:border-box;min-height:38px;border:1px solid #e4eaf3;border-radius:11px;background:#fff;color:#19283e;padding:0 12px;font-size:12px;}.ds-filter:hover{filter:brightness(.98)}.ds-filter:focus-visible{outline:2px solid #265fe5;outline-offset:3px}.ds-filter:active{filter:brightness(.94)}"
     }
   ],
   "narrative": {
-    "northStar": "Clear blue Group workspace",
-    "overview": "Tasko uses the approved Clear blue Group workspace: cool white and blue-tinted surfaces, system sans typography, fine complete card outlines, restrained blue selection, and gold personal-best milestones. The same semantic roles connect native Android and responsive web while controls and navigation follow their platform.",
+    "northStar": "The Structured Daily Workspace",
+    "overview": "Tasko puts the familiar daily workflow in a coherent order: calendar strip, horizontal group progress, filters, Tasks/Habits pill, work list, and one wide Add footer. White and cool blue define Light; true-black ground defines AMOLED Dark. Blue identifies Tasks and orange identifies Habits across Android and web.\n\nSwitzer typography, quiet borders and modest curves keep work legible. The layered checkmark brand and restrained directional gradients give selected controls a finished appearance without luminous halos or idle decoration. Capture, details, settings, Groups, account and Progress use the same roles and scale.",
     "keyCharacteristics": [
-      "Separate Tasks and Habits with a compact visible week calendar.",
-      "Individual outlined cards under compact group headers.",
-      "Personal progress stays distinct from shared completion."
+      "Calendar and real group completion above the work; one wide capture action below it.",
+      "Blue Tasks and orange Habits on white Light or true-black AMOLED ground.",
+      "Bordered compact cards with completion on the left, metadata inside and personal streak on the right.",
+      "Shared Switzer typography and native platform interaction semantics."
     ],
-    "rules": [],
+    "rules": [
+      {
+        "name": "Two Work Modes",
+        "body": "Blue means Tasks and orange means Habits; group colour remains a labelled secondary identity.",
+        "section": "colors"
+      },
+      {
+        "name": "Quiet Finish",
+        "body": "Use directional gradients on the layered brand, selected date and primary actions; keep ordinary work cards and settings surfaces quiet.",
+        "section": "colors"
+      }
+    ],
     "dos": [
-      "Do use 16px web / 16dp Android radii and 72px / 72dp minimum height for daily task and habit cards.",
-      "Do retain platform system fonts and semantic light/dark colors.",
-      "Do show actual personal check-ins, task check-offs, and history-derived milestones."
+      "Do preserve the calendar, group progress, filters, work-mode pill, list and wide Add hierarchy.",
+      "Do use blue Tasks, orange Habits, white Light and true-black AMOLED ground consistently across screens.",
+      "Do use bundled Switzer, readable metadata, quiet borders and restrained gradients.",
+      "Do preserve records, preferences, saved group order, ownership and queued offline work.",
+      "Do show real personal progress separately from shared completion."
     ],
     "donts": [
-      "Don't infer group completion from a personal check-in.",
-      "Don't use decorative card engravings; the web group engraving is hidden.",
-      "Don't replace native Android navigation with the desktop web rail."
+      "Don't restore the rejected timeline columns, group-filled rows or floating capsule navigation dock.",
+      "Don't infer group completion from one person's check-in or fabricate progress metrics.",
+      "Don't add luminous halos, textures, decorative engravings or idle animation loops.",
+      "Don't rely on colour, swiping or dragging alone for essential meaning or actions.",
+      "Don't replace native Android interactions with web controls or clear app data as an update strategy."
     ]
   }
 }

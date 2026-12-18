@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Project, Task } from "./api";
 import { pulse } from "./gestures";
-import { CalendarIcon, Caret, GroupTasksIcon, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon, ProgressIcon, SettingsIcon } from "./icons";
+import { CalendarIcon, CheckIcon, Caret, GroupTasksIcon, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon, ProgressIcon } from "./icons";
 import { daysBetween, monthName, plusMonth, shortDate, type MeterBand, type View } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
@@ -41,11 +41,13 @@ export function TopBar({
   onToday,
   onOverflow,
   onCloseOverflow,
+  onUpcoming,
   onTimeline,
   onActivity,
   onArchive,
   onSettings,
   onSearch,
+  onProgress,
 }: {
   focus: string;
   archive: boolean;
@@ -55,11 +57,13 @@ export function TopBar({
   onToday: () => void;
   onOverflow: () => void;
   onCloseOverflow: () => void;
+  onUpcoming: () => void;
   onTimeline: () => void;
   onActivity: () => void;
   onArchive: () => void;
   onSettings: () => void;
   onSearch: () => void;
+  onProgress: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   useDismiss(root, overflow, onCloseOverflow);
@@ -82,9 +86,9 @@ export function TopBar({
   );
   return (
     <div className="topbar">
-      <h1>Tasko<span className="topbar-month"> · {monthName(focus)} {focus.slice(0, 4)}</span></h1>
+      <h1><span className="tasko-brand-mark"><CheckIcon size={17} /></span>Tasko<span className="topbar-month"> · {monthName(focus)} {focus.slice(0, 4)}</span></h1>
       <button type="button" className="icon-btn" aria-label="Search" onClick={onSearch}><SearchIcon size={21} /></button>
-      <button type="button" className="icon-btn" aria-label="Settings" onClick={onSettings}><SettingsIcon size={21} /></button>
+      <button type="button" className="icon-btn" aria-label="Progress" onClick={onProgress}><ProgressIcon size={21} /></button>
       <div className="today-slot">
       {todayButton && (
         <button
@@ -105,6 +109,7 @@ export function TopBar({
         </button>
         {showMenu && (
           <div className="menu right" role="menu" data-closing={!overflow ? "" : undefined} inert={!overflow}>
+            {browse && item("Upcoming", onUpcoming)}
             {browse && item("Timeline", onTimeline)}
             {browse && item("Activity", onActivity)}
             {item(archive ? "Active habits" : "Archived", onArchive)}
@@ -287,7 +292,7 @@ export function DayPulse({
           </p>
         )}
       </div>
-      {showMeter && bands.length > 0 && <GroupMeter bands={bands} />}
+      {showMeter && bands.length > 0 && <><GroupMeter bands={bands} /><div className="meter-legend">{bands.map(band => <span key={band.id}><i style={{ background: band.color ?? "var(--tone)" }} />{band.name} {band.done}/{band.total}</span>)}</div><p className="progress-motivation">{clear ? "Everything for today is complete." : `${total - done} to go. Every one counts.`}</p></>}
     </div>
   );
 }
@@ -315,9 +320,9 @@ export function GroupChip({
   useDismiss(root, open, onClose);
   const showMenu = useExitValue(open ? true : null);
   const current = groups.find((project) => project.id === group);
-  const label = group === "inbox" ? "Inbox" : current?.name ?? "All";
+  const label = group === "inbox" ? "Inbox" : current?.name ?? "All groups";
   const options: Array<{ id: string; label: string; color?: string }> = [
-    { id: "all", label: "All" },
+    { id: "all", label: "All groups" },
     { id: "inbox", label: "Inbox" },
     ...groups.slice().sort((a, b) => a.position - b.position).map((project) => ({ id: project.id, label: project.name, color: project.color })),
   ];
@@ -368,7 +373,7 @@ export function GroupTasksToggle({ on, onToggle }: { on: boolean; onToggle: () =
   );
 }
 
-export function BoardNavigation({ view, onView, onUpcoming, onProgress, upcomingButton }: {
+export function BoardNavigation({ view, onView }: {
   view: View;
   onView: (view: View) => void;
   onUpcoming: () => void;
@@ -377,16 +382,9 @@ export function BoardNavigation({ view, onView, onUpcoming, onProgress, upcoming
 }) {
   return (
     <nav className="board-nav" aria-label="Main">
-      <button type="button" aria-label="Tasks" aria-current={view === "tasks" ? "page" : undefined} onClick={() => { if (view !== "tasks") pulse(); onView("tasks"); }}>
-        <span className="dock-icon"><TasksIcon size={16} /></span><span className="dock-label">Tasks</span>
-      </button>
-      <button type="button" aria-label="Habits" aria-current={view === "habits" ? "page" : undefined} onClick={() => { if (view !== "habits") pulse(); onView("habits"); }}>
-        <span className="dock-icon"><HabitsIcon size={16} /></span><span className="dock-label">Habits</span>
-      </button>
-      <button type="button" ref={upcomingButton} aria-label="Upcoming" aria-haspopup="dialog" onClick={() => { pulse(); onUpcoming(); }}>
-        <span className="dock-icon"><CalendarIcon size={16} /></span><span className="dock-label">Upcoming</span>
-      </button>
-      <button type="button" aria-label="Progress" onClick={onProgress}><span className="dock-icon"><ProgressIcon size={20} /></span><span className="dock-label">Progress</span></button>
+      <button type="button" aria-label="Tasks" aria-current={view === "tasks" ? "page" : undefined} onClick={() => onView("tasks")}><span className="dock-icon"><TasksIcon size={20} /></span><span className="dock-label">Tasks</span></button>
+      <button type="button" aria-label="Habits" aria-current={view === "habits" ? "page" : undefined} onClick={() => onView("habits")}><span className="dock-icon"><HabitsIcon size={20} /></span><span className="dock-label">Habits</span></button>
+
     </nav>
   );
 }
@@ -507,8 +505,7 @@ export function AddBar({
         }}
         onPointerCancel={reset}
       >
-        <PlusIcon />
-
+        <PlusIcon /><span>{view === "habits" ? "New habit" : "New task"}</span>
       </button>
     </div>
   );

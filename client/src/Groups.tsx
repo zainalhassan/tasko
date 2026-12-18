@@ -31,7 +31,7 @@ export function GroupsPage({ projects, signedIn, onChanged, onDelete, onBack }: 
     catch (error) { setMessage(failure(error)); }
     finally { setBusy(false); }
   }
-  return <div className="settings groups-page" ref={root}>
+  return <div className="settings groups-page" data-kind={kind} ref={root}>
     <button className="back" type="button" onClick={onBack}><BackIcon /><span>Settings</span></button>
     <h1>Groups</h1><p className="note">Organise, personalise, and share.</p>
     <div className="group-kind" role="group" aria-label="Group type">

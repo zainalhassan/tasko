@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#0C0E12"/>
-  <rect x="6" y="6" width="20" height="20" rx="5" fill="#2A303A"/>
-  <rect x="9.5" y="12" width="7" height="2.2" rx="1.1" fill="#1A1E26"/>
-  <rect x="9.5" y="17.5" width="5" height="2.2" rx="1.1" fill="#1A1E26"/>
-  <path d="M18.2 14.2 20.1 16.1 23.4 12.4" fill="none" stroke="#8FA3D1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64"><defs><linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="52" y2="64"><stop stop-color="#5689ff"/><stop offset="1" stop-color="#2254d5"/></linearGradient><linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="11" y1="19" x2="53" y2="53"><stop stop-color="#fff"/><stop offset="1" stop-color="#dce7ff"/></linearGradient></defs><rect width="64" height="64" rx="19" fill="url(#blue)"/><rect x="15" y="14" width="34" height="35" rx="10" fill="#ffffff80"/><rect x="11" y="22" width="42" height="34" rx="11" fill="#163d7620"/><rect x="11" y="19" width="42" height="34" rx="11" fill="url(#paper)"/><path d="m23 35 6 6 13-14" stroke="#255fd9" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>

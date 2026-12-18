@@ -1,3 +1,4 @@
+import { CardRefreshContext } from "./InlineDetails";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccountMode } from "./Account";
 import { api, today, type AccountSession, type Habit, type Project, type Task } from "./api";
@@ -10,7 +11,7 @@ import { Composer } from "./Composer";
 import { failure, muteHabitReminder, useReminders, useRoster } from "./data";
 import { useStage } from "./gestures";
 import { HabitDetail } from "./HabitDetail";
-import { CalendarIcon, CheckIcon, Chevron } from "./icons";
+import { CalendarIcon, CheckIcon, Chevron, SettingsIcon } from "./icons";
 import { ActivityPage, SearchPanel, SettingsPage, TimelinePage, UpcomingPage } from "./pages";
 import { completionAfterCheck, isChecked } from "./shared-completion";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
@@ -90,6 +91,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const [swipeStart, setSwipeStart] = useState<SwipeAction>(() => readSwipe(SWIPE_START_KEY, "done"));
   const [swipeEnd, setSwipeEnd] = useState<SwipeAction>(() => readSwipe(SWIPE_END_KEY, "open"));
   const [settings, setSettings] = useState(false);
+  const [settingsGroups, setSettingsGroups] = useState(false);
   const [overflow, setOverflow] = useState(false);
   const [menu, setMenu] = useState(false);
   const [monthOpen, setMonthOpen] = useState(false);
@@ -224,7 +226,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     : regular
       ? meterBandsFor([...due, ...anytime], projects, false, (task): [Project | null, boolean] => [task.project, isChecked(task)])
       : [];
-  const title = archive ? "Archived habits" : completed ? "Completed tasks" : habitsMode ? "Habits" : "Tasks";
+  const title = archive ? "Archived habits" : completed ? "Completed tasks" : focus === day ? "Today" : shortDate(focus);
   const marks = useMarks(open, done, habits, day);
 
   function countFor(id: string): number {
@@ -551,7 +553,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const composeGroup = sheet?.kind === "compose" && sheet.groupId !== undefined ? sheet.groupId : group === "all" || group === "inbox" ? null : group;
 
   return (
-    <SwipesContext.Provider value={{ start: swipeStart, end: swipeEnd }}>
+    <SwipesContext.Provider value={{ start: swipeStart, end: swipeEnd }}><CardRefreshContext.Provider value={reload}>
       <div className="app" data-view={view}>
         <WorkspaceNavigation active={settings ? "settings" : page ?? view}
           onTasks={() => { setSettings(false); setPage(null); chooseView("tasks"); }}
@@ -559,7 +561,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           onUpcoming={() => { setSettings(false); setPage("upcoming"); }}
           onProgress={() => { setSettings(false); setPage("progress"); }}
           onSearch={() => { setSettings(false); setPage("search"); }}
-          onSettings={() => { setPage(null); setSettings(true); }}
+          onSettings={() => { setPage(null); setSettingsGroups(false); setSettings(true); }}
           onAdd={() => { setSettings(false); setPage(null); setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task" }); }} />
         <div className="home" inert={settings || page !== null}>
           <TopBar
@@ -578,6 +580,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               setOverflow((value) => !value);
             }}
             onCloseOverflow={() => setOverflow(false)}
+            onUpcoming={() => { closeMenus(); setPage("upcoming"); }}
             onTimeline={() => setPage("timeline")}
             onActivity={() => setPage("activity")}
             onArchive={() => {
@@ -588,17 +591,18 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               }
             }}
             onSearch={() => { closeMenus(); setPage("search"); }}
-            onSettings={() => setSettings(true)}
+            onSettings={() => { setSettingsGroups(false); setSettings(true); }}
+            onProgress={() => { closeMenus(); setPage("progress"); }}
           />
 
 
-          <div className="workspace-heading"><DayPulse title={title} subtitle={`${focus === day ? "Today · " : ""}${new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}`} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} />{browsing && <button className="workspace-calendar-button icon-btn" type="button" aria-label={monthOpen ? "Collapse calendar" : "Expand calendar"} aria-expanded={monthOpen} onClick={() => monthOpen ? closeMonth() : openMonth()}><CalendarIcon size={20} /></button>}</div>
-          {browsing && (
-            <div ref={calRef}>
-              <DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} />
-            </div>
-          )}
+          {browsing && <div className="calendar-heading"><h2>{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2><button className="icon-btn" type="button" aria-label={monthOpen ? "Collapse calendar" : "Expand calendar"} aria-expanded={monthOpen} onClick={() => monthOpen ? closeMonth() : openMonth()}><CalendarIcon size={19} /></button></div>}
+          {browsing && <div className="expanded-calendar" ref={calRef}><DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} /></div>}
+          <div className="workspace-heading"><DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} /></div>
 
+
+          <div className="activity-workspace" data-calendar={browsing || undefined}>
+          <div className="activity-content">
           <div className="head" ref={headRef}>
 
             <div className="chiprow">
@@ -632,9 +636,25 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                   <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />
                 </>
               )}
+              <button className="board-toggle" type="button" aria-label="Manage groups" onClick={() => { closeMenus(); setSettingsGroups(true); setSettings(true); }}><SettingsIcon size={18} /></button>
             </div>
           </div>
 
+          <BoardNavigation
+            view={view}
+            upcomingButton={upcomingButton}
+            onProgress={() => { closeMenus(); setPage("progress"); }}
+            onView={(next) => {
+              closeMenus();
+              setArchive(false);
+              setCompleted(false);
+              chooseView(next);
+            }}
+            onUpcoming={() => {
+              closeMenus();
+              setPage("upcoming");
+            }}
+          />
           {(completed || archive) && (
             <p className="lens">
               <button type="button" onClick={() => { setCompleted(false); setArchive(false); }}>{habitsMode ? "Back to habits" : "Back to tasks"}</button>
@@ -661,21 +681,8 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             </div>
           </div>
 
+          </div></div>
           <footer className="footer-dock">
-          <BoardNavigation
-            view={view}
-            upcomingButton={upcomingButton}
-            onProgress={() => { closeMenus(); setPage("progress"); }}
-            onView={(next) => {
-              closeMenus();
-              setArchive(false);
-              chooseView(next);
-            }}
-            onUpcoming={() => {
-              closeMenus();
-              setPage("upcoming");
-            }}
-          />
           {!archive && (
             <AddBar
               view={view}
@@ -696,6 +703,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
         {shownSettings && (
           <div className="page-layer" data-closing={!settings ? "" : undefined} inert={!settings}>
             <SettingsPage
+              initialGroups={settingsGroups}
               name={name}
               onName={onName}
               session={session}
@@ -843,6 +851,6 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           )}
         </MotionDialog>
       </div>
-    </SwipesContext.Provider>
+    </CardRefreshContext.Provider></SwipesContext.Provider>
   );
 }

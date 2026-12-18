@@ -1,28 +1,12 @@
----
-version: 1
-slug: "src-home-tsx"
-primary_target: "src/Home.tsx"
-related_targets: ["src/Progress.tsx"]
----
-
-# Tasko Group workspace redesign
-
-Mode: Operate. Scope: native Android and responsive web, including daily work, capture, details, groups/settings, search/history, and Progress. Preserve data, offline changes, sharing, reminder actions, and existing filters. Android adapts through native Compose/Material components; desktop web uses persistent navigation and group columns. Keep separate Tasks and Habits with fast switching and a visible compact week calendar.
-
+# Tasko structured redesign
+Mode: Operate. Replaces rejected Activity × Nouri direction. User pins both the visual world and first-surface structure: “calendar strip on top then under that coloured progress section bard horizontal ... dropdown and group buttons, tasks and habits pill tab switch and then list and then one wide add button for the footer”; “blue and white for light mode. blue for the tasks orange for the habits, amoled for dark mode”. Reference layered check icon /home/zain/.codex/attachments/7fb1791c-41e6-41ef-a8cb-262610e0c2d8/codex-clipboard-5f19ecc1-7f59-4255-aaa7-d2d2223c5470.png.
 ## Direction contract
-
-**THESIS:** Group workspace makes routines feel organised and completion rewarding, without the oversized dock, headings, or decorative card engravings of the incumbent.
-
-**OWN-WORLD:** Approved Clear blue: cool white and blue-tinted surfaces, readable system sans, fine full card outlines, restrained blue selection, and gold personal-best milestones. Dark mode uses equivalent semantic roles.
-
-**STORY:** Choose a date and work mode, scan group headers and compact cards, complete or check in, then inspect real personal progress. Keep self check-ins distinct from group completion.
-
-**FIRST VIEWPORT:** Compact app bar and date strip above group headers and individual cards; centred avatars and streaks; one add action. Desktop has a fixed navigation rail and responsive group columns. Progress exposes weekly activity and personal-best targets.
-
-**FORM:** Grounded structure 6, Group workspace, seed:03ef9569f6016d49. User approved refined task, habit, and Progress previews in client/.impeccable/mocks/decision/refined-*.html. Code-led implementation; native screenshots are required for Android evidence.
-
+**THESIS:** Restore the familiar daily workflow with a single coherent scale, palette and interaction grammar; progress stays above the work, capture stays below it.
+**OWN-WORLD:** White and cool blue light surfaces, true-black AMOLED dark ground, blue Tasks and orange Habits. Layered checkmark brand icon inspired by supplied reference. Quiet card borders, modest radii, Switzer UI typography, no timeline columns or floating tab dock.
+**STORY:** Pick a date, see actual completion by group, filter or group the list, switch tasks/habits, complete or expand items, add with one wide action. Personal progress remains separate from shared completion.
+**FIRST VIEWPORT:** Utility/calendar header; compact horizontal dates; named day/count and coloured horizontal group progress; filter/group controls; Tasks/Habits pill; compact cards; one wide Add footer. Progress and Upcoming accessible from header. Same hierarchy on Android and web.
+**FORM:** seed: none (pinned). Exact quoted structure and palette above. Code-led working preview first, no shipping raster assets. Illustrative preview data labelled. Existing segmented checkboxes and subtask progress, gold personal best streak, offline queue and group preferences remain.
 **FINISH:** "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance".
+Motion: anchored inline reveal 320ms / close220ms, check stroke, number roll and gold sweep only after completion; group progress updates continuously. Reduced motion immediate geometry, retains state and colour. No fabricated points, scores or streaks.
 
-## Behaviour and verification
-
-Use actual completion and check-in data. Respect schedules, reduced motion, large text, touch targets, focus and keyboard access, offline/error/empty states, and owner permissions. Personal-best feedback must be derived from history; do not invent activity, rewards, points, or completion counts. Existing grouped/flat preferences remain independent for Tasks and Habits. User will deploy the server themselves; prepare a matching release and install the phone update in place after backing up.
+Latest user finish pin: “that logo has very subtle gradient to give it a finished look ... a cohesive design across all screens and settings”. Use restrained directional gradients on the layered brand mark and primary/selected controls, with quiet borders and tonal settings icons; no luminous halos or decorative animation loops.

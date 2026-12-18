@@ -109,5 +109,7 @@ function OutlineIcon({ path, size = 22 }: IconProps & { path: string }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
 }
 export const ProgressIcon = (props: IconProps) => <OutlineIcon {...props} path="M4 20V10M10 20V4M16 20v-8M22 20H2" />;
-export const SettingsIcon = (props: IconProps) => <OutlineIcon {...props} path="M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />;
+export const SettingsIcon = (props: IconProps) => <OutlineIcon {...props} path="M4 7h2m6 0h8M4 17h8m6 0h2M12 7a3 3 0 1 1-6 0a3 3 0 0 1 6 0ZM18 17a3 3 0 1 1-6 0a3 3 0 0 1 6 0Z" />;
 export const SunIcon = (props: IconProps) => <OutlineIcon {...props} path="M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" />;
+
+export function StreakIcon({ size = 14 }: { size?: number }) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 3c1 5-4 6-4 10 0 2 1 3 3 3-1-3 3-4 3-7 3 3 5 6 4 9-1 3-4 4-7 4s-7-3-7-7c0-5 4-8 8-12Z" /></svg>; }
