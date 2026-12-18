@@ -134,6 +134,7 @@ data class HabitStats(
     val best: Int,
     val total: Int,
     val days: List<String>,
+    val archived: Boolean = false,
 )
 
 data class StatsPayload(
@@ -142,6 +143,7 @@ data class StatsPayload(
     val open: Int,
     val overdue: Int,
     val habits: List<HabitStats>,
+    val period: String = "",
 )
 
 data class ActivityEvent(

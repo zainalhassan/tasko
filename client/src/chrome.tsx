@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Project, Task } from "./api";
 import { pulse } from "./gestures";
-import { CalendarIcon, Caret, GroupTasksIcon, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon } from "./icons";
+import { CalendarIcon, Caret, GroupTasksIcon, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon, ProgressIcon, SettingsIcon } from "./icons";
 import { daysBetween, monthName, plusMonth, shortDate, type MeterBand, type View } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
@@ -45,6 +45,7 @@ export function TopBar({
   onActivity,
   onArchive,
   onSettings,
+  onSearch,
 }: {
   focus: string;
   archive: boolean;
@@ -58,6 +59,7 @@ export function TopBar({
   onActivity: () => void;
   onArchive: () => void;
   onSettings: () => void;
+  onSearch: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   useDismiss(root, overflow, onCloseOverflow);
@@ -80,7 +82,9 @@ export function TopBar({
   );
   return (
     <div className="topbar">
-      <h1>{monthName(focus)} {focus.slice(0, 4)}</h1>
+      <h1>Tasko<span className="topbar-month"> · {monthName(focus)} {focus.slice(0, 4)}</span></h1>
+      <button type="button" className="icon-btn" aria-label="Search" onClick={onSearch}><SearchIcon size={21} /></button>
+      <button type="button" className="icon-btn" aria-label="Settings" onClick={onSettings}><SettingsIcon size={21} /></button>
       <div className="today-slot">
       {todayButton && (
         <button
@@ -255,12 +259,14 @@ export function DayPulse({
   showMeter,
   bands,
   countKey,
+  subtitle,
 }: {
   title: string;
   summary: string;
   showMeter: boolean;
   bands: MeterBand[];
   countKey?: string;
+  subtitle?: string;
 }) {
   const total = bands.reduce((sum, band) => sum + band.total, 0);
   const done = bands.reduce((sum, band) => sum + band.done, 0);
@@ -270,7 +276,8 @@ export function DayPulse({
     <div className="pulse">
       <div className="pulse-row">
         <div className="pulse-copy">
-          <p className="pulse-title" key={title}>{title}</p>
+          <h2 className="pulse-title" key={title}>{title}</h2>
+          {subtitle && <p className="workspace-date">{subtitle}</p>}
           {caption && <div className="pulse-caption"><span data-clear={clear ? "" : undefined}>{caption}</span></div>}
         </div>
         {showMeter && total > 0 && (
@@ -361,12 +368,12 @@ export function GroupTasksToggle({ on, onToggle }: { on: boolean; onToggle: () =
   );
 }
 
-export function BoardNavigation({ view, onView, onUpcoming, onSearch, upcomingButton }: {
+export function BoardNavigation({ view, onView, onUpcoming, onProgress, upcomingButton }: {
   view: View;
   onView: (view: View) => void;
   onUpcoming: () => void;
   upcomingButton: RefObject<HTMLButtonElement | null>;
-  onSearch: () => void;
+  onProgress: () => void;
 }) {
   return (
     <nav className="board-nav" aria-label="Main">
@@ -379,7 +386,7 @@ export function BoardNavigation({ view, onView, onUpcoming, onSearch, upcomingBu
       <button type="button" ref={upcomingButton} aria-label="Upcoming" aria-haspopup="dialog" onClick={() => { pulse(); onUpcoming(); }}>
         <span className="dock-icon"><CalendarIcon size={16} /></span><span className="dock-label">Upcoming</span>
       </button>
-      <button type="button" aria-label="Search" onClick={onSearch}><span className="dock-icon"><SearchIcon size={16} /></span><span className="dock-label">Search</span></button>
+      <button type="button" aria-label="Progress" onClick={onProgress}><span className="dock-icon"><ProgressIcon size={20} /></span><span className="dock-label">Progress</span></button>
     </nav>
   );
 }

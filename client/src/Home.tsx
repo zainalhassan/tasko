@@ -4,18 +4,19 @@ import { api, today, type AccountSession, type Habit, type Project, type Task } 
 import { HabitBand, HabitList, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
 import { DayCalendar, useMarks } from "./calendar";
 import { AddBar, AnytimeToggle, BoardNavigation, DayPulse, GroupChip, GroupTasksToggle, OverdueStrip, PostponeDialog, RollingCount, Snackbar, TopBar, type Snack } from "./chrome";
+import { ProgressPage, WeekEncouragement } from "./Progress";
+import { WorkspaceNavigation } from "./WorkspaceNavigation";
 import { Composer } from "./Composer";
 import { failure, muteHabitReminder, useReminders, useRoster } from "./data";
 import { useStage } from "./gestures";
 import { HabitDetail } from "./HabitDetail";
-import { CheckIcon, Chevron } from "./icons";
+import { CalendarIcon, CheckIcon, Chevron } from "./icons";
 import { ActivityPage, SearchPanel, SettingsPage, TimelinePage, UpcomingPage } from "./pages";
 import { completionAfterCheck, isChecked } from "./shared-completion";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
 import {
   ANYTIME_KEY,
   byPosition,
-  dayName,
   HABIT_GROUP_KEY,
   LEGACY_GROUP_KEY,
   matches,
@@ -36,7 +37,7 @@ import { addDays, occursOn } from "../../shared/schedule.ts";
 type Sheet =
   | { kind: "compose"; task?: Task; habit?: Habit; prefer?: "task" | "habit" | "auto"; groupId?: string | null }
   | { kind: "habit"; habit: Habit };
-type Page = "upcoming" | "timeline" | "activity" | "search" | null;
+type Page = "upcoming" | "timeline" | "activity" | "search" | "progress" | null;
 type PendingDelete = { project: Project; open: number; done: number; habits: number };
 const COMPLETED_EXPANDED_KEY = "tasko.completed-expanded";
 
@@ -201,9 +202,9 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const habitSource = archive ? archived : habits;
   const habitDay = habitSource.filter((habit) => inHabit(habit.project) && (archive || occursOn(habit.repeat, focus))).sort(byPosition);
   const habitScheduled = habits.filter((habit) => inHabit(habit.project) && occursOn(habit.repeat, focus));
-  const habitChecked = habitScheduled.filter((habit) => habit.doneToday).length;
+  const habitChecked = habitScheduled.filter((habit) => isChecked(habit)).length;
   const taskShown = due.length + anytime.length;
-  const taskDoneCount = dueDone.length;
+  const taskDoneCount = [...due, ...anytime].filter(isChecked).length;
   const archivedShown = archived.filter((habit) => inHabit(habit.project)).length;
 
   const summary = habitsMode
@@ -218,12 +219,12 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const showMeter = !archive && !completed && (habitsMode ? focus === day && habitScheduled.length > 0 : taskShown > 0);
   const meterBands = habitsMode
     ? !archive && focus === day
-      ? meterBandsFor(habitScheduled, projects, true, (habit): [Project | null, boolean] => [habit.project, habit.doneToday])
+      ? meterBandsFor(habitScheduled, projects, true, (habit): [Project | null, boolean] => [habit.project, isChecked(habit)])
       : []
     : regular
-      ? meterBandsFor([...due, ...anytime], projects, false, (task): [Project | null, boolean] => [task.project, task.done])
+      ? meterBandsFor([...due, ...anytime], projects, false, (task): [Project | null, boolean] => [task.project, isChecked(task)])
       : [];
-  const title = archive ? "Archived" : completed ? "Completed" : dayName(focus, day);
+  const title = archive ? "Archived habits" : completed ? "Completed tasks" : habitsMode ? "Habits" : "Tasks";
   const marks = useMarks(open, done, habits, day);
 
   function countFor(id: string): number {
@@ -466,9 +467,9 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           {empty}
           {!archive && habitDay.length > 1 && <p className="hold-hint">Hold to reorder</p>}
           {group === "all" && groupHabits ? (
-            bands.map((band) => (
+            <div className="habit-group-columns">{bands.map((band) => (
               <HabitBand key={band.id} band={band} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
-            ))
+            ))}</div>
           ) : (
             habitDay.length > 0 && (
               <HabitList habits={habitDay} groupCaption={group === "all"} nested={false} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
@@ -506,7 +507,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               </button>
             </h2>
           ) : title && <BoardSectionHeading key={String(showAnytime)} title={title} count={tasks.length} animateCount={allowReorder} />}
-          {collapsible ? <Disclosure open={expanded}><div className="accordion-body">{rows}</div></Disclosure> : rows}
+          {collapsible ? <Disclosure open={expanded}><div className="accordion-body">{rows}</div></Disclosure> : <div className="task-group-columns">{rows}</div>}
         </section>
       );
     }
@@ -518,9 +519,9 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
             {overdueToday.length > 0 && (
               <OverdueStrip tasks={overdueToday} day={day} onDone={toggle} onPostpone={setPostponing} onWont={aside} onOpen={openTask} />
             )}
-            {taskSection(focus === day ? "Due today" : "Due this day", dueOpen, true)}
+            {taskSection(focus === day ? "Due today" : "Due this day", group === "all" && groupTasks ? due : dueOpen, true)}
             {taskSection("Anytime", anytime, true)}
-            {taskSection("Completed", dueDone, false, true)}
+            {!(group === "all" && groupTasks) && taskSection("Completed", dueDone, false, true)}
             {wontRows.length > 0 && (
               <section className="board-section board-accordion wont-accordion" aria-label="Won’t do">
                 <h2 className="board-section-heading board-disclosure">
@@ -552,6 +553,14 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   return (
     <SwipesContext.Provider value={{ start: swipeStart, end: swipeEnd }}>
       <div className="app" data-view={view}>
+        <WorkspaceNavigation active={settings ? "settings" : page ?? view}
+          onTasks={() => { setSettings(false); setPage(null); chooseView("tasks"); }}
+          onHabits={() => { setSettings(false); setPage(null); chooseView("habits"); }}
+          onUpcoming={() => { setSettings(false); setPage("upcoming"); }}
+          onProgress={() => { setSettings(false); setPage("progress"); }}
+          onSearch={() => { setSettings(false); setPage("search"); }}
+          onSettings={() => { setPage(null); setSettings(true); }}
+          onAdd={() => { setSettings(false); setPage(null); setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task" }); }} />
         <div className="home" inert={settings || page !== null}>
           <TopBar
             focus={focus}
@@ -578,10 +587,12 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                 setArchive(true);
               }
             }}
+            onSearch={() => { closeMenus(); setPage("search"); }}
             onSettings={() => setSettings(true)}
           />
 
 
+          <div className="workspace-heading"><DayPulse title={title} subtitle={`${focus === day ? "Today · " : ""}${new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}`} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} />{browsing && <button className="workspace-calendar-button icon-btn" type="button" aria-label={monthOpen ? "Collapse calendar" : "Expand calendar"} aria-expanded={monthOpen} onClick={() => monthOpen ? closeMonth() : openMonth()}><CalendarIcon size={20} /></button>}</div>
           {browsing && (
             <div ref={calRef}>
               <DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} />
@@ -589,7 +600,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           )}
 
           <div className="head" ref={headRef}>
-            <DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} />
+
             <div className="chiprow">
               <GroupChip
                 group={group}
@@ -645,6 +656,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           <div className="board" ref={boardRef} data-dir={direction} onScroll={() => setMenu(false)}>
             <div className="board-inner" key={frameKey}>
               {board()}
+              <WeekEncouragement revision={`${habitChecked}|${taskDoneCount}|${done.length}|${habits.map((habit) => habit.total).join(",")}`} onOpen={() => setPage("progress")} />
               <div className="board-pad" />
             </div>
           </div>
@@ -653,7 +665,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           <BoardNavigation
             view={view}
             upcomingButton={upcomingButton}
-            onSearch={() => { closeMenus(); setPage("search"); }}
+            onProgress={() => { closeMenus(); setPage("progress"); }}
             onView={(next) => {
               closeMenus();
               setArchive(false);
@@ -712,6 +724,9 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
         )}
         {shownPage && (
           <div className="page-layer" data-closing={!page ? "" : undefined} inert={!page}>
+            {shownPage === "progress" && <ProgressPage onClose={() => setPage(null)}
+              onTasks={() => { setPage(null); chooseView("tasks"); }} onHabits={() => { setPage(null); chooseView("habits"); }} onUpcoming={() => setPage("upcoming")}
+              onHabit={(id) => { const habit = habits.find((entry) => entry.id === id); if (habit) { setPage(null); openHabit(habit); } }} />}
             {shownPage === "upcoming" && (
               <UpcomingPage
                 tasks={open}

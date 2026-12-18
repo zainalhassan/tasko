@@ -91,6 +91,16 @@ export function HabitPartnerAvatars({ habit }: { habit: Habit }) {
   );
 }
 
+export function TaskPartnerAvatars({ task }: { task: Task }) {
+  const partners = task.partners ?? [];
+  if (!partners.length) return null;
+  const shown = partners.slice(0, 2);
+  return <span className="habit-card-details"><span className="habit-partners" role="img" aria-label={partners.map((person) => `${person.name}: ${person.doneToday ? "checked in" : "pending"}`).join(". ")}>
+    {shown.map((person) => <CheckAvatar key={person.id} name={person.name} checked={person.doneToday} />)}
+    {partners.length > shown.length && <span className="check-avatar" aria-hidden="true">+{partners.length - shown.length}</span>}
+  </span></span>;
+}
+
 export function SharedPanel({ item, onRemove, pendingRemoval }: { item: Entry; onRemove?: (id: string) => void; pendingRemoval?: boolean }) {
   const [expanded, setExpanded] = useState("doneToday" in item);
   const [limit, setLimit] = useState(8);

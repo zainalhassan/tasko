@@ -212,8 +212,8 @@ object Api {
         request(base, "PATCH", "/api/tasks/${encode(id)}", JSONObject().put("notes", notes ?: JSONObject.NULL))
     }
 
-    fun stats(base: String): StatsPayload {
-        val json = JSONObject(request(base, "GET", "/api/stats${query("today" to deviceToday())}"))
+    fun stats(base: String, period: String = "week"): StatsPayload {
+        val json = JSONObject(request(base, "GET", "/api/stats${query("today" to deviceToday(), "period" to period)}"))
         val days = json.optJSONArray("days")?.let { rows ->
             List(rows.length()) { index ->
                 val row = rows.getJSONObject(index)
@@ -229,12 +229,13 @@ object Api {
                     title = row.getString("title"),
                     streak = row.optInt("streak"),
                     best = row.optInt("best"),
+                    archived = row.optBoolean("archived"),
                     total = row.optInt("total"),
                     days = if (marks == null) emptyList() else List(marks.length()) { marks.getString(it) },
                 )
             }
         } ?: emptyList()
-        return StatsPayload(json.optString("today"), days, json.optInt("open"), json.optInt("overdue"), habits)
+        return StatsPayload(json.optString("today"), days, json.optInt("open"), json.optInt("overdue"), habits, json.optString("period"))
     }
 
     fun search(base: String, text: String): SearchHit {

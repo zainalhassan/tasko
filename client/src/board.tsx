@@ -4,7 +4,7 @@ import { useReorder, useRowGesture, type Reorder } from "./gestures";
 import { BellIcon, GroupIcon, CalendarIcon, CheckIcon, PriorityIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
 import { onPaint, SWIPE_LABEL, type Band, type SwipeAction } from "./util";
 import { clockLabel, priorityLabel, remindLabel } from "../../shared/schedule.ts";
-import { HabitPartnerAvatars, isChecked, sharedCardProgress } from "./shared-completion";
+import { HabitPartnerAvatars, TaskPartnerAvatars, isChecked, sharedCardProgress } from "./shared-completion";
 
 export const SwipesContext = createContext<{ start: SwipeAction; end: SwipeAction }>({ start: "done", end: "open" });
 
@@ -121,6 +121,7 @@ function SwipeRow({ id, index, done, canComplete, tone, nested, reorder, onCompl
   return (
     <li
       data-rid={id}
+      data-checked={done || undefined}
       className={["swipe", nested ? "nested" : "card", lifted ? "lifted" : "", shift && !lifted ? "shifted" : "", className ?? ""].filter(Boolean).join(" ")}
       style={shift}
     >
@@ -163,12 +164,12 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
   const reminder = task.remindAt ? remindLabel(task.remindAt, task.remindEarly) : null;
   const priority = priorityLabel(task.priority);
   const startsLater = task.startOn != null && task.startOn > day;
-  const status = task.assignee ? `Assigned to ${task.assignee.name}` : sharedCardProgress(task)?.label;
+  const status = task.assignee ? `Assigned to ${task.assignee.name}` : task.doneWhen === "everyone" && checked && !task.done ? "Checked in · waiting for group" : null;
   const priorityTone = task.priority === 3 ? "var(--danger)" : task.priority === 2 ? "var(--today)" : "var(--task)";
   return (
     <SwipeRow id={task.id} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onWontDo}>
       <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
-        {(groupCaption || showGroup) && <span className="group-engraving" role="img" aria-label={`Group: ${task.project?.name ?? "Inbox"}`} title={task.project?.name ?? "Inbox"} style={{ color: tone }}><GroupIcon id={task.project?.icon} size={38} /></span>}
+        {(groupCaption || showGroup) && <span className="visually-hidden">Group: {task.project?.name ?? "Inbox"}</span>}
         <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={checked ? "Remove check" : "Check off"} segments={task.subtasks?.map((step) => step.done)} onToggle={onToggle} />
         <button type="button" className="card-body" onClick={onOpen}>
           <span className="card-text">
@@ -176,8 +177,9 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
               <Strike text={task.title} done={task.done} />
             </span>
             {status && <span className="card-sub">{status}</span>}
-            {(priority || late || startsLater || anytime || reminder) && (
+            {(priority || late || startsLater || anytime || reminder || !!task.subtasks?.length) && (
               <span className="habit-footer">
+                {!!task.subtasks?.length && <span className="card-status">{task.subtasks.filter((step) => step.done).length} / {task.subtasks.length} subtasks</span>}
                 {late && <span className="card-status" style={{ color: "var(--danger)" }}><LateIcon size={12} />Overdue</span>}
                 {startsLater && <span className="card-status"><CalendarIcon size={12} />Starts later</span>}
                 {anytime && <span className="card-status"><InfinityIcon size={12} />Anytime</span>}
@@ -192,6 +194,7 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
               </span>
             )}
           </span>
+          <TaskPartnerAvatars task={task} />
         </button>
       </div>
     </SwipeRow>
@@ -235,7 +238,7 @@ export function HabitCard({ habit, canCheck, groupCaption = false, nested = fals
       className="habit"
     >
       <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
-        {groupCaption && <span className="group-engraving" role="img" aria-label={`Group: ${habit.project?.name ?? "Inbox"}`} title={habit.project?.name ?? "Inbox"} style={{ color: tone }}><GroupIcon id={habit.project?.icon} size={38} /></span>}
+        {groupCaption && <span className="visually-hidden">Group: {habit.project?.name ?? "Inbox"}</span>}
         {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={false} label={checked && !habit.doneToday ? "Checked in, waiting for partners. Remove check-in" : checked ? "Remove check-in" : "Check in"}
           waiting={habit.doneWhen === "everyone" && !habit.doneToday && (checked || !!habit.partners?.some((person) => person.doneToday))} segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
         <button type="button" className="card-body" onClick={onOpen} data-solo={canCheck ? undefined : ""}>
@@ -273,13 +276,13 @@ export function WontDoRow({ task, onRestore }: { task: Task; onRestore: () => vo
   );
 }
 
-export function GroupShell({ band, count, children }: { band: { name: string; color: string | null; icon?: string | null }; count: number; children: ReactNode }) {
+export function GroupShell({ band, count, checked = 0, children }: { band: { name: string; color: string | null; icon?: string | null }; count: number; checked?: number; children: ReactNode }) {
   return (
     <section className="shell">
       <header>
         {band.icon ? <span style={{ color: band.color ?? "var(--faint)", display: "flex" }}><GroupIcon id={band.icon} size={18} /></span> : <i className="bar" style={{ background: band.color ?? "var(--faint)" }} />}
         <span className="shell-name">{band.name}</span>
-        <span className="shell-count">{count}</span>
+        <span className="shell-count" aria-label={`${checked} of ${count} checked`}>{checked} / {count}</span>
       </header>
       {children}
     </section>
@@ -351,7 +354,7 @@ export function TaskBand({
   const open = band.items.filter((face) => !face.task.done).sort((a, b) => a.task.position - b.task.position);
   const finished = band.items.filter((face) => face.task.done);
   return (
-    <GroupShell band={band} count={band.items.length}>
+    <GroupShell band={band} count={band.items.length} checked={band.items.filter((face) => isChecked(face.task)).length}>
       {open.length > 0 && (
         <TaskList
           tasks={open.map((face) => face.task)}
@@ -413,7 +416,7 @@ export function HabitList({ habits, nested, groupCaption, canCheck, canDrag, onT
 
 export function HabitBand({ band, canCheck, canDrag, onToggle, onReorder, onAside, onOpen }: Omit<HabitListProps, "habits" | "nested"> & { band: Band<Habit> }) {
   return (
-    <GroupShell band={band} count={band.items.length}>
+    <GroupShell band={band} count={band.items.length} checked={band.items.filter(isChecked).length}>
       <HabitList habits={band.items} nested canCheck={canCheck} canDrag={canDrag} onToggle={onToggle} onReorder={onReorder} onAside={onAside} onOpen={onOpen} />
     </GroupShell>
   );

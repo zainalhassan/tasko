@@ -806,3 +806,36 @@ test("shared group icons are visible to members but only the owner can change th
   assert.equal((await call(api, `/api/projects/${group.id}`, write(owner, { color: "#31436F" }, "PATCH"))).body.icon, "home");
   assert.equal((await call(api, "/api/projects", write(owner, { name: "Invalid", icon: "invalid" }))).status, 400);
 });
+
+test("progress counts personal activity, computes real streaks and preserves archived history", async () => {
+  const api = app();
+  const today = new Date().toISOString().slice(0, 10);
+  const day = (offset: number) => new Date(Date.parse(`${today}T12:00:00Z`) + offset * 86400000).toISOString().slice(0, 10);
+  const register = async (username: string) => (await call(api, "/api/account", post("", { username, email: `${username}@example.com`, password: "longenough" }))).body.token as string;
+  const owner = await register("progress_owner"), partner = await register("progress_partner");
+  const write = (token: string, body: unknown, method = "POST") => ({ ...post("", body), method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" } });
+  const group = (await call(api, "/api/projects", write(owner, { name: "Together", kind: "task" }))).body;
+  await call(api, `/api/projects/${group.id}/share`, write(owner, { username: "progress_partner" }));
+  const task = (await call(api, "/api/tasks", write(owner, { title: "Check together", projectId: group.id, doneWhen: "everyone" }))).body;
+  const toggled = await call(api, `/api/tasks/${task.id}/toggle`, write(owner, { done: true, today }));
+  assert.equal(toggled.body.done, false);
+  const stats = (token: string, period = "week") => call(api, `/api/stats?today=${today}&period=${period}`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal((await stats(owner)).body.days.at(-1).count, 1);
+  assert.equal((await stats(partner)).body.days.at(-1).count, 0);
+  const habit = (await call(api, "/api/habits", write(owner, { title: "Daily personal streak", repeat: "daily", doneWhen: "everyone" }))).body;
+  await call(api, `/api/habits/${habit.id}/share`, write(owner, { username: "progress_partner" }));
+  for (const offset of [-100, -1, 0, 1]) await call(api, `/api/habits/${habit.id}/toggle`, write(owner, { day: day(offset), done: true }));
+  const current = (await stats(owner)).body.habits.find((entry: { id: string }) => entry.id === habit.id);
+  assert.equal(current.streak, 2);
+  assert.equal(current.best, 2);
+  assert.equal(current.total, 3);
+  assert.equal(current.days.includes(day(1)), false);
+  assert.equal((await stats(partner)).body.habits[0].total, 0);
+  await call(api, `/api/habits/${habit.id}`, write(owner, { archived: true }, "PATCH"));
+  const history = await stats(owner, "all");
+  assert.equal(history.body.period, "all");
+  assert.equal(history.body.days[0].day, day(-100));
+  assert.equal(history.body.habits[0].archived, true);
+  assert.equal(history.body.habits[0].days.includes(day(-100)), true);
+  assert.equal((await stats(owner, "invalid")).status, 400);
+});

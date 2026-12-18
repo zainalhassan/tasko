@@ -405,6 +405,7 @@ export function SettingsPage({
   onArchived: () => void;
   onClose: () => void;
 }) {
+  const [theme, setTheme] = useState(() => localStorage.getItem("tasko.theme") ?? "system");
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [draft, setDraft] = useState(name);
   const root = useRef<HTMLDivElement>(null);
@@ -435,6 +436,10 @@ export function SettingsPage({
         <span>Back</span>
       </button>
       <h1>Settings</h1>
+      <section className="settings-card"><h2>Appearance</h2><label className="field-label" htmlFor="theme">Theme</label><select className="field" id="theme" value={theme} onChange={(event) => {
+        const value = event.target.value; setTheme(value); localStorage.setItem("tasko.theme", value);
+        if (value === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = value;
+      }}><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></section>
       <AccountSettings session={session} onAuth={onAuth} onSignOut={onSignOut} />
       {!session && <section className="settings-card">
         <h2>You</h2>

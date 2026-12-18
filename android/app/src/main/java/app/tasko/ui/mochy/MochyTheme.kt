@@ -8,14 +8,14 @@ import app.tasko.ui.TaskoTheme
 
 /** Layout tokens for motion/card helpers still used by DayHome. */
 data class LayoutTokens(
-    val radiusCard: Dp = 22.dp,
-    val radiusSheet: Dp = 32.dp,
+    val radiusCard: Dp = 12.dp,
+    val radiusSheet: Dp = 24.dp,
     val radiusPill: Dp = 999.dp,
     val radiusDock: Dp = 999.dp,
     val radiusThumb: Dp = 16.dp,
     val checkSize: Dp = 28.dp,
     val dockHeight: Dp = 68.dp,
-    val rowGap: Dp = 10.dp,
+    val rowGap: Dp = 7.dp,
     val pagePad: Dp = 18.dp,
 )
 

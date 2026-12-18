@@ -254,8 +254,8 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(sheet = null, editingTaskId = null, editingHabitId = null, draft = null)
     }
 
-    suspend fun stats(): StatsPayload? = try {
-        withContext(Dispatchers.IO) { Api.stats(base()) }
+    suspend fun stats(period: String = "week"): StatsPayload? = try {
+        withContext(Dispatchers.IO) { Api.stats(base(), period) }
     } catch (error: Exception) {
         if (error is CancellationException) throw error
         null

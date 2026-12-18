@@ -6,16 +6,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import app.tasko.R
 
-val Plex = FontFamily(
-    Font(R.font.dm_sans_regular, FontWeight.Normal),
-    Font(R.font.dm_sans_semibold, FontWeight.SemiBold),
-    Font(R.font.dm_sans_bold, FontWeight.Bold),
-)
-
-val Display = FontFamily(
-    Font(R.font.dm_sans_semibold, FontWeight.SemiBold),
-    Font(R.font.dm_sans_bold, FontWeight.Bold),
-)
+val Plex = FontFamily.Default
+val Display = FontFamily.Default
 
 data class TaskoColors(
     val bg: Color,
@@ -36,39 +28,18 @@ data class TaskoColors(
 )
 
 val TaskoTheme = TaskoColors(
-    bg = Color(0xFF181B21),
-    surface = Color(0xFF22262E),
-    sunken = Color(0xFF1D2128),
-    ink = Color(0xFFE9EAF0),
-    muted = Color(0xFFA2A8B3),
-    faint = Color(0xFF7C8491),
-    line = Color(0x24FFFFFF),
-    accent = Color(0xFF526F97),
-    onAccent = Color(0xFFF9F8FC),
-    danger = Color(0xFFE28B84),
-    today = Color(0xFFE0A878),
-    task = Color(0xFF526F97),
-    onTask = Color(0xFFF8FAFD),
-    habit = Color(0xFF74548C),
-    high = Color(0xFFE28B84),
+    bg = Color(0xFF101824), surface = Color(0xFF172231), sunken = Color(0xFF1D2B3E),
+    ink = Color(0xFFE6EDF7), muted = Color(0xFFACBDD3), faint = Color(0xFF91A6C1), line = Color(0xFF30435C),
+    accent = Color(0xFFA6C9FF), onAccent = Color(0xFF10325C), danger = Color(0xFFFFB4AB),
+    today = Color(0xFFA6C9FF), task = Color(0xFFA6C9FF), onTask = Color(0xFF10325C),
+    habit = Color(0xFFA6C9FF), high = Color(0xFFFFB4AB),
 )
-
 val LightColors = TaskoColors(
-    bg = Color(0xFFFAF7F0),
-    surface = Color(0xFFFFFDF8),
-    sunken = Color(0xFFF1EDE3),
-    ink = Color(0xFF292B31),
-    muted = Color(0xFF666A72),
-    faint = Color(0xFF777B83),
-    line = Color(0xFFE4DED2),
-    accent = Color(0xFF7898BF),
-    onAccent = Color(0xFF263A53),
-    danger = Color(0xFFA9453F),
-    today = Color(0xFFA8623C),
-    task = Color(0xFFB8D3F0),
-    onTask = Color(0xFF293B55),
-    habit = Color(0xFFD8C2EB),
-    high = Color(0xFFA9453F),
+    bg = Color(0xFFF7F9FD), surface = Color.White, sunken = Color(0xFFEDF3FB),
+    ink = Color(0xFF182A40), muted = Color(0xFF53677F), faint = Color(0xFF657991), line = Color(0xFFDCE5F1),
+    accent = Color(0xFF245FAB), onAccent = Color.White, danger = Color(0xFFAD3C38),
+    today = Color(0xFF245FAB), task = Color(0xFF245FAB), onTask = Color.White,
+    habit = Color(0xFF245FAB), high = Color(0xFFAD3C38),
 )
 
 val DarkColors = TaskoTheme

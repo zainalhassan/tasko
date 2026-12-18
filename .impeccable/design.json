@@ -1,0 +1,236 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T00:49:57.140685+00:00",
+  "title": "Design System: Tasko",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "role": "bg",
+        "displayName": "Bg",
+        "canonical": "#f7f9fd",
+        "dark": "#101824"
+      },
+      "surface": {
+        "role": "surface",
+        "displayName": "Surface",
+        "canonical": "#fff",
+        "dark": "#172231"
+      },
+      "sunken": {
+        "role": "sunken",
+        "displayName": "Sunken",
+        "canonical": "#edf3fb",
+        "dark": "#1d2b3e"
+      },
+      "ink": {
+        "role": "ink",
+        "displayName": "Ink",
+        "canonical": "#182a40",
+        "dark": "#e6edf7"
+      },
+      "muted": {
+        "role": "muted",
+        "displayName": "Muted",
+        "canonical": "#53677f",
+        "dark": "#acbdd3"
+      },
+      "faint": {
+        "role": "faint",
+        "displayName": "Faint",
+        "canonical": "#657991",
+        "dark": "#91a6c1"
+      },
+      "line": {
+        "role": "line",
+        "displayName": "Line",
+        "canonical": "#dce5f1",
+        "dark": "#30435c"
+      },
+      "accent": {
+        "role": "accent",
+        "displayName": "Accent",
+        "canonical": "#245fab",
+        "dark": "#a6c9ff"
+      },
+      "on-tone": {
+        "role": "on-tone",
+        "displayName": "On Tone",
+        "canonical": "#fff",
+        "dark": "#10325c"
+      },
+      "danger": {
+        "role": "danger",
+        "displayName": "Danger",
+        "canonical": "#ad3c38",
+        "dark": "#ffb4ab"
+      },
+      "selected": {
+        "role": "selected",
+        "displayName": "Selected",
+        "canonical": "#e4eefc",
+        "dark": "#233e60"
+      },
+      "selected-ink": {
+        "role": "selected-ink",
+        "displayName": "Selected Ink",
+        "canonical": "#164a8c",
+        "dark": "#cfe2ff"
+      },
+      "milestone": {
+        "role": "milestone",
+        "displayName": "Milestone",
+        "canonical": "#fff9e9",
+        "dark": "#30291c"
+      },
+      "milestone-line": {
+        "role": "milestone-line",
+        "displayName": "Milestone Line",
+        "canonical": "#e5c98d",
+        "dark": "#75603c"
+      },
+      "milestone-ink": {
+        "role": "milestone-ink",
+        "displayName": "Milestone Ink",
+        "canonical": "#70521e",
+        "dark": "#f3d69a"
+      },
+      "gold": {
+        "role": "gold",
+        "displayName": "Gold",
+        "canonical": "#8a5f16",
+        "dark": "#edc87c"
+      }
+    },
+    "typographyMeta": {
+      "card-title": {
+        "displayName": "Daily card title",
+        "purpose": "Task and habit titles on web."
+      },
+      "streak": {
+        "displayName": "Personal streak",
+        "purpose": "Right-side habit streak."
+      }
+    },
+    "shadows": [
+      {
+        "name": "lift",
+        "value": "0 12px 36px rgb(25 45 73 / .15)",
+        "purpose": "Raised web overlays."
+      },
+      {
+        "name": "add-action",
+        "value": "0 3px 10px rgb(23 44 73 / .1)",
+        "purpose": "Mobile web add action."
+      }
+    ],
+    "motion": [
+      {
+        "name": "chart-height",
+        "value": "height 220ms ease",
+        "purpose": "Web chart bars; disabled for reduced motion."
+      },
+      {
+        "name": "completion-burst",
+        "value": "520ms",
+        "purpose": "Default web completion burst, skipped for reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "desktop",
+        "value": "800px"
+      },
+      {
+        "name": "wide",
+        "value": "1400px"
+      },
+      {
+        "name": "compact",
+        "value": "360px"
+      }
+    ],
+    "sourceNotes": "Only observed tokens are recorded. No synthesized tonal ramps or undocumented interaction states. Component snippets illustrate web; Android uses native Compose/Material.",
+    "webHeat": {
+      "light": [
+        "#eaf0f8",
+        "#d4e2f8",
+        "#a6c2ea",
+        "#668fcb",
+        "#245fab"
+      ],
+      "dark": [
+        "#203047",
+        "#2c496c",
+        "#416b9d",
+        "#739bce",
+        "#a6c9ff"
+      ]
+    }
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "description": "Implemented web appearance; static documentation preview.",
+      "html": "<button class=\"ds-primary\">Save</button>",
+      "css": ".ds-primary{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;min-height:48px;border:0;border-radius:10px;background:#245fab;color:#fff;font-size:13px;font-weight:600}.ds-primary:focus-visible{outline:2px solid #245fab;outline-offset:3px}",
+      "refersTo": "primary-button"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "description": "Implemented web appearance; static documentation preview.",
+      "html": "<input class=\"ds-field\" aria-label=\"Title\" placeholder=\"Title\">",
+      "css": ".ds-field{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;min-height:48px;border:1px solid #dce5f1;background:#fff;color:#182a40;border-radius:10px;font-size:15px}.ds-field:focus{border-color:#245fab}.ds-field:focus-visible{outline:2px solid #245fab;outline-offset:3px}"
+    },
+    {
+      "name": "Daily habit card",
+      "kind": "card",
+      "description": "Implemented web appearance; static documentation preview.",
+      "html": "<div class=\"ds-card\"><button class=\"ds-check\" aria-label=\"Check in\">\u25cb</button><div><strong>Read a chapter</strong><small>Reminder 20:00</small></div><span class=\"ds-streak\">4</span></div>",
+      "css": ".ds-card{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;display:flex;align-items:center;gap:8px;min-height:72px;box-sizing:border-box;padding:8px 16px 8px 6px;border:1px solid #dce5f1;border-radius:16px;background:#fff;color:#182a40}.ds-card:hover{border-color:#657991}.ds-card strong{font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.018em}.ds-card small{display:block;font-size:11px;color:#53677f;line-height:16px}.ds-check{width:48px;height:48px;border:0;background:none;color:#657991}.ds-check:focus-visible{outline:2px solid #245fab;outline-offset:3px}.ds-streak{margin-left:auto;font-size:18px;font-weight:600;color:#53677f;letter-spacing:-.025em}",
+      "refersTo": "daily-card"
+    },
+    {
+      "name": "Period tabs",
+      "kind": "custom",
+      "description": "Implemented web appearance; static documentation preview.",
+      "html": "<div class=\"ds-tabs\"><button aria-pressed=\"true\">This week</button><button>30 days</button><button>All time</button></div>",
+      "css": ".ds-tabs{display:flex;gap:4px;padding:4px;border-radius:10px;background:#edf3fb}.ds-tabs button{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;flex:1;min-height:40px;border:0;padding:7px 12px;border-radius:7px;background:none;color:#53677f;font-size:12px}.ds-tabs button[aria-pressed=true]{background:#fff;color:#245fab;font-weight:600}.ds-tabs button:focus-visible{outline:2px solid #245fab;outline-offset:3px}"
+    },
+    {
+      "name": "Rail navigation item",
+      "kind": "nav",
+      "description": "Implemented web appearance; static documentation preview.",
+      "html": "<button class=\"ds-nav\" aria-current=\"page\">Tasks</button>",
+      "css": ".ds-nav{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;display:flex;align-items:center;justify-content:center;min-height:64px;padding:10px 0;width:74px;border-radius:12px;border:0;background:#e4eefc;color:#245fab;font-size:10px}.ds-nav:focus-visible{outline:2px solid #245fab;outline-offset:3px}"
+    },
+    {
+      "name": "Progress panel",
+      "kind": "card",
+      "description": "Implemented web appearance; static documentation preview.",
+      "html": "<section class=\"ds-panel\"><h2>Your week</h2><strong>12</strong><small>Tasks checked off</small></section>",
+      "css": ".ds-panel{font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;border:1px solid #dce5f1;border-radius:13px;background:#fff;color:#182a40;padding:17px}.ds-panel h2{margin:0;font-size:14px;font-weight:600}.ds-panel strong{display:block;margin-top:7px;font-size:32px;font-weight:650;letter-spacing:-.025em}.ds-panel small{font-size:11px;color:#53677f}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Clear blue Group workspace",
+    "overview": "Tasko uses the approved Clear blue Group workspace: cool white and blue-tinted surfaces, system sans typography, fine complete card outlines, restrained blue selection, and gold personal-best milestones. The same semantic roles connect native Android and responsive web while controls and navigation follow their platform.",
+    "keyCharacteristics": [
+      "Separate Tasks and Habits with a compact visible week calendar.",
+      "Individual outlined cards under compact group headers.",
+      "Personal progress stays distinct from shared completion."
+    ],
+    "rules": [],
+    "dos": [
+      "Do use 16px web / 16dp Android radii and 72px / 72dp minimum height for daily task and habit cards.",
+      "Do retain platform system fonts and semantic light/dark colors.",
+      "Do show actual personal check-ins, task check-offs, and history-derived milestones."
+    ],
+    "donts": [
+      "Don't infer group completion from a personal check-in.",
+      "Don't use decorative card engravings; the web group engraving is hidden.",
+      "Don't replace native Android navigation with the desktop web rail."
+    ]
+  }
+}

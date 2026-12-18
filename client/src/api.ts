@@ -1,3 +1,12 @@
+export type ProgressPeriod = "week" | "month" | "all";
+export type ProgressData = {
+  period?: ProgressPeriod;
+  today: string;
+  days: { day: string; count: number }[];
+  open: number;
+  overdue: number;
+  habits: { id: string; title: string; archived?: boolean; streak: number; best: number; total: number; days: string[] }[];
+};
 export type GroupKind = "task" | "habit";
 export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; icon?: string | null; mine?: boolean };
 export type Category = { id: string; name: string; color: string };
@@ -241,6 +250,7 @@ export const api = {
   projectShares: (id: string) => request<Actor[]>(`/api/projects/${id}/share`),
   shareProject: (id: string, username: string) => request<Actor[]>(`/api/projects/${id}/share`, send("POST", { username })),
   unshareProject: (id: string, userId: string) => request<void>(`/api/projects/${id}/share/${userId}`, send("DELETE")),
+  stats: (period: ProgressPeriod = "week") => request<ProgressData>(`/api/stats${query({ today: today(), period })}`),
   projects: () => request<Project[]>("/api/projects"),
   createProject: (name: string, kind: GroupKind) => request<Project>("/api/projects", send("POST", { name, kind })),
   updateProject: (id: string, body: { name?: string; color?: string; icon?: string | null }) => request<Project>(`/api/projects/${id}`, send("PATCH", body)),

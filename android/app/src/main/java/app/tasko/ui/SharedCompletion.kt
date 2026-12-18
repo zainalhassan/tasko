@@ -254,3 +254,12 @@ private fun CheckAvatar(
         }
     }
 }
+
+@Composable
+internal fun TaskPartnerAvatars(task: TaskItem, colors: TaskoColors) {
+    if (task.partners.isEmpty()) return
+    Row(Modifier.padding(start = 8.dp).clearAndSetSemantics { contentDescription = task.partners.joinToString(". ") { "${it.name}: ${if (it.doneToday) "checked in" else "pending"}" } }, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        task.partners.take(2).forEach { person -> CheckAvatar(person.name, person.doneToday, colors.accent, colors) }
+        if (task.partners.size > 2) Text("+${task.partners.size - 2}", color = colors.muted, fontFamily = Plex, fontSize = 10.sp)
+    }
+}

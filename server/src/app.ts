@@ -1151,23 +1151,24 @@ export function createApp(db: DatabaseSync) {
     const who = actor(c);
     const today = readDay(c.req.query("today"));
     if (!today) return c.json({ error: "Date is invalid." }, 400);
-    const since = addDays(today, -29);
-    const sinceMs = Date.parse(`${since}T00:00:00Z`);
+    const period = c.req.query("period") ?? "month";
+    if (!["week", "month", "all"].includes(period)) return c.json({ error: "Period is invalid." }, 400);
     const see = seeTask("t", who.id);
-    const doneRows = db
-      .prepare(
-        `SELECT date(done_at / 1000, 'unixepoch') AS day, COUNT(*) AS count
-         FROM tasks t
-         WHERE t.done = 1 AND t.done_at IS NOT NULL AND t.done_at >= ? AND ${see.sql}
-         GROUP BY day`,
-      )
-      .all(sinceMs, ...see.params) as Row[];
+    // A check-off belongs to its actor, even when Everyone is still waiting.
+    // Legacy completed tasks without marks belong to their owner.
+    const doneRows = db.prepare(`
+      SELECT date(COALESCE(tm.done_at, t.done_at) / 1000, 'unixepoch') AS day, COUNT(*) AS count
+      FROM tasks t LEFT JOIN task_marks tm ON tm.task_id = t.id AND tm.user_id = ?
+      WHERE ${see.sql} AND (tm.done_at IS NOT NULL OR
+        (t.owner_id = ? AND t.done = 1 AND t.done_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM task_marks other WHERE other.task_id = t.id)))
+      GROUP BY day ORDER BY day
+    `).all(who.id, ...see.params, who.id) as Row[];
+    const firstHabit = db.prepare("SELECT MIN(day) AS day FROM habit_marks WHERE user_id = ? AND day <= ?").get(who.id, today) as Row;
+    const first = [String(firstHabit.day ?? today), ...doneRows.map((row) => String(row.day)).filter((day) => day <= today)].sort()[0] ?? today;
+    const since = period === "all" ? first < addDays(today, -29) ? first : addDays(today, -29) : addDays(today, -29);
     const days: Array<{ day: string; count: number }> = [];
     const counts = new Map(doneRows.map((row) => [String(row.day), Number(row.count) || 0]));
-    for (let index = 0; index < 30; index += 1) {
-      const day = addDays(since, index);
-      days.push({ day, count: counts.get(day) ?? 0 });
-    }
+    for (let day = since; day <= today; day = addDays(day, 1)) days.push({ day, count: counts.get(day) ?? 0 });
     const open = db
       .prepare(`SELECT COUNT(*) AS count FROM tasks t WHERE t.done = 0 AND t.wont_do = 0 AND ${see.sql}`)
       .get(...see.params) as Row;
@@ -1178,25 +1179,23 @@ export function createApp(db: DatabaseSync) {
       .get(today, ...see.params) as Row;
     const habitSee = seeHabit("habits", who.id);
     const habitRows = db
-      .prepare(`SELECT * FROM (${HABIT_SELECT}) habits WHERE archived = 0 AND ${habitSee.sql} ORDER BY position, title COLLATE NOCASE`)
+      .prepare(`SELECT * FROM (${HABIT_SELECT}) habits WHERE ${habitSee.sql} ORDER BY position, title COLLATE NOCASE`)
       .all(today, who.id, ...habitSee.params) as Row[];
     const weekStart = addDays(today, -83);
     const habits = habitRows.map((row) => {
       const habit = mapHabit(row);
-      const marks = db
-        .prepare("SELECT day FROM habit_marks WHERE habit_id = ? AND user_id = ? AND day >= ? AND day <= ? ORDER BY day")
-        .all(habit.id, who.id, weekStart, today) as Row[];
+      const marks = db.prepare("SELECT day FROM habit_marks WHERE habit_id = ? AND user_id = ? AND day <= ? ORDER BY day")
+        .all(habit.id, who.id, today) as Row[];
+      const allDays = marks.map((mark) => String(mark.day));
       return {
-        id: habit.id,
-        title: habit.title,
-        streak: habit.streak,
-        best: habit.best,
-        total: habit.total,
-        days: marks.map((mark) => String(mark.day)),
+        id: habit.id, title: habit.title, archived: habit.archived,
+        ...habitStats(habit.repeat, allDays, today),
+        days: allDays.filter((day) => day >= (period === "all" ? since : weekStart)),
       };
     });
     return c.json({
       today,
+      period,
       days,
       open: Number(open.count) || 0,
       overdue: Number(overdue.count) || 0,

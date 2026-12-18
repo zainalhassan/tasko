@@ -104,3 +104,10 @@ export const GroupIcon = ({ id, ...props }: IconProps & { id?: string | null }) 
 ) : (
   <Glyph {...props} path="M10,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8l-2,-2z" />
 );
+
+function OutlineIcon({ path, size = 22 }: IconProps & { path: string }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
+}
+export const ProgressIcon = (props: IconProps) => <OutlineIcon {...props} path="M4 20V10M10 20V4M16 20v-8M22 20H2" />;
+export const SettingsIcon = (props: IconProps) => <OutlineIcon {...props} path="M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" />;
+export const SunIcon = (props: IconProps) => <OutlineIcon {...props} path="M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" />;
