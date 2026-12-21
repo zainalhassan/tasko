@@ -1,7 +1,9 @@
 package app.tasko.ui
 
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -18,6 +20,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +54,22 @@ import androidx.compose.ui.window.PopupProperties
 private const val EnterDuration = 220
 private const val ExitDuration = 160
 
+internal val LocalSheetReady = androidx.compose.runtime.staticCompositionLocalOf { false }
+internal val LocalSheetDismiss = androidx.compose.runtime.staticCompositionLocalOf<suspend () -> Unit> { {} }
+
+@Composable
+internal fun FocusSheetInput(requester: androidx.compose.ui.focus.FocusRequester, enabled: Boolean = true) {
+    val ready = LocalSheetReady.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(ready, enabled) {
+        if (ready && enabled) {
+            androidx.compose.runtime.withFrameNanos { }
+            requester.requestFocus()
+            keyboard?.show()
+        }
+    }
+}
+
 private fun Modifier.ignoreInputWhileClosing(open: Boolean): Modifier {
     if (open) return this
     return clearAndSetSemantics { invisibleToUser() }.pointerInput(Unit) {
@@ -61,6 +81,12 @@ private fun Modifier.ignoreInputWhileClosing(open: Boolean): Modifier {
 
 @Composable
 internal fun Reveal(open: Boolean, content: @Composable () -> Unit) {
+    // The capture editor owns one size transition; nested disclosures must not
+    // animate independently and compete for the keyboard-constrained space.
+    if (LocalCaptureChoice.current != null) {
+        if (open) Column { content() }
+        return
+    }
     val reduce = prefersReducedMotion()
     AnimatedVisibility(
         visible = open,
@@ -68,6 +94,14 @@ internal fun Reveal(open: Boolean, content: @Composable () -> Unit) {
         enter = if (reduce) fadeIn(snap()) else expandVertically(tween(EnterDuration, easing = FastOutSlowInEasing)) + fadeIn(tween(EnterDuration)),
         exit = if (reduce) fadeOut(snap()) else shrinkVertically(tween(ExitDuration, easing = FastOutSlowInEasing)) + fadeOut(tween(ExitDuration)),
     ) { Column { content() } }
+}
+
+@Composable
+internal fun CaptureReveal(open: Boolean, content: @Composable () -> Unit) {
+    val reduce = prefersReducedMotion()
+    Column(Modifier.animateContentSize(animationSpec = if (reduce) snap() else tween(220, easing = FastOutSlowInEasing))) {
+        if (open) content()
+    }
 }
 
 @Composable
@@ -152,8 +186,21 @@ internal fun <T : Any> AnimatedSheet(
         LaunchedEffect(item != null) {
             if (item == null) focus.clearFocus(force = true)
         }
-        Column(Modifier.ignoreInputWhileClosing(item != null)) {
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalSheetReady provides (item != null && state.currentValue == androidx.compose.material3.SheetValue.Expanded),
+            LocalSheetDismiss provides {
+                kotlinx.coroutines.coroutineScope {
+                    launch { state.hide() }
+                    focus.clearFocus(force = true)
+                    keyboard?.hide()
+                }
+                onDismiss()
+            },
+        ) {
+        Column(Modifier.imePadding().navigationBarsPadding().ignoreInputWhileClosing(item != null)) {
             content(shown)
+        }
         }
     }
 }

@@ -162,7 +162,7 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
   const priority = priorityLabel(task.priority);
   const startsLater = task.startOn != null && task.startOn > day;
   const status = task.assignee ? `Assigned to ${task.assignee.name}` : task.doneWhen === "everyone" && checked && !task.done ? "Waiting for group" : null;
-  return <SwipeRow id={task.id} time={task.remindAt} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onWontDo} className={expanded ? "expanded" : undefined}>
+  return <SwipeRow id={task.id} time={task.remindAt} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onWontDo} className={`task${late ? " late" : ""}${expanded ? " expanded" : ""}`}>
     <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
       <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} waiting={task.doneWhen === "everyone" && checked && !task.done} label={checked ? "Remove check" : "Check off"} segments={task.subtasks?.map(isChecked)} onToggle={onToggle} />
 

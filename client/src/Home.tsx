@@ -468,7 +468,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           {empty}
           {!archive && habitDay.length > 1 && <p className="hold-hint">Hold to reorder</p>}
           {groupHabits ? (
-            <div className="habit-group-columns">{bands.map((band) => (
+            <div className="work-group-columns">{bands.map((band) => (
               <HabitBand key={band.id} band={band} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
             ))}</div>
           ) : (
@@ -508,7 +508,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               </button>
             </h2>
           ) : title && <BoardSectionHeading key={String(showAnytime)} title={title} count={tasks.length} animateCount={allowReorder} />}
-          {collapsible ? <Disclosure open={expanded}><div className="accordion-body">{rows}</div></Disclosure> : <div className="task-group-columns">{rows}</div>}
+          {collapsible ? <Disclosure open={expanded}><div className="accordion-body">{rows}</div></Disclosure> : <div className="work-group-columns">{rows}</div>}
         </section>
       );
     }

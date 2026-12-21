@@ -1,9 +1,14 @@
 package app.tasko.ui
 
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -11,14 +16,20 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.zIndex
+import sh.calvin.reorderable.ReorderableColumn
+import sh.calvin.reorderable.ReorderableItem
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import java.util.UUID
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,50 +66,84 @@ internal fun InlineTaskDetails(task: TaskItem, colors: TaskoColors, tone: Color,
     var draft by rememberSaveable(task.id) { mutableStateOf("") }
     var editing by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
     var name by rememberSaveable(task.id) { mutableStateOf("") }
-    var menu by remember { mutableStateOf<String?>(null) }
+    val typingHost = LocalInlineTyping.current
+    var rows by remember(task.id) { mutableStateOf(task.subtasks) }
+    LaunchedEffect(task.subtasks) { rows = task.subtasks }
+    val view = LocalView.current
     Column(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, bottom = 10.dp)) {
         if (!task.notes.isNullOrBlank()) Text(task.notes, color = colors.muted, fontFamily = Plex, fontSize = 12.sp, lineHeight = 18.sp)
         if (task.subtasks.isNotEmpty()) {
             val count = task.subtasks.count { it.checked }
             androidx.compose.material3.LinearProgressIndicator(progress = { count.toFloat() / task.subtasks.size }, color = tone, trackColor = tone.copy(alpha = 0.18f), modifier = Modifier.fillMaxWidth().height(3.dp).semantics { contentDescription = "$count of ${task.subtasks.size} subtasks complete" })
-            task.subtasks.forEachIndexed { index, step ->
+            ReorderableColumn(
+                list = rows,
+                onSettle = { from, to ->
+                    if (from != to) {
+                        rows = rows.toMutableList().apply { add(to, removeAt(from)) }
+                        model?.reorderSubtasks(task.id, rows.map { it.id })
+                    }
+                },
+                onMove = { view.pulse(android.view.HapticFeedbackConstants.CLOCK_TICK) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { index, step, dragging ->
                 key(step.id) {
+                    ReorderableItem {
+                    SubtaskSwipeDelete(colors, enabled = model != null && pending == null && !dragging,
+                        modifier = Modifier.zIndex(if (dragging) 1f else 0f),
+                        onDelete = {
+                            if (editing == step.id) editing = null
+                            rows = rows.filterNot { it.id == step.id }
+                            model?.removeSubtask(task.id, step.id)
+                        }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         CheckBox(step.checked, tone, onPaint(tone), label = step.title, enabled = pending == null && model != null) {
                             pending = step.id
                             scope.launch { try { message = model?.toggleTask(step.id) } finally { pending = null } }
                         }
-                        Text(step.title, color = androidx.compose.ui.graphics.lerp(tone, colors.ink, 0.45f), fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Box {
-                            IconButton(enabled = model != null && pending == null, onClick = { menu = step.id }) {
-                                Icon(MoreMark, "Options for ${step.title}", tint = colors.muted, modifier = Modifier.size(16.dp))
-                            }
-                            DropdownMenu(expanded = menu == step.id, onDismissRequest = { menu = null }) {
-                                DropdownMenuItem(text = { Text("Rename") }, onClick = { name = step.title; editing = step.id; menu = null })
-                                listOf(-1 to "Move up", 1 to "Move down").forEach { (offset, label) ->
-                                    DropdownMenuItem(text = { Text(label) }, enabled = index + offset in task.subtasks.indices, onClick = {
-                                        val ids = task.subtasks.map { it.id }.toMutableList()
-                                        ids.add(index + offset, ids.removeAt(index))
-                                        model?.reorderSubtasks(task.id, ids)
-                                        menu = null
-                                    })
-                                }
-                                DropdownMenuItem(text = { Text("Remove") }, onClick = { model?.removeSubtask(task.id, step.id); menu = null })
-                            }
+                        Text(step.title, color = androidx.compose.ui.graphics.lerp(tone, colors.ink, 0.45f), fontFamily = Plex, fontSize = 13.sp,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                .clickable(enabled = model != null && pending == null, role = Role.Button, onClickLabel = "Edit ${step.title}") {
+                                    if (typingHost != null) typingHost(InlineTypingSession(task.title, "Subtask name", "Save", step.title, {}, { title ->
+                                        model?.renameSubtask(task.id, step.id, title)
+                                        true
+                                    })) else { name = step.title; editing = step.id }
+                                }.semantics {
+                                    customActions = buildList {
+                                        listOf(-1 to "Move up", 1 to "Move down").forEach { (offset, label) ->
+                                            if (model != null && index + offset in rows.indices) add(CustomAccessibilityAction(label) {
+                                                val ids = rows.map { it.id }.toMutableList()
+                                                ids.add(index + offset, ids.removeAt(index))
+                                                model.reorderSubtasks(task.id, ids)
+                                                true
+                                            })
+                                        }
+                                        if (model != null) add(CustomAccessibilityAction("Delete subtask") { model.removeSubtask(task.id, step.id); true })
+                                    }
+                                }.padding(vertical = 14.dp))
+                        Box(Modifier.size(48.dp).longPressDraggableHandle(
+                            enabled = model != null && pending == null && rows.size > 1,
+                            onDragStarted = { view.pulse(android.view.HapticFeedbackConstants.LONG_PRESS) },
+                            onDragStopped = { view.pulse(android.view.HapticFeedbackConstants.CONFIRM) },
+                        ).semantics { contentDescription = "Hold to reorder ${step.title}" }, contentAlignment = Alignment.Center) {
+                            Icon(GripMark, null, tint = colors.muted, modifier = Modifier.size(18.dp))
                         }
                     }
-                    if (editing == step.id) SubtaskEntry(name, { name = it }, "Subtask name", "Save", colors, tone) {
-                        model?.renameSubtask(task.id, step.id, name.trim())
+                    }
+                    }
+                    if (editing == step.id) SubtaskEntry(name, { name = it }, "Subtask name", "Save", task.title, colors, tone) { title ->
+                        model?.renameSubtask(task.id, step.id, title)
                         editing = null
+                        true
                     }
                 }
             }
         }
-        if (model != null) SubtaskEntry(draft, { draft = it }, "Add a subtask", "Add", colors, tone) {
-            if (model.addSubtask(task.id, UUID.randomUUID().toString(), draft.trim())) {
+        if (model != null) SubtaskEntry(draft, { draft = it }, "Add a subtask", "Add", task.title, colors, tone) { title ->
+            if (model.addSubtask(task.id, UUID.randomUUID().toString(), title)) {
                 draft = ""
                 message = null
-            } else message = "Couldn't add this subtask. Try again."
+                true
+            } else { message = "Couldn't add this subtask. Try again."; false }
         }
         if (message != null) Text(message!!, color = colors.danger, fontFamily = Plex, fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -108,21 +153,94 @@ internal fun InlineTaskDetails(task: TaskItem, colors: TaskoColors, tone: Color,
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SubtaskEntry(value: String, onChange: (String) -> Unit, label: String, action: String, colors: TaskoColors, tone: Color, submit: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun SubtaskSwipeDelete(colors: TaskoColors, enabled: Boolean, modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(positionalThreshold = { width -> width * 0.45f })
+    val delete by rememberUpdatedState(onDelete)
+    val view = LocalView.current
+    LaunchedEffect(state.currentValue) {
+        if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
+            view.pulse(android.view.HapticFeedbackConstants.CONFIRM)
+            delete()
+        }
+    }
+    SwipeToDismissBox(state = state, modifier = modifier,
+        enableDismissFromStartToEnd = false, enableDismissFromEndToStart = enabled, gesturesEnabled = enabled,
+        backgroundContent = {
+            if (state.targetValue != SwipeToDismissBoxValue.Settled || state.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                Box(Modifier.fillMaxSize().background(colors.danger.copy(alpha = 0.15f)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterEnd) {
+                    Text("Delete", color = colors.danger, fontFamily = Plex, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }) {
+        Box(Modifier.fillMaxWidth().background(colors.card)) { content() }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SubtaskEntry(value: String, onChange: (String) -> Unit, label: String, action: String, parentTitle: String, colors: TaskoColors, tone: Color, submit: (String) -> Boolean) {
+    val host = LocalInlineTyping.current
+    val latestSubmit = rememberUpdatedState(submit)
+    val latestChange = rememberUpdatedState(onChange)
+    if (host != null) {
+        val shape = RoundedCornerShape(14.dp)
+        val ink = androidx.compose.ui.graphics.lerp(tone, colors.ink, 0.35f)
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp).heightIn(min = 60.dp)
+            .clip(shape).background(Brush.horizontalGradient(listOf(
+                androidx.compose.ui.graphics.lerp(colors.card, tone, 0.12f),
+                androidx.compose.ui.graphics.lerp(colors.card, tone, 0.03f),
+            ))).border(1.dp, tone.copy(alpha = 0.24f), shape)
+            .clickable(role = Role.Button, onClickLabel = label) {
+                host(InlineTypingSession(parentTitle, label, action, value,
+                    { latestChange.value(it) }, { latestSubmit.value(it) }))
+            }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(28.dp).offset(x = 3.dp, y = 3.dp).background(tone.copy(alpha = 0.20f), RoundedCornerShape(9.dp)))
+                Box(Modifier.size(28.dp).offset(x = (-2).dp, y = (-2).dp).background(ink, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                    Icon(AddStepMark, null, tint = onPaint(ink), modifier = Modifier.size(17.dp))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(if (action == "Save") "Edit subtask" else if (value.isNotBlank()) "Continue subtask" else "Add subtask", color = ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                if (value.isNotBlank()) Text(value, color = colors.muted, fontFamily = Plex, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
+                val stroke = 1.7.dp.toPx()
+                drawLine(ink, androidx.compose.ui.geometry.Offset(size.width * 0.2f, size.height * 0.5f), androidx.compose.ui.geometry.Offset(size.width * 0.8f, size.height * 0.5f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(ink, androidx.compose.ui.geometry.Offset(size.width * 0.55f, size.height * 0.25f), androidx.compose.ui.geometry.Offset(size.width * 0.8f, size.height * 0.5f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(ink, androidx.compose.ui.geometry.Offset(size.width * 0.55f, size.height * 0.75f), androidx.compose.ui.geometry.Offset(size.width * 0.8f, size.height * 0.5f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
+        return
+    }
+    val requester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val keyboardHeight = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(focused, keyboardHeight, value) {
+        if (focused) {
+            androidx.compose.runtime.withFrameNanos { }
+            requester.bringIntoView()
+        }
+    }
+    fun save() {
+        if (value.isNotBlank()) submit(value.trim())
+    }
+    Row(Modifier.fillMaxWidth().bringIntoViewRequester(requester).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(value, { if (it.length <= 200) onChange(it) }, singleLine = true,
-            modifier = Modifier.weight(1f).semantics { contentDescription = label },
+            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label },
             textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 14.sp),
-            cursorBrush = SolidColor(tone), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (value.isNotBlank()) submit() }),
+            cursorBrush = SolidColor(tone),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { save() }),
             decorationBox = { inner ->
-                Box(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(8.dp)).padding(10.dp)) {
+                Box(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(8.dp)).padding(12.dp)) {
                     if (value.isEmpty()) Text(label, color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
                     inner()
                 }
             })
-        TextButton(enabled = value.isNotBlank(), onClick = submit) { Text(action, color = if (value.isBlank()) colors.muted else androidx.compose.ui.graphics.lerp(tone, colors.ink, 0.35f)) }
+        TextButton(enabled = value.isNotBlank(), onClick = { save() }) { Text(action, color = if (value.isBlank()) colors.muted else tone) }
     }
 }
 

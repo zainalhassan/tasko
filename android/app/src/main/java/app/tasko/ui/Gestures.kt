@@ -37,8 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
+private val lastPulse = java.util.WeakHashMap<View, Long>()
+
 internal fun View.pulse(kind: Int = HapticFeedbackConstants.CONTEXT_CLICK) {
-    isHapticFeedbackEnabled = true
+    val now = android.os.SystemClock.uptimeMillis()
+    if (now - (lastPulse[this] ?: 0L) < 70L) return
+    lastPulse[this] = now
     val resolved = if (Build.VERSION.SDK_INT < 30 && (kind == HapticFeedbackConstants.CONFIRM || kind == HapticFeedbackConstants.REJECT)) {
         HapticFeedbackConstants.LONG_PRESS
     } else {

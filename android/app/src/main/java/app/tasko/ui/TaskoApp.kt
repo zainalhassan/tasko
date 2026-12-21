@@ -18,7 +18,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,7 +51,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDatePickerState
@@ -962,8 +960,12 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
 
 @Composable
 internal fun PrimaryButton(text: String, colors: TaskoColors, onClick: () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
     Box(
-        modifier = Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(colors.accent).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(colors.accent).clickable(onClick = {
+            view.pulse(android.view.HapticFeedbackConstants.CONFIRM)
+            onClick()
+        }),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = colors.onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold)

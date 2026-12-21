@@ -55,6 +55,12 @@ Build and install in place without losing anything on the phone:
 
 It backs up the app's files and preferences to `backups/`, then runs `adb install -r`. An in-place install keeps the saved server address, the account token, and any queued offline changes as long as the package name and the debug signing key stay the same, which they do for every local build. Never run `adb uninstall` or clear the app's data to install a build; that is what erases it. Raise `versionCode` in `android/app/build.gradle.kts` for each new build, because Android refuses to install an older code over a newer one.
 
+### Subtasks and quick capture
+
+New Android tasks default to **No date**. The Add sheet keeps date and group controls above a compact options toolbar.
+
+Expand a task card and select **Add subtask** to type in the bar above the keyboard. Tap an existing subtask's name to edit, hold its six-dot handle to reorder, or swipe left to delete. Closing the keyboard closes the typing bar; unfinished new-subtask text remains available to continue. The calendar and progress area remain fixed.
+
 ### Home-screen widget
 
 Add the **Today** widget. It is a real App Widget (`TaskoWidgetProvider`, a list service, and `WidgetClickReceiver`), medium by default (4×2) and resizable.
