@@ -98,7 +98,7 @@ class WidgetAddActivity : ComponentActivity() {
                         .clickable(remember { MutableInteractionSource() }, null) {}
                         .padding(horizontal = 20.dp, vertical = 18.dp),
                 ) {
-                    CaptureHeading(if (habit) "New habit" else "New task", habit, colors) { finish() }
+                    CaptureHeading(if (habit) "New habit" else "New task", colors, onClose = { finish() })
                     BasicTextField(
                         title,
                         { title = it.replace("\n", "") },

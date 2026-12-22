@@ -165,7 +165,15 @@ fun TaskoApp() {
     }
     val dark = usesDarkTheme(themeMode, androidx.compose.foundation.isSystemInDarkTheme())
     val baseColors = if (dark) DarkColors else LightColors
-    val colors = if (model.state.screen == "habits") baseColors.copy(accent = baseColors.habit, today = baseColors.habit) else baseColors
+    val reduceMotion = prefersReducedMotion()
+    val modeAccent = androidx.compose.runtime.key(dark) {
+        androidx.compose.animation.animateColorAsState(
+            targetValue = if (model.state.screen == "habits") baseColors.habit else baseColors.task,
+            animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else TaskoMotion.Change, easing = TaskoMotion.Ease),
+            label = "workspace accent",
+        ).value
+    }
+    val colors = baseColors.copy(accent = modeAccent, today = modeAccent)
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = colors.accent,
         onPrimary = colors.onAccent,

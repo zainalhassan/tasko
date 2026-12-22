@@ -5,7 +5,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -51,8 +51,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
-private const val EnterDuration = 300
-private const val ExitDuration = 220
+internal object TaskoMotion {
+    const val Feedback = 140
+    const val Change = 240
+    const val Enter = 340
+    const val Exit = 220
+    val Ease = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+}
 
 internal val LocalSheetReady = androidx.compose.runtime.staticCompositionLocalOf { false }
 internal val LocalSheetDismiss = androidx.compose.runtime.staticCompositionLocalOf<suspend () -> Unit> { {} }
@@ -91,15 +96,15 @@ internal fun Reveal(open: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = open,
         modifier = Modifier.ignoreInputWhileClosing(open),
-        enter = if (reduce) fadeIn(snap()) else expandVertically(tween(EnterDuration, easing = FastOutSlowInEasing)) + fadeIn(tween(EnterDuration)),
-        exit = if (reduce) fadeOut(snap()) else shrinkVertically(tween(ExitDuration, easing = FastOutSlowInEasing)) + fadeOut(tween(ExitDuration)),
+        enter = if (reduce) fadeIn(snap()) else expandVertically(tween(TaskoMotion.Enter, easing = TaskoMotion.Ease)) + fadeIn(tween(TaskoMotion.Enter)),
+        exit = if (reduce) fadeOut(snap()) else shrinkVertically(tween(TaskoMotion.Exit, easing = TaskoMotion.Ease)) + fadeOut(tween(TaskoMotion.Exit)),
     ) { Column { content() } }
 }
 
 @Composable
 internal fun CaptureReveal(open: Boolean, content: @Composable () -> Unit) {
     val reduce = prefersReducedMotion()
-    Column(Modifier.animateContentSize(animationSpec = if (reduce) snap() else tween(220, easing = FastOutSlowInEasing))) {
+    Column(Modifier.animateContentSize(animationSpec = if (reduce) snap() else tween(TaskoMotion.Change, easing = TaskoMotion.Ease))) {
         if (open) content()
     }
 }
@@ -107,7 +112,7 @@ internal fun CaptureReveal(open: Boolean, content: @Composable () -> Unit) {
 @Composable
 internal fun DisclosureArrow(open: Boolean, colors: TaskoColors, modifier: Modifier = Modifier) {
     val reduce = prefersReducedMotion()
-    val rotation by animateFloatAsState(if (open) 90f else 0f, tween(if (reduce) 0 else ExitDuration), label = "disclosure arrow")
+    val rotation by animateFloatAsState(if (open) 90f else 0f, tween(if (reduce) 0 else TaskoMotion.Exit), label = "disclosure arrow")
     Text("›", color = colors.faint, fontFamily = Plex, fontSize = 18.sp, modifier = modifier.rotate(rotation))
 }
 
@@ -128,10 +133,10 @@ internal fun AnimatedMenu(open: Boolean, alignEnd: Boolean = false, onDismiss: (
         AnimatedVisibility(
             visibleState = visibility,
             modifier = Modifier.ignoreInputWhileClosing(open),
-            enter = if (reduce) fadeIn(snap()) else fadeIn(tween(EnterDuration)) +
-                scaleIn(tween(EnterDuration, easing = FastOutSlowInEasing), initialScale = 0.96f, transformOrigin = origin),
-            exit = if (reduce) fadeOut(snap()) else fadeOut(tween(ExitDuration)) +
-                scaleOut(tween(ExitDuration, easing = FastOutSlowInEasing), targetScale = 0.96f, transformOrigin = origin),
+            enter = if (reduce) fadeIn(snap()) else fadeIn(tween(TaskoMotion.Enter)) +
+                scaleIn(tween(TaskoMotion.Enter, easing = TaskoMotion.Ease), initialScale = 0.96f, transformOrigin = origin),
+            exit = if (reduce) fadeOut(snap()) else fadeOut(tween(TaskoMotion.Exit)) +
+                scaleOut(tween(TaskoMotion.Exit, easing = TaskoMotion.Ease), targetScale = 0.96f, transformOrigin = origin),
         ) { content() }
     }
 }
@@ -143,10 +148,10 @@ internal fun AnimatedPage(open: Boolean, onClose: () -> Unit, content: @Composab
     AnimatedVisibility(
         visible = open,
         modifier = Modifier.fillMaxSize().ignoreInputWhileClosing(open),
-        enter = if (reduce) fadeIn(snap()) else fadeIn(tween(EnterDuration)) +
-            slideInHorizontally(tween(EnterDuration, easing = FastOutSlowInEasing)) { it / 8 },
-        exit = if (reduce) fadeOut(snap()) else fadeOut(tween(ExitDuration)) +
-            slideOutHorizontally(tween(ExitDuration, easing = FastOutSlowInEasing)) { it / 8 },
+        enter = if (reduce) fadeIn(snap()) else fadeIn(tween(TaskoMotion.Enter)) +
+            slideInHorizontally(tween(TaskoMotion.Enter, easing = TaskoMotion.Ease)) { it / 8 },
+        exit = if (reduce) fadeOut(snap()) else fadeOut(tween(TaskoMotion.Exit)) +
+            slideOutHorizontally(tween(TaskoMotion.Exit, easing = TaskoMotion.Ease)) { it / 8 },
     ) { content() }
 }
 
@@ -176,7 +181,7 @@ internal fun <T : Any> AnimatedSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
-        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.30f),
+        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.12f),
         containerColor = colors.surface,
         tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),

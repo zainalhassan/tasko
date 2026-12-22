@@ -33,16 +33,11 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
     val payload = data
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().edgeBack(onBack = onBack)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("Back", color = colors.accent, fontFamily = Plex) }
-                Spacer(Modifier.weight(1f)); Icon(ProgressMark, null, tint = colors.muted, modifier = Modifier.size(21.dp))
-            }
-            Text("Your progress", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, letterSpacing = (-0.9).sp)
-            Text("Small steps. A week of progress.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 16.dp))
-            Row(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(10.dp)).padding(3.dp)) {
+            ScreenHeading("Your progress", null, colors, "Back", onBack, horizontalPadding = 0.dp)
+            Row(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(28.dp)).padding(4.dp)) {
                 listOf("week" to "This week", "month" to "30 days", "all" to "All time").forEach { (id, label) ->
-                    TextButton(onClick = { period = id }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).background(if (period == id) colors.surface else Color.Transparent, RoundedCornerShape(8.dp)).semantics { selected = period == id }) {
-                        Text(label, color = if (period == id) colors.accent else colors.muted, fontFamily = Plex, fontSize = 12.sp)
+                    TextButton(onClick = { period = id }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).background(if (period == id) colors.ink else Color.Transparent, RoundedCornerShape(24.dp)).semantics { selected = period == id }) {
+                        Text(label, color = if (period == id) colors.bg else colors.muted, fontFamily = Plex, fontSize = 12.sp)
                     }
                 }
             }

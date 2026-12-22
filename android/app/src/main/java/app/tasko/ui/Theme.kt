@@ -2,6 +2,7 @@ package app.tasko.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -49,10 +50,23 @@ val LightColors = TaskoColors(
     habit = Color(0xFF705393), high = Color(0xFFAE403C),
 )
 
-internal fun TaskoColors.actionBrush(): Brush = Brush.horizontalGradient(
-    if (ink.red < 0.5f) listOf(Color(0xFFF1DAD7), Color(0xFFE6E0EF), Color(0xFFDCE3F2))
+private fun TaskoColors.baseTints(): List<Color> {
+    val palette = if (ink.red < 0.5f) listOf(Color(0xFFF1DAD7), Color(0xFFE6E0EF), Color(0xFFDCE3F2))
     else listOf(Color(0xFF34292D), Color(0xFF2D2938), Color(0xFF242C3A))
-)
+    return palette.map { lerp(it, accent, if (ink.red < 0.5f) 0.035f else 0.045f) }
+}
+
+internal fun TaskoColors.actionBrush(): Brush = Brush.horizontalGradient(baseTints())
+
+internal fun TaskoColors.captureBrush(): Brush {
+    val stops = baseTints()
+    return Brush.verticalGradient(listOf(surface, lerp(surface, stops[0], 0.38f), stops[2]))
+}
+
+internal fun TaskoColors.canvasBrush(): Brush {
+    val bottom = if (ink.red < 0.5f) lerp(bg, baseTints()[1], 0.26f) else bg
+    return Brush.verticalGradient(0f to bg, 0.72f to bg, 1f to bottom)
+}
 
 val DarkColors = TaskoTheme
 

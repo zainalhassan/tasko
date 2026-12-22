@@ -56,6 +56,7 @@ internal fun View.pulse(kind: Int = HapticFeedbackConstants.CONTEXT_CLICK) {
 internal fun Modifier.calendarPull(
     enabled: Boolean = true,
     monthOpen: Boolean,
+    bottomAnchored: Boolean = false,
     onOpen: () -> Unit,
     onClose: () -> Unit,
 ): Modifier {
@@ -66,7 +67,7 @@ internal fun Modifier.calendarPull(
     val view = LocalView.current
     val density = LocalDensity.current
     val distance = with(density) { 48.dp.toPx() }
-    return pointerInput(monthOpen) {
+    return pointerInput(monthOpen, bottomAnchored) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val tracker = VelocityTracker()
@@ -91,13 +92,15 @@ internal fun Modifier.calendarPull(
                 if (locked) change.consume()
             }
             if (!locked) return@awaitEachGesture
-            val velocity = tracker.calculateVelocity().y
+            val direction = if (bottomAnchored) -1f else 1f
+            val velocity = tracker.calculateVelocity().y * direction
+            val travel = totalY * direction
             when {
-                !expanded.value && (totalY >= distance || (velocity >= 900f && totalY > slop)) -> {
+                !expanded.value && (travel >= distance || (velocity >= 900f && travel > slop)) -> {
                     view.pulse()
                     open.value()
                 }
-                expanded.value && (totalY <= -distance || (velocity <= -900f && totalY < -slop)) -> {
+                expanded.value && (travel <= -distance || (velocity <= -900f && travel < -slop)) -> {
                     view.pulse()
                     close.value()
                 }
@@ -266,7 +269,7 @@ internal fun SwipeCard(
         else -> ""
     }
     val resting = state.targetValue == SwipeToDismissBoxValue.Settled && state.currentValue == SwipeToDismissBoxValue.Settled
-    val shape = RoundedCornerShape(if (nested) 0.dp else 16.dp)
+    val shape = RoundedCornerShape(if (nested) 0.dp else 18.dp)
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = gesturesEnabled && allowed(startAction),
