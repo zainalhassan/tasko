@@ -839,3 +839,73 @@ test("progress counts personal activity, computes real streaks and preserves arc
   assert.equal(history.body.habits[0].days.includes(day(-100)), true);
   assert.equal((await stats(owner, "invalid")).status, 400);
 });
+
+test("twice-daily habits persist partial check-ins and count only complete days", async () => {
+  const db = openDatabase(":memory:");
+  const api = createApp(db);
+  const date = "2026-12-11";
+  const created = await call(api, "/api/habits", post("", { title: "Brush teeth", repeat: "daily:2" }));
+  assert.equal(created.status, 201);
+  const id = created.body.id;
+  const path = `/api/habits/${id}/toggle`;
+  const check = async (extra = {}) => (await call(api, path, post(path, { day: date, ...extra }))).body;
+  const first = await check();
+  assert.equal(first.countToday, 1);
+  assert.equal(first.doneToday, false);
+  assert.equal(first.streak, 0);
+  assert.equal(first.total, 0);
+  assert.equal(db.prepare("SELECT count FROM habit_marks WHERE habit_id = ?").get(id)?.count, 1);
+  assert.equal((await call(api, `/api/habits?today=${date}&status=open`)).body.some((habit: { id: string }) => habit.id === id), true);
+  assert.deepEqual((await call(api, `/api/habits/${id}/marks`)).body, { days: [], counts: { [date]: 1 } });
+  assert.equal((await call(api, `/api/stats?today=${date}`)).body.habits[0].total, 0);
+  const second = await check();
+  assert.equal(second.countToday, 2);
+  assert.equal(second.doneToday, true);
+  assert.equal(second.checkedByMe, true);
+  assert.equal(second.streak, 1);
+  assert.equal(second.total, 1);
+  assert.deepEqual((await call(api, `/api/habits/${id}/marks`)).body.days, [date]);
+  assert.equal((await call(api, `/api/stats?today=${date}`)).body.habits[0].total, 1);
+  assert.equal((await call(api, `/api/habits?today=2026-12-12&status=open`)).body[0].countToday, 0);
+  assert.equal((await call(api, path, post(path, { day: date, count: 3 }))).status, 400);
+  assert.equal((await call(api, path, post(path, { day: date, count: 0.5 }))).status, 400);
+  const cleared = await check();
+  assert.equal(cleared.countToday, 0);
+  assert.equal(cleared.doneToday, false);
+  assert.equal(cleared.total, 0);
+  // An explicit count makes Undo and retries restore the exact progress.
+  assert.equal((await check({ count: 1 })).countToday, 1);
+  assert.equal((await check({ count: 1 })).countToday, 1);
+  assert.equal((await check({ done: true })).countToday, 2);
+  assert.equal((await check({ done: false })).countToday, 0);
+});
+
+test("twice-daily history survives export and import, including partial days", async () => {
+  const api = app();
+  const habit = (await call(api, "/api/habits", post("", { title: "Brush teeth", repeat: "daily:2" }))).body;
+  await call(api, `/api/habits/${habit.id}/toggle`, post("", { day: "2026-12-10", count: 2 }));
+  await call(api, `/api/habits/${habit.id}/toggle`, post("", { day: "2026-12-11", count: 1 }));
+  const exported = (await call(api, "/api/export")).body;
+  const restored = app();
+  assert.equal((await call(restored, "/api/import", post("", exported))).status, 200);
+  assert.deepEqual((await call(restored, `/api/habits/${habit.id}/marks`)).body, {
+    days: ["2026-12-10"], counts: { "2026-12-10": 2, "2026-12-11": 1 },
+  });
+});
+
+test("twice-daily shared habits require both check-ins from every participant", async () => {
+  const api = app();
+  const register = async (username: string) => (await call(api, "/api/account", post("", { username, email: `${username}@example.com`, password: "longenough" }))).body.token as string;
+  const owner = await register("brush_owner"), partner = await register("brush_partner");
+  const write = (token: string, body: object): RequestInit => ({ ...post("", body), headers: { "content-type": "application/json", authorization: `Bearer ${token}` } });
+  const habit = (await call(api, "/api/habits", write(owner, { title: "Brush teeth", repeat: "daily:2", doneWhen: "everyone" }))).body;
+  await call(api, `/api/habits/${habit.id}/share`, write(owner, { username: "brush_partner" }));
+  const toggle = (token: string, count: number) => call(api, `/api/habits/${habit.id}/toggle`, write(token, { day: "2026-12-11", count }));
+  assert.equal((await toggle(owner, 1)).body.checkedByMe, false);
+  assert.equal((await toggle(owner, 2)).body.doneToday, false);
+  const partialPartner = (await toggle(partner, 1)).body;
+  assert.equal(partialPartner.doneToday, false);
+  assert.equal(partialPartner.partners[0].doneToday, true);
+  assert.equal((await toggle(partner, 2)).body.doneToday, true);
+  assert.equal((await toggle(owner, 0)).body.doneToday, false);
+});

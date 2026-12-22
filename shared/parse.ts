@@ -137,6 +137,7 @@ function collect(head: string, hits: Hit[], today: string, groups: string[]) {
     if (end > start) hits.push({ start, end, field, rank, role, apply });
   };
   const patterns: Array<{ re: RegExp; field: MarkField; rank: number; apply: (match: RegExpExecArray, draft: Work) => void }> = [
+    { re: /\b(?:twice\s+(?:(?:a|per|each)\s+day|daily)|2\s+times\s+(?:a|per)\s+day)\b/gi, field: "repeat", rank: 6, apply: (_match, draft) => setRepeat(draft, "daily:2", true) },
     { re: /\b(?:every\s+single\s+day|every\s+day|each\s+day|everyday|every\s+morning|every\s+evening|every\s+night|daily)\b/gi, field: "repeat", rank: 4, apply: (_match, draft) => setRepeat(draft, "daily", true) },
     { re: /\b(?:every\s+weekday|each\s+weekday|weekdays|every\s+workday|on\s+weekdays)\b/gi, field: "repeat", rank: 4, apply: (_match, draft) => setRepeat(draft, "weekdays", true) },
     { re: new RegExp(`\\bevery\\s+(${DAY}(?:\\s*(?:,|and|&)\\s*${DAY})*)\\b`, "gi"), field: "repeat", rank: 5, apply: (match, draft) => setRepeat(draft, daysRule(match[1]), true) },

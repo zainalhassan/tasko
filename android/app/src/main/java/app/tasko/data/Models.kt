@@ -84,13 +84,19 @@ data class HabitItem(
     val partners: List<Partner> = emptyList(),
     val checkedByMe: Boolean? = null,
     val icon: String? = null,
+    val countToday: Int = 0,
 ) {
+    val dailyTarget get() = if (repeat == "daily:2") 2 else 1
+    val progressCount get() = if (checked) dailyTarget else countToday.coerceIn(0, dailyTarget)
     val checked get() = if (doneWhen == "anyone") doneToday else checkedByMe ?: doneToday
+
+    fun withCount(count: Int) = withCheck(count >= dailyTarget).copy(countToday = count)
 
     fun withCheck(value: Boolean): HabitItem {
         val before = checkedByMe ?: checked
         val change = (if (value) 1 else 0) - (if (before) 1 else 0)
         return copy(
+            countToday = if (value) dailyTarget else 0,
             doneToday = value && (doneWhen != "everyone" || partners.all { it.doneToday }),
             checkedByMe = value,
             partners = if (doneWhen == "anyone" && !value) partners.map { it.copy(doneToday = false) } else partners,
@@ -114,6 +120,8 @@ data class WidgetTask(
 
 data class WidgetHabit(
     val id: String,
+    val countToday: Int = 0,
+    val dailyTarget: Int = 1,
     val title: String,
     val done: Boolean,
     val project: String,

@@ -35,10 +35,12 @@ class WidgetClickReceiver : BroadcastReceiver() {
             "habit" -> {
                 val id = intent.getStringExtra(EXTRA_ID) ?: return
                 val done = intent.getBooleanExtra(EXTRA_DONE, false)
+                val target = intent.getIntExtra(EXTRA_TARGET, 1)
+                val count = intent.getIntExtra(EXTRA_COUNT, if (done) target else 0)
                 val pending = goAsync()
                 Thread {
                     try {
-                        WidgetActions.toggleHabit(context, id, done)
+                        WidgetActions.toggleHabit(context, id, done, count, target)
                     } finally {
                         pending.finish()
                     }
@@ -53,5 +55,7 @@ class WidgetClickReceiver : BroadcastReceiver() {
         const val EXTRA_ID = "id"
         const val EXTRA_TAB = "tab"
         const val EXTRA_DONE = "done"
+        const val EXTRA_COUNT = "count"
+        const val EXTRA_TARGET = "target"
     }
 }

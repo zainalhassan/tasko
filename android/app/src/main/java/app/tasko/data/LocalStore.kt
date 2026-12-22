@@ -167,6 +167,12 @@ object LocalStore {
         save(context, board.copy(habits = board.habits.put(), rosterHabits = board.rosterHabits.put()))
     }
 
+    fun markHabitCount(context: Context, id: String, count: Int) {
+        val board = load(context) ?: return
+        fun List<HabitItem>.mark() = map { if (it.id == id) it.withCount(count) else it }
+        save(context, board.copy(habits = board.habits.mark(), rosterHabits = board.rosterHabits.mark()))
+    }
+
     fun markHabit(context: Context, id: String, done: Boolean) {
         val board = load(context) ?: return
         fun List<HabitItem>.mark() = map { if (it.id == id) it.withCheck(done) else it }
@@ -196,6 +202,8 @@ object LocalStore {
         }
         val habits = board.rosterHabits.filter { occursOn(it.repeat, date) }.map { habit ->
             WidgetHabit(
+                countToday = if (date == LocalDate.now().toString()) habit.progressCount else 0,
+                dailyTarget = habit.dailyTarget,
                 id = habit.id,
                 title = habit.title,
                 done = habit.checked && date == LocalDate.now().toString(),
@@ -248,7 +256,7 @@ object LocalStore {
                 doneWhen = text(body, "doneWhen"),
                 icon = text(body, "icon"), setIcon = body.has("icon"),
             )
-            "toggleHabit" -> Api.toggleHabit(base, body.getString("id"), body.getString("day"), body.getBoolean("done"))
+            "toggleHabit" -> Api.toggleHabit(base, body.getString("id"), body.getString("day"), if (body.has("done")) body.getBoolean("done") else null, if (body.has("count")) body.getInt("count") else null)
             "deleteHabit" -> Api.deleteHabit(base, body.getString("id"))
             "archiveHabit" -> Api.archiveHabit(base, body.getString("id"), body.getBoolean("archived"))
             "orderHabits" -> {

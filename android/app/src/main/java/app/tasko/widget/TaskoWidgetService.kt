@@ -142,10 +142,12 @@ class TaskoWidgetService : RemoteViewsService() {
                             .putExtra(WidgetClickReceiver.EXTRA_DONE, row.item.done),
                     )
                 }
-                is Row.Habit -> rowView(row.item.title, row.item.done, false, context.getColor(R.color.widget_habit), row.item.project, false).apply {
+                is Row.Habit -> rowView(row.item.title, row.item.done, false, context.getColor(R.color.widget_habit), row.item.project, false, fraction = if (row.item.dailyTarget > 1) row.item.countToday.toFloat() / row.item.dailyTarget else null).apply {
                     setOnClickFillInIntent(
                         R.id.row_root,
                         Intent()
+                            .putExtra(WidgetClickReceiver.EXTRA_COUNT, row.item.countToday)
+                            .putExtra(WidgetClickReceiver.EXTRA_TARGET, row.item.dailyTarget)
                             .putExtra(WidgetClickReceiver.EXTRA_KIND, "habit")
                             .putExtra(WidgetClickReceiver.EXTRA_ID, row.item.id)
                             .putExtra(WidgetClickReceiver.EXTRA_DONE, row.item.done),
@@ -154,7 +156,7 @@ class TaskoWidgetService : RemoteViewsService() {
             }
         }
 
-        private fun rowView(title: String, done: Boolean, task: Boolean, tone: Int, meta: String, late: Boolean, steps: List<Boolean> = emptyList()): RemoteViews {
+        private fun rowView(title: String, done: Boolean, task: Boolean, tone: Int, meta: String, late: Boolean, steps: List<Boolean> = emptyList(), fraction: Float? = null): RemoteViews {
             val struck = SpannableString(title).apply {
                 if (task && done) setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
@@ -164,10 +166,26 @@ class TaskoWidgetService : RemoteViewsService() {
                     setImageViewBitmap(R.id.row_progress, progressRing(steps, tone))
                     setContentDescription(R.id.row_progress, "${steps.count { it }} of ${steps.size} subtasks complete")
                 }
+                setImageViewResource(R.id.row_ring, R.drawable.widget_check_ring)
+                setContentDescription(R.id.row_ring, "")
                 setViewVisibility(R.id.row_ring, if (done) View.GONE else View.VISIBLE)
                 setViewVisibility(R.id.row_done_task, if (done && task) View.VISIBLE else View.GONE)
                 setViewVisibility(R.id.row_done_habit, if (done && !task) View.VISIBLE else View.GONE)
                 if (!done) setInt(R.id.row_ring, "setColorFilter", tone)
+                if (fraction != null && fraction > 0f && fraction < 1f) {
+                    val density = context.resources.displayMetrics.density
+                    val size = (32 * density).roundToInt()
+                    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bitmap)
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tone }
+                    val bounds = RectF(5f * density, 5f * density, 27f * density, 27f * density)
+                    canvas.drawArc(bounds, -90f, 360f * fraction, true, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 2f * density
+                    canvas.drawOval(bounds, paint)
+                    setImageViewBitmap(R.id.row_ring, bitmap)
+                    setContentDescription(R.id.row_ring, "1 of 2 check-ins")
+                }
                 setTextViewText(R.id.row_title, struck)
                 setTextColor(R.id.row_title, context.getColor(if (done) R.color.widget_muted else R.color.widget_ink))
                 if (meta.isBlank()) {

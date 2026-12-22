@@ -133,7 +133,7 @@ export function iso(year: number, month: number, day: number): string {
 export function normalizeRepeat(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim().toLowerCase();
-  if (text === "daily" || text === "weekdays") return text;
+  if (text === "daily" || text === "daily:2" || text === "weekdays") return text;
   const monthly = /^monthly:(\d{1,2})$/.exec(text);
   if (monthly) {
     const day = Number(monthly[1]);
@@ -150,8 +150,13 @@ export function normalizeRepeat(value: unknown): string | null {
   return `days:${list.join(",")}`;
 }
 
+export function habitTarget(repeat: string | null): number {
+  return repeat === "daily:2" ? 2 : 1;
+}
+
 export function repeatLabel(repeat: string | null): string {
   const rule = normalizeRepeat(repeat ?? "") ?? "daily";
+  if (rule === "daily:2") return "Twice a day";
   if (rule === "daily") return "Every day";
   if (rule === "weekdays") return "Weekdays";
   if (rule.startsWith("monthly:")) return "Every month";
@@ -176,7 +181,7 @@ export function priorityLabel(priority: number): string | null {
 
 export function occursOn(repeat: string | null, day: string): boolean {
   const rule = normalizeRepeat(repeat ?? "") ?? "daily";
-  if (rule === "daily") return true;
+  if (rule === "daily" || rule === "daily:2") return true;
   const current = weekday(day);
   if (rule === "weekdays") return current >= 1 && current <= 5;
   if (rule.startsWith("days:")) return rule.slice(5).split(",").map(Number).includes(current);
@@ -192,7 +197,7 @@ export function occursOn(repeat: string | null, day: string): boolean {
 
 export function nextAfter(repeat: string, from: string): string {
   const rule = normalizeRepeat(repeat) ?? "daily";
-  if (rule === "daily") return addDays(from, 1);
+  if (rule === "daily" || rule === "daily:2") return addDays(from, 1);
   if (rule === "weekdays" || rule.startsWith("days:")) {
     const allowed = rule === "weekdays" ? new Set([1, 2, 3, 4, 5]) : new Set(rule.slice(5).split(",").map(Number));
     let cursor = addDays(from, 1);
@@ -228,7 +233,7 @@ export function daysOf(repeat: string | null): number[] {
   if (!repeat) return [];
   const rule = normalizeRepeat(repeat);
   if (!rule) return [];
-  if (rule === "daily") return [0, 1, 2, 3, 4, 5, 6];
+  if (rule === "daily" || rule === "daily:2") return [0, 1, 2, 3, 4, 5, 6];
   if (rule === "weekdays") return [1, 2, 3, 4, 5];
   if (rule.startsWith("days:")) return rule.slice(5).split(",").map(Number);
   return [];

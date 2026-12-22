@@ -6,7 +6,7 @@ import type { Habit, Task } from "./api";
 import { useReorder, useRowGesture, type Reorder } from "./gestures";
 import { GroupIcon, CheckIcon, PriorityIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
 import { onPaint, SWIPE_LABEL, type Band, type SwipeAction } from "./util";
-import { clockLabel, priorityLabel } from "../../shared/schedule.ts";
+import { clockLabel, habitTarget, priorityLabel } from "../../shared/schedule.ts";
 import { HabitPartnerAvatars, TaskPartnerAvatars, isChecked, sharedCardProgress } from "./shared-completion";
 
 export const SwipesContext = createContext<{ start: SwipeAction; end: SwipeAction }>({ start: "done", end: "open" });
@@ -38,8 +38,8 @@ export function SectionMark({ label, tone }: { label: string; tone?: string }) {
   );
 }
 
-function Check({ done, tone, onTone, label, burst, segments = [], progressLabel = "subtasks complete", waiting = false, onToggle }: {
-  waiting?: boolean; done: boolean; tone: string; onTone: string; label: string; burst: boolean; segments?: boolean[]; progressLabel?: string; onToggle: () => void;
+function Check({ done, tone, onTone, label, burst, segments = [], progressLabel = "subtasks complete", waiting = false, fraction, onToggle }: {
+  fraction?: number; waiting?: boolean; done: boolean; tone: string; onTone: string; label: string; burst: boolean; segments?: boolean[]; progressLabel?: string; onToggle: () => void;
 }) {
   const total = segments.length;
   const completed = segments.filter(Boolean).length;
@@ -50,9 +50,10 @@ function Check({ done, tone, onTone, label, burst, segments = [], progressLabel 
       type="button"
       className={burst ? "check burst" : "check"}
       data-waiting={waiting || undefined}
+      data-partial={(fraction !== undefined && fraction > 0 && fraction < 1) || undefined}
       aria-pressed={done}
       aria-label={total ? `${label}, ${completed} of ${total} ${progressLabel}` : label}
-      style={{ ["--tone" as string]: tone, ["--on" as string]: onTone }}
+      style={{ ["--tone" as string]: tone, ["--on" as string]: onTone, ["--fill" as string]: `${(fraction ?? 0) * 100}%` }}
       onClick={onToggle}
     >
       <span className="ring" />
@@ -206,17 +207,20 @@ export function HabitCard({ habit, canCheck, groupCaption = false, nested = fals
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const checked = isChecked(habit), burst = useJustCompleted(checked, 760);
+  const target = habitTarget(habit.repeat);
+  const count = habit.countToday ?? (checked ? target : 0);
   const gold = habit.streak > 0 && habit.streak >= habit.best;
   const tone = habit.project?.color ?? FALLBACK_HABIT;
   const progress = canCheck ? sharedCardProgress(habit) : null;
   const priority = priorityLabel(habit.priority);
   return <SwipeRow id={habit.id} time={habit.remindAt} index={index} done={checked} canComplete={canCheck} tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onAside} asideLabel="Mute reminder" className={`habit${expanded ? " expanded" : ""}`}>
     <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
-      {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={checked ? "Remove check-in" : "Check in"} waiting={habit.doneWhen === "everyone" && checked && !habit.doneToday} segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
+      {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={target > 1 ? `${checked ? "Clear check-ins" : "Check in"}, ${count} of ${target} today` : checked ? "Remove check-in" : "Check in"} fraction={target > 1 ? count / target : undefined} waiting={habit.doneWhen === "everyone" && checked && !habit.doneToday} segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
 
       <button type="button" className="card-body" aria-expanded={expanded} aria-controls={`habit-inline-${habit.id}-${detailsId}`} onClick={() => setExpanded(value => !value)} onKeyDown={event => { if (event.key === "Escape") setExpanded(false); }}>
         <span className="card-text"><span className="card-title">{habit.title}</span><span className="habit-footer">
           {!nested && <span className="card-status meta-group">{habit.icon ? <HabitIcon id={habit.icon} /> : <GroupIcon id={habit.project?.icon} size={11} />}{habit.project?.name ?? "Inbox"}</span>}
+          {target > 1 && <span className="card-status">{count}/{target} today</span>}
           {habit.doneWhen === "everyone" && checked && !habit.doneToday && <span className="card-status">Waiting</span>}
         </span></span>
       </button>

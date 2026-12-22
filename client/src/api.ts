@@ -84,6 +84,7 @@ export type Habit = SharedCheck & {
   id: string;
   title: string;
   doneToday: boolean;
+  countToday: number;
   priority: Priority;
   notes: string | null;
   repeat: string | null;
@@ -291,9 +292,9 @@ export const api = {
   unshareHabit: (id: string, userId: string) => request<void>(`/api/habits/${encodeURIComponent(id)}/share/${encodeURIComponent(userId)}`, send("DELETE")),
   updateHabit: (id: string, body: ItemBody) => request<Habit>(`/api/habits/${id}`, send("PATCH", body)),
   archiveHabit: (id: string, archived: boolean) => request<Habit>(`/api/habits/${id}`, send("PATCH", { archived })),
-  habitMarks: (id: string) => request<{ days: string[] }>(`/api/habits/${id}/marks`),
+  habitMarks: (id: string) => request<{ days: string[]; counts: Record<string, number> }>(`/api/habits/${id}/marks`),
   habitPartnerAvatar: (habitId: string, partnerId: string, signal: AbortSignal) =>
     request<{ avatar: string }>(`/api/habits/${encodeURIComponent(habitId)}/partners/${encodeURIComponent(partnerId)}/avatar`, { signal }),
-  toggleHabit: (id: string, day = today(), done?: boolean) => request<Habit>(`/api/habits/${id}/toggle`, send("POST", { day, done })),
+  toggleHabit: (id: string, day = today(), done?: boolean, count?: number) => request<Habit>(`/api/habits/${id}/toggle`, send("POST", { day, done, count })),
   deleteHabit: (id: string) => request<void>(`/api/habits/${id}`, send("DELETE")),
 };

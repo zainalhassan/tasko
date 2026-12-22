@@ -232,6 +232,7 @@ export function Composer({
             <input className="field" type="date" aria-label="Pick a date" value={dueOn ?? ""} onChange={(event) => keep({ date: event.target.value || null, kind: "task" }, ["date"])} />
             <p className="chooser-label">Repeat</p>
             <div className="pills">
+              <button type="button" className="pill" aria-pressed={schedule === "daily:2"} onClick={() => keep({ repeat: "daily:2", kind: "habit", date: null }, ["repeat", "date"])}>Twice a day</button>
               <button type="button" className="pill" aria-pressed={schedule === "daily"} onClick={() => keep({ repeat: "daily", kind: "habit", date: null }, ["repeat", "date"])}>Every day</button>
               <button type="button" className="pill" aria-pressed={schedule === "weekdays"} onClick={() => keep({ repeat: "weekdays", kind: "habit", date: null }, ["repeat", "date"])}>Weekdays</button>
               <button type="button" className="pill" aria-pressed={Boolean(schedule?.startsWith("monthly:"))} onClick={() => keep({ repeat: `monthly:${Number((dueOn ?? day).slice(8))}`, kind }, ["repeat"])}>Every month</button>

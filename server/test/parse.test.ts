@@ -123,3 +123,15 @@ test("a counted interval repeats from its start date", () => {
   assert.equal(nextAfter("every:1:year:2024-02-29", "2024-02-29"), "2025-02-28");
   assert.equal(parse("gym every 0 days", { today }).repeat, null);
 });
+
+test("twice a day becomes a daily habit with two check-ins", () => {
+  for (const phrase of ["twice a day", "twice daily", "2 times per day"]) {
+    const draft = parse(`brush teeth ${phrase}`, { today, prefer: "task" });
+    assert.equal(draft.title, "brush teeth");
+    assert.equal(draft.kind, "habit");
+    assert.equal(draft.repeat, "daily:2");
+    assert.equal(repeatLabel(draft.repeat), "Twice a day");
+    assert.equal(occursOn(draft.repeat, "2026-12-12"), true);
+    assert.equal(nextAfter(draft.repeat!, today), "2026-12-12");
+  }
+});

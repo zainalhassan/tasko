@@ -34,6 +34,7 @@ export type Habit = {
   id: string;
   title: string;
   doneToday: boolean;
+  countToday: number;
   doneWhen: DoneWhen;
   checkedByMe: boolean;
   icon: string | null;
@@ -203,6 +204,7 @@ export function openDatabase(file: string): DatabaseSync {
   ensureOwner(db, "tasks");
   ensureOwner(db, "habits");
   ensureMarks(db);
+  ensureColumn(db, "habit_marks", "count", "count INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "tasks", "priority", "priority INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "tasks", "notes", "notes TEXT");
   ensureColumn(db, "tasks", "repeat", "repeat TEXT");
@@ -369,7 +371,7 @@ function ensureUsers(db: DatabaseSync) {
   db.exec("PRAGMA foreign_keys = ON");
 }
 
-function ensureColumn(db: DatabaseSync, table: "tasks" | "habits", name: string, definition: string) {
+function ensureColumn(db: DatabaseSync, table: "tasks" | "habits" | "habit_marks", name: string, definition: string) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
   if (columns.some((column) => column.name === name)) return;
   db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);

@@ -19,14 +19,14 @@ object WidgetActions {
         })
     }
 
-    fun toggleHabit(context: Context, id: String, done: Boolean) {
+    fun toggleHabit(context: Context, id: String, done: Boolean, count: Int = if (done) 1 else 0, target: Int = 1) {
         val day = Api.deviceToday()
-        val next = !done
+        val next = if (done) 0 else (count + 1).coerceAtMost(target)
         run(context, {
-            Api.toggleHabit(Prefs.baseUrl(context), id, day, next)
+            Api.toggleHabit(Prefs.baseUrl(context), id, day, count = next)
         }, {
-            LocalStore.enqueue(context, "toggleHabit", JSONObject().put("id", id).put("day", day).put("done", next))
-            LocalStore.markHabit(context, id, next)
+            LocalStore.enqueue(context, "toggleHabit", JSONObject().put("id", id).put("day", day).put("count", next))
+            LocalStore.markHabitCount(context, id, next)
         })
     }
 

@@ -1,3 +1,4 @@
+import { habitTarget } from "../../shared/schedule.ts";
 import { CardRefreshContext } from "./InlineDetails";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccountMode } from "./Account";
@@ -253,19 +254,22 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     await reload();
   }
 
-  async function toggleHabit(habit: Habit, announce = true) {
-    const checked = !isChecked(habit);
+  async function toggleHabit(habit: Habit, announce = true, restoreCount?: number) {
+    const target = habitTarget(habit.repeat);
+    const previous = habit.countToday ?? (isChecked(habit) ? target : 0);
+    const count = restoreCount ?? (isChecked(habit) ? 0 : Math.min(target, previous + 1));
+    const checked = count >= target;
     const flip = (item: Habit) => {
       if (item.id !== habit.id) return item;
       const { done, ...progress } = completionAfterCheck(item, checked);
       const change = Number(checked) - Number(item.checkedByMe ?? isChecked(item));
-      return { ...item, ...progress, doneToday: done, streak: Math.max(0, item.streak + change), total: Math.max(0, item.total + change) };
+      return { ...item, ...progress, countToday: count, doneToday: done, streak: Math.max(0, item.streak + change), total: Math.max(0, item.total + change) };
     };
     if (habit.archived) setArchived((current) => current.map(flip));
     else setHabits((current) => current.map(flip));
     try {
-      const saved = await api.toggleHabit(habit.id, day, checked);
-      if (announce) say(checked ? "Checked in" : "Check-in removed", { label: "Undo", run: () => void toggleHabit(saved, false) });
+      const saved = await api.toggleHabit(habit.id, day, undefined, count);
+      if (announce) say(count === 0 ? "Check-in removed" : target > 1 ? `${count} of ${target} check-ins` : "Checked in", { label: "Undo", run: () => void toggleHabit(saved, false, previous) });
     } catch (reason) {
       say(failure(reason));
     }

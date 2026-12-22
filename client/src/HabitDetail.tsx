@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, readSession, today, type Habit } from "./api";
-import { addDays, iso, occursOn, remindLabel, weekday } from "../../shared/schedule.ts";
+import { addDays, habitTarget, iso, occursOn, remindLabel, weekday } from "../../shared/schedule.ts";
 import { HabitIcon } from "./icons";
 import { SharedPanel } from "./shared-completion";
 
@@ -19,6 +19,8 @@ export function HabitDetail({
 }) {
   const day = today();
   const [month, setMonth] = useState(day.slice(0, 7));
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const target = habitTarget(habit.repeat);
   const [marks, setMarks] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -35,24 +37,27 @@ export function HabitDetail({
   useEffect(() => {
     let cancel = false;
     api.habitMarks(habit.id).then((result) => {
-      if (!cancel) setMarks(result.days);
+      if (!cancel) { setMarks(result.days); setCounts(result.counts); }
     }).catch((reason) => {
       if (!cancel) setMessage(reason instanceof Error ? reason.message : "Can't reach Tasko.");
     });
     return () => {
       cancel = true;
     };
-  }, [habit.id, habit.total, habit.doneToday]);
+  }, [habit.id, habit.total, habit.doneToday, habit.countToday, habit.repeat]);
 
   async function toggle(date: string) {
     if (date > day) return;
-    const next = marked.has(date) ? marks.filter((item) => item !== date) : [...marks, date].sort();
+    const count = (counts[date] ?? 0) >= target ? 0 : (counts[date] ?? 0) + 1;
+    const next = count >= target ? [...marks.filter((item) => item !== date), date].sort() : marks.filter((item) => item !== date);
     setMarks(next);
+    setCounts({ ...counts, [date]: count });
     try {
-      await api.toggleHabit(habit.id, date, !marked.has(date));
+      await api.toggleHabit(habit.id, date, undefined, count);
       onChanged();
     } catch (reason) {
       setMarks(marks);
+      setCounts(counts);
       setMessage(reason instanceof Error ? reason.message : "Can't reach Tasko.");
     }
   }
@@ -163,9 +168,9 @@ export function HabitDetail({
               key={date}
               type="button"
               disabled={!inside || future}
-              className={[inside ? "" : "outside", done ? "marked" : "", missed ? "missed" : "", date === day ? "today" : ""].filter(Boolean).join(" ")}
+              className={[inside ? "" : "outside", done ? "marked" : counts[date] ? "partial" : "", missed ? "missed" : "", date === day ? "today" : ""].filter(Boolean).join(" ")}
               aria-pressed={done}
-              aria-label={date}
+              aria-label={target > 1 ? `${date}: ${counts[date] ?? 0} of ${target} check-ins` : date}
               onClick={() => void toggle(date)}
             >
               {Number(date.slice(8))}

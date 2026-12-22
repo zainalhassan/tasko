@@ -1,6 +1,7 @@
 package app.tasko.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -34,18 +35,23 @@ data class TaskoColors(
 )
 
 val TaskoTheme = TaskoColors(
-    bg = Color.Black, surface = Color(0xFF0E1117), sunken = Color(0xFF161B24),
-    ink = Color(0xFFEEF3FC), muted = Color(0xFF9AA9BF), faint = Color(0xFF9AA9BF), line = Color(0xFF252E3C),
-    accent = Color(0xFF9BBAFF), onAccent = Color(0xFF101724), danger = Color(0xFFFFADA4),
-    today = Color(0xFF9BBAFF), task = Color(0xFF9BBAFF), onTask = Color(0xFF101724),
-    habit = Color(0xFFFFB17E), high = Color(0xFFFFADA4),
+    bg = Color.Black, surface = Color(0xFF141416), card = Color(0xFF19191C), sunken = Color(0xFF232326),
+    ink = Color(0xFFF7F6F4), muted = Color(0xFFB8B6BE), faint = Color(0xFFA6A4AC), line = Color(0xFF323237),
+    accent = Color(0xFFF4F1ED), onAccent = Color(0xFF171619), danger = Color(0xFFFFADA4),
+    today = Color(0xFFF4F1ED), task = Color(0xFFF4F1ED), onTask = Color(0xFF171619),
+    habit = Color(0xFFD3BBF4), high = Color(0xFFFFADA4),
 )
 val LightColors = TaskoColors(
-    bg = Color.White, surface = Color.White, card = Color(0xFFEBF1F8), sunken = Color(0xFFF2F6FC),
-    ink = Color(0xFF19283E), muted = Color(0xFF617088), faint = Color(0xFF617088), line = Color(0xFFE4EAF3),
-    accent = Color(0xFF265FE5), onAccent = Color.White, danger = Color(0xFFB74738),
-    today = Color(0xFF265FE5), task = Color(0xFF265FE5), onTask = Color.White,
-    habit = Color(0xFFBA5011), high = Color(0xFFB74738),
+    bg = Color(0xFFFAF9F8), surface = Color.White, card = Color(0xFFF1F0EF), sunken = Color(0xFFEDEBEF),
+    ink = Color(0xFF19181B), muted = Color(0xFF605D66), faint = Color(0xFF716E76), line = Color(0xFFE0DDE1),
+    accent = Color(0xFF242227), onAccent = Color.White, danger = Color(0xFFAE403C),
+    today = Color(0xFF242227), task = Color(0xFF242227), onTask = Color.White,
+    habit = Color(0xFF705393), high = Color(0xFFAE403C),
+)
+
+internal fun TaskoColors.actionBrush(): Brush = Brush.horizontalGradient(
+    if (ink.red < 0.5f) listOf(Color(0xFFF1DAD7), Color(0xFFE6E0EF), Color(0xFFDCE3F2))
+    else listOf(Color(0xFF34292D), Color(0xFF2D2938), Color(0xFF242C3A))
 )
 
 val DarkColors = TaskoTheme

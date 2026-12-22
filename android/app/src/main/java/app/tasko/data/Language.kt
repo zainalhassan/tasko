@@ -113,6 +113,7 @@ private fun collect(head: String, today: String, groups: List<String>): List<Hit
         if (end > start) hits.add(Hit(start, end, field, rank, role, apply))
     }
     val patterns = listOf(
+        Regex("\\b(?:twice\\s+(?:(?:a|per|each)\\s+day|daily)|2\\s+times\\s+(?:a|per)\\s+day)\\b", RegexOption.IGNORE_CASE) to Pair("repeat", 6),
         Regex("\\b(?:every\\s+single\\s+day|every\\s+day|each\\s+day|everyday|every\\s+morning|every\\s+evening|every\\s+night|daily)\\b", RegexOption.IGNORE_CASE) to Pair("repeat", 4),
         Regex("\\b(?:every\\s+weekday|each\\s+weekday|weekdays|on\\s+weekdays)\\b", RegexOption.IGNORE_CASE) to Pair("repeat", 4),
         Regex("\\bevery\\s+(\\d+)\\s+(day|week|month|year)s?\\b", RegexOption.IGNORE_CASE) to Pair("repeat", 5),
@@ -146,6 +147,7 @@ private fun collect(head: String, today: String, groups: List<String>): List<Hit
                         if (interval != null) setRepeat(draft, interval, false)
                         else {
                             val rule = when {
+                                match.value.contains("twice", true) || match.value.contains("times", true) -> "daily:2"
                                 match.value.contains("weekday", true) -> "weekdays"
                                 match.groupValues.getOrNull(1)?.isNotBlank() == true && DAY_INDEX.keys.any { match.value.contains(it, true) } -> daysRule(match.groupValues[1])
                                 else -> "daily"

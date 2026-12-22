@@ -146,6 +146,11 @@ object Api {
         JSONObject(request(base, "GET", "/api/habits/${encode(habitId)}/partners/${encode(partnerId)}/avatar", token = token))
             .optStringOrNull("avatar")
 
+    fun habitCounts(base: String, id: String): Map<String, Int> {
+        val counts = JSONObject(request(base, "GET", "/api/habits/${encode(id)}/marks")).getJSONObject("counts")
+        return counts.keys().asSequence().associateWith { counts.getInt(it) }
+    }
+
     fun habitMarks(base: String, id: String): List<String> {
         val days = JSONObject(request(base, "GET", "/api/habits/${encode(id)}/marks")).getJSONArray("days")
         return List(days.length()) { days.getString(it) }
@@ -301,8 +306,9 @@ object Api {
     fun archiveHabit(base: String, id: String, archived: Boolean): HabitItem =
         habit(JSONObject(request(base, "PATCH", "/api/habits/${encode(id)}${query("today" to deviceToday())}", JSONObject().put("archived", archived))))
 
-    fun toggleHabit(base: String, id: String, day: String = deviceToday(), done: Boolean? = null) {
+    fun toggleHabit(base: String, id: String, day: String = deviceToday(), done: Boolean? = null, count: Int? = null) {
         val body = JSONObject().put("day", day)
+        if (count != null) body.put("count", count)
         if (done != null) body.put("done", done)
         request(base, "POST", "/api/habits/${encode(id)}/toggle", body)
     }
@@ -334,6 +340,8 @@ object Api {
         }
         val habits = array(json.getJSONArray("habits").toString()).map {
             WidgetHabit(
+                countToday = it.optInt("countToday"),
+                dailyTarget = it.optInt("dailyTarget", 1),
                 id = it.getString("id"),
                 title = it.getString("title"),
                 done = it.optBoolean("done"),
@@ -498,6 +506,7 @@ object Api {
         id = json.getString("id"),
         title = json.getString("title"),
         doneToday = json.optBoolean("doneToday"),
+        countToday = json.optInt("countToday"),
         doneWhen = json.optString("doneWhen", "anyone"),
         project = json.optJSONObject("project")?.let(::project),
         category = json.optJSONObject("category")?.let(::category),
@@ -573,6 +582,7 @@ object Api {
         .put("id", habit.id)
         .put("title", habit.title)
         .put("doneToday", habit.doneToday)
+        .put("countToday", habit.countToday)
         .put("checkedByMe", habit.checkedByMe ?: JSONObject.NULL)
         .put("icon", habit.icon ?: JSONObject.NULL)
         .put("doneWhen", habit.doneWhen)

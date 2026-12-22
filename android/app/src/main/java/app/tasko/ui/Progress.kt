@@ -37,7 +37,7 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                 TextButton(onClick = onBack) { Text("Back", color = colors.accent, fontFamily = Plex) }
                 Spacer(Modifier.weight(1f)); Icon(ProgressMark, null, tint = colors.muted, modifier = Modifier.size(21.dp))
             }
-            Text("Your progress", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, letterSpacing = (-0.5).sp)
+            Text("Your progress", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, letterSpacing = (-0.9).sp)
             Text("Small steps. A week of progress.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 16.dp))
             Row(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(10.dp)).padding(3.dp)) {
                 listOf("week" to "This week", "month" to "30 days", "all" to "All time").forEach { (id, label) ->
@@ -166,7 +166,7 @@ private data class ProgressBucket(val key: String, val label: String, val tasks:
 
 @Composable
 private fun ProgressPanel(colors: TaskoColors, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(17.dp), content = content)
+    Column(Modifier.fillMaxWidth().paper(colors, radius = 24.dp).padding(17.dp), content = content)
 }
 @Composable
 private fun ProgressTotal(label: String, count: Int, caption: String, colors: TaskoColors, modifier: Modifier) {

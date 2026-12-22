@@ -20,7 +20,7 @@ import {
   type Project,
   type Task,
 } from "./db.ts";
-import { addDays, habitStats, nextAfter, normalizeClock, normalizeEarly, normalizeRepeat, occursOn } from "../../shared/schedule.ts";
+import { addDays, habitTarget, habitStats, nextAfter, normalizeClock, normalizeEarly, normalizeRepeat, occursOn } from "../../shared/schedule.ts";
 import { habitIcons } from "../../shared/habit-icons.ts";
 import { groupIcons } from "../../shared/group-icons.ts";
 
@@ -100,6 +100,7 @@ function mapTask(row: Row): Task {
 
 function mapHabit(row: Row): Habit {
   return {
+    countToday: 0,
     id: String(row.id),
     title: String(row.title),
     doneToday: Number(row.done_today) === 1,
@@ -859,7 +860,7 @@ export function createApp(db: DatabaseSync) {
     if (habits.length === 0) return habits;
     const ids = habits.map((habit) => habit.id);
     const marks = db
-      .prepare(`SELECT habit_id, day, user_id FROM habit_marks WHERE habit_id IN (${ids.map(() => "?").join(",")})`)
+      .prepare(`SELECT habit_id, day, user_id, count FROM habit_marks WHERE habit_id IN (${ids.map(() => "?").join(",")})`)
       .all(...ids) as Row[];
     const projectIds = [...new Set(rows.map((row) => (row.project_id == null ? "" : String(row.project_id))).filter(Boolean))];
     const habitShares = db
@@ -889,7 +890,7 @@ export function createApp(db: DatabaseSync) {
       const projectOwner = row.project_owner_id == null ? "" : String(row.project_owner_id);
       const habitMarks = marksByHabit.get(habit.id) ?? [];
       const marksByUser = Map.groupBy(habitMarks, (mark) => String(mark.user_id));
-      const daysFor = (id: string) => (marksByUser.get(id) ?? []).map((mark) => String(mark.day));
+      const daysFor = (id: string) => (marksByUser.get(id) ?? []).filter((mark) => Number(mark.count) >= habitTarget(habit.repeat)).map((mark) => String(mark.day));
       const direct = new Set((sharesByHabit.get(habit.id) ?? []).map((share) => String(share.user_id)));
       const group = new Set((sharesByProject.get(String(row.project_id)) ?? []).map((share) => String(share.user_id)));
       if (projectOwner) group.add(projectOwner);
@@ -898,8 +899,10 @@ export function createApp(db: DatabaseSync) {
       if (owner) memberIds.add(owner);
       if (memberIds.size === 0) memberIds.add(userId);
       const markedToday = new Set(
-        habitMarks.filter((mark) => String(mark.day) === day && memberIds.has(String(mark.user_id))).map((mark) => String(mark.user_id)),
+        habitMarks.filter((mark) => String(mark.day) === day && Number(mark.count) >= habitTarget(habit.repeat) && memberIds.has(String(mark.user_id))).map((mark) => String(mark.user_id)),
       );
+      const progressMarks = habitMarks.filter((mark) => String(mark.day) === day && (habit.doneWhen === "anyone" ? memberIds.has(String(mark.user_id)) : String(mark.user_id) === userId));
+      const countToday = Math.min(habitTarget(habit.repeat), Math.max(0, ...progressMarks.map((mark) => Number(mark.count))));
       const mineDone = markedToday.has(userId);
       const anyDone = markedToday.size > 0;
       const allDone = [...memberIds].every((id) => markedToday.has(id));
@@ -923,6 +926,7 @@ export function createApp(db: DatabaseSync) {
         ...habit,
         ...habitStats(habit.repeat, daysFor(userId), day),
         doneToday: rollupDone(habit.doneWhen, mineDone, anyDone, allDone),
+        countToday,
         checkedByMe: mineDone,
         mine: owner === userId,
         partners,
@@ -1064,7 +1068,7 @@ export function createApp(db: DatabaseSync) {
     const habitIds = habits.map((row) => String(row.id));
     const marks = habitIds.length
       ? (db
-          .prepare(`SELECT habit_id, day, user_id FROM habit_marks WHERE user_id = ? AND habit_id IN (${habitIds.map(() => "?").join(",")})`)
+          .prepare(`SELECT habit_id, day, user_id, count FROM habit_marks WHERE user_id = ? AND habit_id IN (${habitIds.map(() => "?").join(",")})`)
           .all(who.id, ...habitIds) as Row[])
       : [];
     const categories = db.prepare("SELECT * FROM categories").all() as Row[];
@@ -1122,9 +1126,12 @@ export function createApp(db: DatabaseSync) {
             }
             return next;
           })
-          .filter((row) => row.id != null);
+          .filter((row) => table === "habit_marks" ? row.habit_id != null && row.day != null : row.id != null);
         if (table === "habit_marks") {
-          for (const row of usable) row.user_id = who.id;
+          for (const row of usable) {
+            row.user_id = who.id;
+            if (row.count == null) row.count = 1;
+          }
         }
         if (table === "activity_events") {
           for (const row of usable) {
@@ -1184,9 +1191,9 @@ export function createApp(db: DatabaseSync) {
     const weekStart = addDays(today, -83);
     const habits = habitRows.map((row) => {
       const habit = mapHabit(row);
-      const marks = db.prepare("SELECT day FROM habit_marks WHERE habit_id = ? AND user_id = ? AND day <= ? ORDER BY day")
+      const marks = db.prepare("SELECT day, count FROM habit_marks WHERE habit_id = ? AND user_id = ? AND day <= ? ORDER BY day")
         .all(habit.id, who.id, today) as Row[];
-      const allDays = marks.map((mark) => String(mark.day));
+      const allDays = marks.filter((mark) => Number(mark.count) >= habitTarget(habit.repeat)).map((mark) => String(mark.day));
       return {
         id: habit.id, title: habit.title, archived: habit.archived,
         ...habitStats(habit.repeat, allDays, today),
@@ -1855,9 +1862,9 @@ export function createApp(db: DatabaseSync) {
     return c.json(habitById(current.id, today, who.id));
   });
 
-  function setHabitDone(habit: Habit, day: string, userId: string, done: boolean) {
+  function setHabitDone(habit: Habit, day: string, userId: string, done: boolean, count = habitTarget(habit.repeat)) {
     if (done) {
-      db.prepare("INSERT INTO habit_marks (habit_id, day, user_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(habit.id, day, userId);
+      db.prepare("INSERT INTO habit_marks (habit_id, day, user_id, count) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET count = excluded.count").run(habit.id, day, userId, count);
     } else {
       const people = habit.doneWhen === "anyone" ? [userId, ...habit.partners.map(({ id }) => id)] : [userId];
       db.prepare(`DELETE FROM habit_marks WHERE habit_id = ? AND day = ? AND user_id IN (${people.map(() => "?").join(",")})`)
@@ -1885,9 +1892,10 @@ export function createApp(db: DatabaseSync) {
     const who = actor(c);
     const id = c.req.param("id");
     const today = readDay(undefined);
-    if (!habitById(id, today!, who.id)) return c.json({ error: "Not found." }, 404);
-    const rows = db.prepare("SELECT day FROM habit_marks WHERE habit_id = ? AND user_id = ? ORDER BY day").all(id, who.id) as Row[];
-    return c.json({ days: rows.map((row) => String(row.day)) });
+    const habit = habitById(id, today!, who.id);
+    if (!habit) return c.json({ error: "Not found." }, 404);
+    const rows = db.prepare("SELECT day, count FROM habit_marks WHERE habit_id = ? AND user_id = ? ORDER BY day").all(id, who.id) as Row[];
+    return c.json({ days: rows.filter((row) => Number(row.count) >= habitTarget(habit.repeat)).map((row) => String(row.day)), counts: Object.fromEntries(rows.map((row) => [String(row.day), Number(row.count)])) });
   });
 
   app.post("/api/habits/:id/toggle", async (c) => {
@@ -1898,10 +1906,13 @@ export function createApp(db: DatabaseSync) {
     const current = habitById(c.req.param("id"), day, who.id);
     if (!current) return c.json({ error: "Not found." }, 404);
     const checked = current.doneWhen === "anyone" ? current.doneToday : current.checkedByMe;
-    const done = typeof body?.done === "boolean" ? body.done : !checked;
-    if (done !== checked) {
-      setHabitDone(current, day, who.id, done);
-      recordActivity({
+    const target = habitTarget(current.repeat);
+    if (body?.count !== undefined && (!Number.isInteger(body.count) || Number(body.count) < 0 || Number(body.count) > target)) return c.json({ error: "Check-in count is invalid." }, 400);
+    const count = body?.count !== undefined ? Number(body.count) : typeof body?.done === "boolean" ? (body.done ? target : 0) : checked ? 0 : Math.min(target, current.countToday + 1);
+    const done = count >= target;
+    if (count !== current.countToday) {
+      setHabitDone(current, day, who.id, count > 0, count);
+      if (done !== checked) recordActivity({
         kind: done ? "habit_done" : "habit_undone",
         actorId: who.id,
         habitId: current.id,
@@ -2092,6 +2103,8 @@ export function createApp(db: DatabaseSync) {
           id: habit.id,
           title: habit.title,
           done: habit.doneWhen === "anyone" ? habit.doneToday : habit.checkedByMe,
+          countToday: habit.countToday,
+          dailyTarget: habitTarget(habit.repeat),
           project: habit.project?.name ?? "",
           category: habit.category?.name ?? "",
           color: habit.category?.color ?? "",

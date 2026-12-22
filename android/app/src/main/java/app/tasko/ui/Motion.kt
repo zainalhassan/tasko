@@ -51,8 +51,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
-private const val EnterDuration = 220
-private const val ExitDuration = 160
+private const val EnterDuration = 300
+private const val ExitDuration = 220
 
 internal val LocalSheetReady = androidx.compose.runtime.staticCompositionLocalOf { false }
 internal val LocalSheetDismiss = androidx.compose.runtime.staticCompositionLocalOf<suspend () -> Unit> { {} }
@@ -176,10 +176,10 @@ internal fun <T : Any> AnimatedSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
-        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.52f),
+        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.30f),
         containerColor = colors.surface,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         dragHandle = { BottomSheetDefaults.DragHandle(color = colors.ink.copy(alpha = 0.28f), width = 36.dp, height = 4.dp) },
     ) {
         val focus = LocalFocusManager.current

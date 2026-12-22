@@ -229,3 +229,7 @@ dialog.sheet:has(.composer)::backdrop { background: rgb(8 15 27 / 52%); backdrop
 @media (max-width: 799px) {
   .work-group-columns { grid-template-columns: 1fr; gap: 12px; }
 }
+
+.check[data-partial] .disc { background: conic-gradient(var(--tone) 0 var(--fill), transparent var(--fill) 100%); border-color: var(--tone); }
+
+.month-grid button.partial { background: conic-gradient(color-mix(in srgb, var(--accent) 30%, transparent) 0 50%, transparent 50% 100%); }

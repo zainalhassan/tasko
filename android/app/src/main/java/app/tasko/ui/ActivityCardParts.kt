@@ -284,24 +284,32 @@ internal fun InlineHabitDetails(habit: HabitItem, colors: TaskoColors, onOpen: (
 }
 
 @Composable
-internal fun LayeredTaskoMark() {
-    Box(Modifier.size(35.dp).shadow(3.dp, RoundedCornerShape(11.dp)).clip(RoundedCornerShape(11.dp)).background(Brush.linearGradient(listOf(Color(0xFF5689FF), Color(0xFF2254D5)))), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(21.dp, 20.dp).offset(y = (-2).dp).background(Color.White.copy(alpha = 0.5f), RoundedCornerShape(6.dp)))
-        Box(Modifier.size(23.dp, 21.dp).offset(y = 2.dp).shadow(2.dp, RoundedCornerShape(6.dp)).background(Brush.linearGradient(listOf(Color.White, Color(0xFFDCE7FF))), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) { androidx.compose.foundation.Canvas(Modifier.size(15.dp)) { val ink = Color(0xFF255FD9); drawLine(ink, androidx.compose.ui.geometry.Offset(size.width * .18f, size.height * .5f), androidx.compose.ui.geometry.Offset(size.width * .42f, size.height * .74f), 2.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round); drawLine(ink, androidx.compose.ui.geometry.Offset(size.width * .42f, size.height * .74f), androidx.compose.ui.geometry.Offset(size.width * .84f, size.height * .25f), 2.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round) } }
+internal fun LayeredTaskoMark(colors: TaskoColors) {
+    Box(Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(colors.ink), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(20.dp, 19.dp).offset(y = (-2).dp).background(colors.bg.copy(alpha = 0.45f), RoundedCornerShape(5.dp)))
+        Box(Modifier.size(22.dp, 20.dp).offset(y = 2.dp).background(colors.bg, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Canvas(Modifier.size(15.dp)) {
+                val cap = androidx.compose.ui.graphics.StrokeCap.Round
+                drawLine(colors.ink, androidx.compose.ui.geometry.Offset(size.width * .18f, size.height * .5f),
+                    androidx.compose.ui.geometry.Offset(size.width * .42f, size.height * .74f), 2.2.dp.toPx(), cap = cap)
+                drawLine(colors.ink, androidx.compose.ui.geometry.Offset(size.width * .42f, size.height * .74f),
+                    androidx.compose.ui.geometry.Offset(size.width * .84f, size.height * .25f), 2.2.dp.toPx(), cap = cap)
+            }
+        }
     }
 }
 
 @Composable
 internal fun StructuredModeSwitch(habits: Boolean, colors: TaskoColors, reduce: Boolean, onTasks: () -> Unit, onHabits: () -> Unit) {
-    BoxWithConstraints(Modifier.width(122.dp).clip(RoundedCornerShape(14.dp)).background(colors.sunken).padding(4.dp)) {
+    BoxWithConstraints(Modifier.width(if (LocalDensity.current.fontScale > 1.4f) 208.dp else 152.dp).clip(CircleShape).background(colors.surface.copy(alpha = 0.75f)).padding(4.dp)) {
         val half = maxWidth / 2
         val offset by animateDpAsState(if (habits) half else 0.dp, tween(if (reduce) 0 else 320, easing = FastOutSlowInEasing), label = "work mode pill")
-        Box(Modifier.offset(x = offset).width(half).height(34.dp).clip(RoundedCornerShape(11.dp)).background(colors.surface))
+        Box(Modifier.offset(x = offset).width(half).heightIn(min = 48.dp).clip(CircleShape).background(colors.ink))
         Row(Modifier.fillMaxWidth()) {
             listOf("Tasks" to !habits, "Habits" to habits).forEach { (label, active) ->
-                Row(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(11.dp)).semantics { selected = active }.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = if (label == "Tasks") onTasks else onHabits), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    val ink = if (active) colors.accent else colors.muted
-                    Text(label, color = ink, fontFamily = Plex, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp)
+                Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).semantics { selected = active }.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = if (label == "Tasks") onTasks else onHabits), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    val ink = if (active) colors.bg else colors.ink
+                    Text(label, color = ink, fontFamily = Plex, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp)
                 }
             }
         }

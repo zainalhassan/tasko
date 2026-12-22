@@ -89,7 +89,7 @@ fun weekday(iso: String): Int = LocalDate.parse(iso).dayOfWeek.value % 7
 
 fun normalizeRepeat(value: String?): String? {
     val text = value?.trim()?.lowercase() ?: return null
-    if (text == "daily" || text == "weekdays") return text
+    if (text == "daily" || text == "daily:2" || text == "weekdays") return text
     Regex("^monthly:(\\d{1,2})$").matchEntire(text)?.let { match ->
         val day = match.groupValues[1].toInt()
         return if (day in 1..31) "monthly:$day" else null
@@ -104,6 +104,7 @@ fun normalizeRepeat(value: String?): String? {
 
 fun repeatLabel(repeat: String?): String {
     val rule = normalizeRepeat(repeat) ?: "daily"
+    if (rule == "daily:2") return "Twice a day"
     if (rule == "daily") return "Every day"
     if (rule == "weekdays") return "Weekdays"
     if (rule.startsWith("monthly:")) return "Every month"
@@ -125,7 +126,7 @@ fun priorityLabel(priority: Int): String? = when {
 
 fun occursOn(repeat: String?, day: String): Boolean {
     val rule = normalizeRepeat(repeat) ?: "daily"
-    if (rule == "daily") return true
+    if (rule == "daily" || rule == "daily:2") return true
     val current = weekday(day)
     if (rule == "weekdays") return current in 1..5
     if (rule.startsWith("days:")) return rule.removePrefix("days:").split(",").map { it.toInt() }.contains(current)
@@ -140,7 +141,7 @@ fun occursOn(repeat: String?, day: String): Boolean {
 
 fun nextAfter(repeat: String, from: String): String {
     val rule = normalizeRepeat(repeat) ?: "daily"
-    if (rule == "daily") return addDays(from, 1)
+    if (rule == "daily" || rule == "daily:2") return addDays(from, 1)
     if (rule == "weekdays" || rule.startsWith("days:")) {
         val allowed = if (rule == "weekdays") setOf(1, 2, 3, 4, 5) else rule.removePrefix("days:").split(",").map { it.toInt() }.toSet()
         var cursor = addDays(from, 1)
@@ -166,7 +167,7 @@ fun onOrAfter(repeat: String, from: String): String = if (occursOn(repeat, from)
 
 fun daysOf(repeat: String?): List<Int> {
     val rule = normalizeRepeat(repeat) ?: return emptyList()
-    if (rule == "daily") return listOf(0, 1, 2, 3, 4, 5, 6)
+    if (rule == "daily" || rule == "daily:2") return listOf(0, 1, 2, 3, 4, 5, 6)
     if (rule == "weekdays") return listOf(1, 2, 3, 4, 5)
     if (rule.startsWith("days:")) return rule.removePrefix("days:").split(",").map { it.toInt() }
     return emptyList()

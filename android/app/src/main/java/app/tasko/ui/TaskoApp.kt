@@ -703,7 +703,7 @@ private fun TaskRow(task: TaskItem, colors: TaskoColors, showProject: Boolean, o
 @Composable
 private fun HabitRow(habit: HabitItem, colors: TaskoColors, onToggle: () -> Unit, onOpen: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)) {
-        Check(habit.checked, colors.habit, colors.onAccent, onToggle)
+        CheckBox(habit.checked, colors.habit, colors.onAccent, label = "${habit.progressCount} of ${habit.dailyTarget} check-ins", fraction = if (habit.dailyTarget > 1) habit.progressCount.toFloat() / habit.dailyTarget else null, onClick = onToggle)
         Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 10.dp)) {
             Text(
                 habit.title,
@@ -982,7 +982,7 @@ internal fun Field(value: String, onChange: (String) -> Unit, placeholder: Strin
         cursorBrush = SolidColor(colors.accent),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard, imeAction = ImeAction.Done),
-        modifier = Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(colors.bg).border(1.dp, colors.line, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(20.dp)).background(colors.sunken).padding(horizontal = 14.dp),
         decorationBox = { inner ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) Text(placeholder, color = colors.muted, fontFamily = Plex, fontSize = 18.sp)

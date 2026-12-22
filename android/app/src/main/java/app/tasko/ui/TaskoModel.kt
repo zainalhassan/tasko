@@ -476,24 +476,26 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun habitMarks(id: String): List<String> = withContext(Dispatchers.IO) { Api.habitMarks(base(), id) }
 
-    suspend fun toggleHabitOn(id: String, day: String): String? {
+    suspend fun habitCounts(id: String): Map<String, Int> = withContext(Dispatchers.IO) { Api.habitCounts(base(), id) }
+
+    suspend fun toggleHabitOn(id: String, day: String, count: Int? = null): String? {
         val previous = state
         dropInFlight()
         val next = if (day == Api.deviceToday()) {
             val habit = (state.rosterHabits + state.habits).find { it.id == id } ?: return null
-            val checked = !habit.checked
-            upsertHabit(habit.withCheck(checked))
-            checked
-        } else null
+            val nextCount = count ?: if (habit.checked) 0 else (habit.progressCount + 1).coerceAtMost(habit.dailyTarget)
+            upsertHabit(habit.withCount(nextCount))
+            nextCount
+        } else count
         return try {
             if (next == null) withContext(Dispatchers.IO) { Api.toggleHabit(base(), id, day, null) }
-            else syncable { Api.toggleHabit(base(), id, day, next) }
+            else syncable { Api.toggleHabit(base(), id, day, count = next) }
             refresh()
             null
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (offline(error) && next != null) {
-                LocalStore.enqueue(getApplication(), "toggleHabit", JSONObject().put("id", id).put("day", day).put("done", next))
+                LocalStore.enqueue(getApplication(), "toggleHabit", JSONObject().put("id", id).put("day", day).put("count", next))
                 keepOffline()
             } else {
                 state = previous
@@ -926,6 +928,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 id = habitId,
                 title = title,
                 doneToday = existing?.doneToday ?: false,
+                countToday = existing?.countToday ?: 0,
                 doneWhen = doneWhen,
                 project = state.projects.find { it.id == projectId },
                 category = state.categories.find { it.id == categoryId },
