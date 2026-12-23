@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        requestSmoothRefreshRate()
         readCompose(intent)
         readShare(intent)
         ReminderScheduler.prepare(this)
@@ -71,8 +72,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        requestSmoothRefreshRate()
         ReminderScheduler.opened(this, intent)
         ReminderScheduler.arm(this)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestSmoothRefreshRate() {
+        val screen = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+        val refreshRate = screen?.supportedRefreshRates
+            ?.filter { it <= 120.5f }
+            ?.maxOrNull() ?: return
+        val attributes = window.attributes
+        if (attributes.preferredRefreshRate != refreshRate) {
+            attributes.preferredRefreshRate = refreshRate
+            window.attributes = attributes
+        }
     }
 
     companion object {

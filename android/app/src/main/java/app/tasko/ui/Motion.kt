@@ -17,11 +17,12 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,10 +53,10 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
 internal object TaskoMotion {
-    const val Feedback = 140
-    const val Change = 240
-    const val Enter = 340
-    const val Exit = 220
+    const val Feedback = 110
+    const val Change = 200
+    const val Enter = 280
+    const val Exit = 180
     val Ease = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 }
 
@@ -171,7 +172,7 @@ internal fun <T : Any> AnimatedSheet(
     LaunchedEffect(item != null) {
         if (item == null) {
             closing = true
-            state.hide()
+            if (state.isVisible) state.hide()
             retained = null
         } else if (closing) {
             closing = false
@@ -185,7 +186,11 @@ internal fun <T : Any> AnimatedSheet(
         containerColor = colors.surface,
         tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.ink.copy(alpha = 0.28f), width = 36.dp, height = 4.dp) },
+        dragHandle = {
+            Box(Modifier.fillMaxWidth().background(colors.surface), contentAlignment = Alignment.Center) {
+                BottomSheetDefaults.DragHandle(color = colors.ink.copy(alpha = 0.28f), width = 36.dp, height = 4.dp)
+            }
+        },
     ) {
         val focus = LocalFocusManager.current
         LaunchedEffect(item != null) {
@@ -193,7 +198,9 @@ internal fun <T : Any> AnimatedSheet(
         }
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         androidx.compose.runtime.CompositionLocalProvider(
-            LocalSheetReady provides (item != null && state.currentValue == androidx.compose.material3.SheetValue.Expanded),
+            LocalSheetReady provides (item != null &&
+                state.currentValue == androidx.compose.material3.SheetValue.Expanded &&
+                state.targetValue == androidx.compose.material3.SheetValue.Expanded),
             LocalSheetDismiss provides {
                 kotlinx.coroutines.coroutineScope {
                     launch { state.hide() }
@@ -203,7 +210,7 @@ internal fun <T : Any> AnimatedSheet(
                 onDismiss()
             },
         ) {
-        Column(Modifier.imePadding().navigationBarsPadding().ignoreInputWhileClosing(item != null)) {
+        Column(Modifier.fillMaxWidth().ignoreInputWhileClosing(item != null)) {
             content(shown)
         }
         }

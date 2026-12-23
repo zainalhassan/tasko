@@ -2,16 +2,16 @@
 <resources>
     <color name="window_bg">#000000</color>
     <color name="widget_bg">#000000</color>
-    <color name="widget_ink">#F7F6F4</color>
-    <color name="widget_muted">#B8B6BE</color>
-    <color name="widget_faint">#B8B6BE</color>
-    <color name="widget_line">#323237</color>
-    <color name="widget_sunken">#232326</color>
-    <color name="widget_task">#F4F1ED</color>
+    <color name="widget_ink">#F5F5F5</color>
+    <color name="widget_muted">#B5B5B5</color>
+    <color name="widget_faint">#B5B5B5</color>
+    <color name="widget_line">#303030</color>
+    <color name="widget_sunken">#242424</color>
+    <color name="widget_task">#7795FF</color>
     <color name="widget_on_task">#171619</color>
-    <color name="widget_habit">#D3BBF4</color>
+    <color name="widget_habit">#A8A4FF</color>
     <color name="widget_on_habit">#171619</color>
-    <color name="widget_today">#F4F1ED</color>
-    <color name="widget_accent">#F4F1ED</color>
+    <color name="widget_today">#7795FF</color>
+    <color name="widget_accent">#7795FF</color>
     <color name="icon_bg">#3267E7</color>
 </resources>

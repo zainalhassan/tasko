@@ -164,16 +164,7 @@ fun TaskoApp() {
         model.openNew(text)
     }
     val dark = usesDarkTheme(themeMode, androidx.compose.foundation.isSystemInDarkTheme())
-    val baseColors = if (dark) DarkColors else LightColors
-    val reduceMotion = prefersReducedMotion()
-    val modeAccent = androidx.compose.runtime.key(dark) {
-        androidx.compose.animation.animateColorAsState(
-            targetValue = if (model.state.screen == "habits") baseColors.habit else baseColors.task,
-            animationSpec = androidx.compose.animation.core.tween(if (reduceMotion) 0 else TaskoMotion.Change, easing = TaskoMotion.Ease),
-            label = "workspace accent",
-        ).value
-    }
-    val colors = baseColors.copy(accent = modeAccent, today = modeAccent)
+    val colors = if (dark) DarkColors else LightColors
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = colors.accent,
         onPrimary = colors.onAccent,
@@ -195,6 +186,7 @@ fun TaskoApp() {
     )
     val view = LocalView.current
     SideEffect {
+        if (!model.state.needsServer && displayName.isNotBlank()) return@SideEffect
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = !dark
@@ -970,13 +962,13 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
 internal fun PrimaryButton(text: String, colors: TaskoColors, onClick: () -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     Box(
-        modifier = Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(colors.accent).clickable(onClick = {
+        modifier = Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(colors.primaryBrush()).clickable(onClick = {
             view.pulse(android.view.HapticFeedbackConstants.CONFIRM)
             onClick()
         }),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = colors.onAccent, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
+        Text(text, color = PrimaryGradientInk, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
     }
 }
 

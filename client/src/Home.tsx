@@ -594,7 +594,6 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
           {browsing && (
             <div className="calendar-heading">
-              <h2>{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2>
               <TodayButton visible={focus !== day || monthOpen} onToday={() => {
                 closeMenus();
                 closeMonth();
@@ -626,6 +625,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                   setMenu(false);
                 }}
               />
+              {regular && <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />}
               {habitsMode && (
                 <GroupTasksToggle on={groupHabits} onToggle={() => {
                   localStorage.setItem("tasko.group-habits", groupHabits ? "0" : "1");
@@ -638,24 +638,9 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                     localStorage.setItem("tasko.group-tasks", groupTasks ? "0" : "1");
                     setGroupTasks(!groupTasks);
                   }} />
-                  <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />
                 </>
               )}
-              <BoardNavigation
-                view={view}
-                upcomingButton={upcomingButton}
-                onProgress={() => { closeMenus(); setPage("progress"); }}
-                onView={(next) => {
-                  closeMenus();
-                  setArchive(false);
-                  setCompleted(false);
-                  chooseView(next);
-                }}
-                onUpcoming={() => {
-                  closeMenus();
-                  setPage("upcoming");
-                }}
-              />
+
 
             </div>
           </div>
@@ -688,6 +673,21 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
           </div></div>
           <footer className="footer-dock">
+              <BoardNavigation
+                view={view}
+                upcomingButton={upcomingButton}
+                onProgress={() => { closeMenus(); setPage("progress"); }}
+                onView={(next) => {
+                  closeMenus();
+                  setArchive(false);
+                  setCompleted(false);
+                  chooseView(next);
+                }}
+                onUpcoming={() => {
+                  closeMenus();
+                  setPage("upcoming");
+                }}
+              />
           {!archive && (
             <AddBar
               view={view}

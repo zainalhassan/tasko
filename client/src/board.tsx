@@ -1,5 +1,5 @@
 import { RollingCount } from "./chrome";
-import { CardDisclosure, InlineTaskDetails, InlineHabitDetails } from "./InlineDetails";
+import { CardDisclosure, InlineHabitDetails } from "./InlineDetails";
 import { StreakIcon } from "./icons";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Habit, Task } from "./api";
@@ -156,38 +156,37 @@ type TaskCardProps = {
 };
 
 export function TaskCard({ task, day, showGroup = false, groupCaption = false, late = false, anytime = false, nested = false, index = 0, reorder, onToggle, onOpen, onWontDo }: TaskCardProps) {
-  const [expanded, setExpanded] = useState(false);
-  const detailsId = useId();
   const checked = isChecked(task), burst = useJustCompleted(checked);
   const tone = task.project?.color ?? FALLBACK_TASK;
   const priority = priorityLabel(task.priority);
   const startsLater = task.startOn != null && task.startOn > day;
   const status = task.assignee ? `Assigned to ${task.assignee.name}` : task.doneWhen === "everyone" && checked && !task.done ? "Waiting for group" : null;
-  return <SwipeRow id={task.id} time={task.remindAt} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onWontDo} className={`task${late ? " late" : ""}${expanded ? " expanded" : ""}`}>
+  return <SwipeRow id={task.id} time={task.remindAt} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onWontDo} className={`task${late ? " late" : ""}`}>
     <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
       <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} waiting={task.doneWhen === "everyone" && checked && !task.done} label={checked ? "Remove check" : "Check off"} segments={task.subtasks?.map(isChecked)} onToggle={onToggle} />
 
-      <button type="button" className="card-body" aria-expanded={expanded} aria-controls={`task-inline-${task.id}-${detailsId}`} onClick={() => setExpanded(value => !value)} onKeyDown={event => { if (event.key === "Escape") setExpanded(false); }}>
+      <button type="button" className="card-body" aria-label={`Edit ${task.title}`} onClick={onOpen}>
         <span className="card-text"><span className="card-title"><Strike text={task.title} done={task.done} /></span><span className="habit-footer">
-          {!nested && <span className="card-status meta-group"><GroupIcon id={task.project?.icon} size={11} />{task.project?.name ?? "Inbox"}</span>}
+          {(!nested || !!task.subtasks?.length) && <span className="task-group-meta">
+            {!nested && <span className="card-status meta-group"><GroupIcon id={task.project?.icon} size={11} /><span className="task-group-name">{task.project?.name ?? "Inbox"}</span></span>}
+            {!!task.subtasks?.length && <span className="card-status task-subtask-count">{task.subtasks.filter(isChecked).length}/{task.subtasks.length}</span>}
+          </span>}
           {(showGroup || groupCaption) && <span className="visually-hidden">Group: {task.project?.name ?? "Inbox"}</span>}
           {late && <span className="card-status" style={{ color: "var(--danger)" }}><LateIcon size={11} />Overdue</span>}
           {startsLater && <span className="card-status">Starts later</span>}
           {anytime && !task.remindAt && <span className="visually-hidden">Anytime</span>}
-          {!!task.subtasks?.length && <span className="card-status">{task.subtasks.filter(isChecked).length}/{task.subtasks.length}</span>}
           {status && <span className="card-status">{status}</span>}
-        </span></span>
-      </button>
-      <span className="card-meta">
+          <span className="card-meta">
         {task.remindAt
           ? <span className="card-status">{clockLabel(task.remindAt)}</span>
           : <span className="card-status" title="Anytime" aria-label="Anytime"><InfinityIcon size={12} /></span>}
         {priority && task.priority !== 0 && <span title={`${priority} priority`} style={{ color: task.priority === 3 ? "var(--danger)" : "var(--muted)" }}><PriorityIcon level={task.priority} size={11} /></span>}
       </span>
+        </span></span>
+      </button>
       <TaskPartnerAvatars task={task} />
 
     </div>
-    <CardDisclosure onClose={() => setExpanded(false)} open={expanded} id={`task-inline-${task.id}-${detailsId}`}><InlineTaskDetails task={task} onOpen={onOpen} /></CardDisclosure>
   </SwipeRow>;
 }
 

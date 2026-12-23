@@ -55,6 +55,9 @@ export const LateIcon = (props: IconProps) => (
 export const TasksIcon = (props: IconProps) => (
   <Glyph {...props} path="M19,3H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.9 20.1,3 19,3zM10.71,16.29L7.41,13l1.41,-1.41 1.89,1.88 4.47,-4.47L16.59,10.4l-5.88,5.89z" />
 );
+export const NotesIcon = (props: IconProps) => (
+  <Glyph {...props} path="M4 3h16v18H4z M6 5v14h12V5z M8 8h8v2H8z M8 12h8v2H8z M8 16h5v1H8z" />
+);
 export const HabitsIcon = (props: IconProps) => (
   <Glyph {...props} path="M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4l-2.35,2.35z" />
 );

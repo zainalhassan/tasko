@@ -57,15 +57,15 @@ It backs up the app's files and preferences to `backups/`, then runs `adb instal
 
 ### Subtasks and quick capture
 
-New Android tasks default to **No date**. The Add sheet keeps date and group controls above a compact options toolbar.
+New Android tasks default to **No date**. The Add sheet starts with the task name and subtasks, followed by an icon-only toolbar for scheduling, grouping, reminders and other properties. Typing a time without a date schedules the task for today.
 
-Expand a task card and select **Add subtask** to type in the bar above the keyboard. Tap an existing subtask's name to edit, hold its six-dot handle to reorder, or swipe left to delete. Closing the keyboard closes the typing bar; unfinished new-subtask text remains available to continue. The calendar and progress area remain fixed.
+Tap a task card to open its editor. Subtasks appear immediately below the task name, with completion controls, editable titles, a reorder handle and a remove action. Swipe down to dismiss the editor or use Android Back.
 
 ### Home-screen widget
 
 Add the **Today** widget. It is a real App Widget (`TaskoWidgetProvider`, a list service, and `WidgetClickReceiver`), medium by default (4×2) and resizable.
 
-**Upcoming**, **Timeline**, and **Activity** live under the top-right ⋮ menu with Archived and Settings. The week strip can expand to a month calendar (swipe down or the chevron) while the task and habit list stays visible below. The header shows Tasks or Habits for the current mode; the mode switch is icons. The day title sits with a count and a segmented progress bar whose slices match each group's color and size. Checkboxes use the group's color; Settings → Groups → Manage groups is the single place to create, rename, choose icons and colours, reorder, share, and delete task or habit groups. Select Tasks or Habits, then expand a group. Move up/down buttons work without dragging; deletion lets you keep items in Inbox. Settings → Reminders has a **Morning agenda** toggle and time, which posts one daily summary of today's tasks and habits from the copy on the phone. Reminder notifications offer Done, one Postpone, and Won't do (sets a task aside or mutes a habit’s reminder for that occurrence).
+**Upcoming**, **Timeline**, and **Activity** live under the top-right settings menu with Archived and Settings. The week strip can expand to a month calendar while the task and habit list stays visible below. The bottom dock switches between Tasks and Habits, with a separate circular Add button. The header includes a segmented progress bar whose slices match each group's color and size. Checkboxes use the group's color; Settings → Groups → Manage groups is the single place to create, rename, choose icons and colours, reorder, share, and delete task or habit groups. Select Tasks or Habits, then expand a group. Move up/down buttons work without dragging; deletion lets you keep items in Inbox. Settings → Reminders has a **Morning agenda** toggle and time, which posts one daily summary of today's tasks and habits from the copy on the phone. Reminder notifications offer Done, one Postpone, and Won't do (sets a task aside or mutes a habit’s reminder for that occurrence).
 
 Search sits next to the ⋮ menu and looks through task and habit titles and notes. Tasko also accepts Android's share and process-text actions, so sharing text from any app opens a new task with that text ready to edit. Swipe settings apply to tasks and habits; both directions can be Done, Won't do (Mute reminder on habits), Open, or Off. A task set aside waits under a "Won't do" section on its day, where a tap restores it.
 
@@ -79,7 +79,7 @@ Create an account or sign in from onboarding or Settings. In **Settings → Coll
 
 ## Design
 
-One night canvas (charcoal surfaces, cool task blue, habit mint, apricot today). DM Sans on phone and web. Borderless paper cards. The day home is shared in spirit between Android and the PWA: week/month calendar, group meter, mode pills, overflow destinations, and swipe actions.
+A professional visual system with neutral light and charcoal dark surfaces, DM Sans typography and compact cards. Android and the PWA share the date-led header, segmented group progress, floating task/habit dock, task editor and swipe actions.
 
 ## License
 

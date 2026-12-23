@@ -2,17 +2,17 @@ package app.tasko.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import app.tasko.R
 
 val Plex = FontFamily(
-    Font(R.font.switzer_regular, FontWeight.Normal),
-    Font(R.font.switzer_medium, FontWeight.Medium),
-    Font(R.font.switzer_semibold, FontWeight.SemiBold),
-    Font(R.font.switzer_bold, FontWeight.Bold),
+    Font(R.font.dm_sans_regular, FontWeight.Normal),
+    Font(R.font.dm_sans_regular, FontWeight.Medium),
+    Font(R.font.dm_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.dm_sans_bold, FontWeight.Bold),
 )
 val Display = Plex
 
@@ -36,37 +36,25 @@ data class TaskoColors(
 )
 
 val TaskoTheme = TaskoColors(
-    bg = Color.Black, surface = Color(0xFF141416), card = Color(0xFF19191C), sunken = Color(0xFF232326),
-    ink = Color(0xFFF7F6F4), muted = Color(0xFFB8B6BE), faint = Color(0xFFA6A4AC), line = Color(0xFF323237),
-    accent = Color(0xFFF4F1ED), onAccent = Color(0xFF171619), danger = Color(0xFFFFADA4),
-    today = Color(0xFFF4F1ED), task = Color(0xFFF4F1ED), onTask = Color(0xFF171619),
-    habit = Color(0xFFD3BBF4), high = Color(0xFFFFADA4),
+    bg = Color.Black, surface = Color(0xFF171717), card = Color(0xFF171717), sunken = Color(0xFF242424),
+    ink = Color(0xFFF5F5F5), muted = Color(0xFFB6B6B6), faint = Color(0xFF9F9F9F), line = Color(0xFF333333),
+    accent = Color(0xFF7795FF), onAccent = Color(0xFF101010), danger = Color(0xFFFFADA4),
+    today = Color(0xFF7795FF), task = Color(0xFF7795FF), onTask = Color(0xFF101010),
+    habit = Color(0xFFA8A4FF), high = Color(0xFFFFADA4),
 )
 val LightColors = TaskoColors(
-    bg = Color(0xFFFAF9F8), surface = Color.White, card = Color(0xFFF1F0EF), sunken = Color(0xFFEDEBEF),
-    ink = Color(0xFF19181B), muted = Color(0xFF605D66), faint = Color(0xFF716E76), line = Color(0xFFE0DDE1),
-    accent = Color(0xFF242227), onAccent = Color.White, danger = Color(0xFFAE403C),
-    today = Color(0xFF242227), task = Color(0xFF242227), onTask = Color.White,
-    habit = Color(0xFF705393), high = Color(0xFFAE403C),
+    bg = Color(0xFFF7F8FA), surface = Color.White, card = Color.White, sunken = Color(0xFFE9EAEC),
+    ink = Color(0xFF181818), muted = Color(0xFF626262), faint = Color(0xFF686868), line = Color(0xFFE3E4E7),
+    accent = Color(0xFF294FE4), onAccent = Color.White, danger = Color(0xFFAE403C),
+    today = Color(0xFF294FE4), task = Color(0xFF294FE4), onTask = Color.White,
+    habit = Color(0xFF5753BF), high = Color(0xFFAE403C),
 )
 
-private fun TaskoColors.baseTints(): List<Color> {
-    val palette = if (ink.red < 0.5f) listOf(Color(0xFFF1DAD7), Color(0xFFE6E0EF), Color(0xFFDCE3F2))
-    else listOf(Color(0xFF34292D), Color(0xFF2D2938), Color(0xFF242C3A))
-    return palette.map { lerp(it, accent, if (ink.red < 0.5f) 0.035f else 0.045f) }
-}
+internal fun TaskoColors.primaryBrush(): Brush = SolidColor(Color(0xFF294FE4))
 
-internal fun TaskoColors.actionBrush(): Brush = Brush.horizontalGradient(baseTints())
+internal val PrimaryGradientInk = Color.White
 
-internal fun TaskoColors.captureBrush(): Brush {
-    val stops = baseTints()
-    return Brush.verticalGradient(listOf(surface, lerp(surface, stops[0], 0.38f), stops[2]))
-}
-
-internal fun TaskoColors.canvasBrush(): Brush {
-    val bottom = if (ink.red < 0.5f) lerp(bg, baseTints()[1], 0.26f) else bg
-    return Brush.verticalGradient(0f to bg, 0.72f to bg, 1f to bottom)
-}
+internal fun TaskoColors.actionBrush(): Brush = SolidColor(sunken)
 
 val DarkColors = TaskoTheme
 

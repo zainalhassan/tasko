@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, today, type Habit, type Task } from "./api";
-import { addDays } from "../../shared/schedule.ts";
+import { addDays, occursOn } from "../../shared/schedule.ts";
 import { weekStart } from "./util";
 import { isChecked } from "./shared-completion";
 import { CheckIcon, MoreIcon } from "./icons";
@@ -98,7 +98,7 @@ export function InlineHabitDetails({ habit, active, onOpen }: { habit: Habit; ac
   return <div className="inline-details"><p className="inline-context">{habit.partners?.length ? "Shared" : "Only you"}</p>
     {habit.doneWhen === "everyone" && isChecked(habit) && !habit.doneToday && <p className="inline-notes">You've checked in. Waiting for the rest of the group.</p>}
     {habit.notes && <p className="inline-notes">{habit.notes}</p>}
-    {error ? <p className="inline-error" role="status">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></p> : days === null ? <p className="inline-context" role="status">Loading your history…</p> : <div className="inline-history" aria-label="Your check-ins this week">{Array.from({ length: 7 }, (_, i) => { const date = addDays(start, i); const checked = days.includes(date); return <span key={date} aria-label={`${date}: ${checked ? "checked in" : date > today() ? "upcoming" : "no check-in"}`}><small>{new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: "narrow" })}</small><i data-done={checked || undefined} data-today={date === today() || undefined}>{checked && <CheckIcon size={11} />}</i></span>; })}</div>}
+    {error ? <p className="inline-error" role="status">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></p> : days === null ? <p className="inline-context" role="status">Loading your history…</p> : <div className="inline-history" aria-label="Your check-ins this week">{Array.from({ length: 7 }, (_, i) => { const date = addDays(start, i); const checked = days.includes(date); const scheduled = occursOn(habit.repeat, date); const status = checked ? "checked in" : !scheduled ? "unscheduled" : date > today() ? "upcoming" : date < today() ? "missed" : "due today"; return <span key={date} aria-label={`${date}: ${status}`}><small>{new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: "narrow" })}</small><i data-done={checked || undefined} data-status={status} data-today={date === today() || undefined}>{checked && <CheckIcon size={11} />}</i></span>; })}</div>}
     <div className="inline-actions"><span>{habit.streak} day streak · best {habit.best}</span><button type="button" onClick={onOpen}>History & details</button></div>
   </div>;
 }

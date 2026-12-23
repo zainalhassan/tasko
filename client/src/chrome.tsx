@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Project, Task } from "./api";
 import { pulse } from "./gestures";
-import { CalendarIcon, CheckIcon, Caret, GroupIcon, GroupTasksIcon, HabitsIcon, InfinityIcon, MoreIcon, PlusIcon, SearchIcon, TasksIcon, ProgressIcon } from "./icons";
-import { daysBetween, monthName, plusMonth, shortDate, type MeterBand, type View } from "./util";
+import { CalendarIcon, Caret, GroupIcon, GroupTasksIcon, HabitsIcon, InfinityIcon, PlusIcon, SearchIcon, TasksIcon, SettingsIcon } from "./icons";
+import { daysBetween, plusMonth, shortDate, type MeterBand, type View } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
 
@@ -92,15 +92,15 @@ export function TopBar({
   );
   return (
     <div className="topbar">
-      <h1><span className="tasko-brand-mark"><CheckIcon size={17} /></span>Tasko<span className="topbar-month"> · {monthName(focus)} {focus.slice(0, 4)}</span></h1>
+      <h1><span className="header-weekday">{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { weekday: "long" })}</span><span className="header-date">{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}</span></h1>
       <button type="button" className="icon-btn" aria-label="Search" onClick={onSearch}><SearchIcon size={21} /></button>
-      <button type="button" className="icon-btn" aria-label="Progress" onClick={onProgress}><ProgressIcon size={21} /></button>
       <div className="popwrap" ref={root}>
-        <button type="button" className="icon-btn" aria-label="More" aria-haspopup="menu" aria-expanded={overflow} data-on={overflow ? "" : undefined} onClick={onOverflow}>
-          <MoreIcon />
+        <button type="button" className="icon-btn" aria-label="Settings and more" aria-haspopup="menu" aria-expanded={overflow} data-on={overflow ? "" : undefined} onClick={onOverflow}>
+          <SettingsIcon size={21} />
         </button>
         {showMenu && (
           <div className="menu right" role="menu" data-closing={!overflow ? "" : undefined} inert={!overflow}>
+            {item("Progress", onProgress)}
             {browse && item("Upcoming", onUpcoming)}
             {browse && item("Timeline", onTimeline)}
             {browse && item("Activity", onActivity)}
@@ -212,15 +212,13 @@ export function PostponeDialog({ task, day, onPick, onClose }: { task: Task | nu
 /* ───────────── pulse ───────────── */
 
 export function GroupMeter({ bands }: { bands: MeterBand[] }) {
-  const total = Math.max(1, bands.reduce((sum, band) => sum + band.total, 0));
   return (
-    <div className="meter" role="img" aria-label="Progress by group">
+    <div className="meter" role="img" aria-label={`Progress by group: ${bands.map(band => `${band.name}, ${band.done} of ${band.total}`).join("; ")}`}>
       {bands.map((band) => {
-        const share = Math.min(1, Math.max(0.06, band.total / total));
         const fill = band.color ?? "var(--tone)";
         const progress = band.total === 0 ? 0 : band.done / band.total;
         return (
-          <span key={band.id} className="band" style={{ flexGrow: share * 100, ["--fill" as string]: fill }} title={`${band.name}: ${band.done} of ${band.total}`}>
+          <span key={band.id} className="band" style={{ flexGrow: band.total, ["--fill" as string]: fill }} title={`${band.name}: ${band.done} of ${band.total}`}>
             <i style={{ width: `${Math.round(progress * 100)}%` }} />
           </span>
         );
@@ -267,24 +265,31 @@ export function DayPulse({
 }) {
   const total = bands.reduce((sum, band) => sum + band.total, 0);
   const done = bands.reduce((sum, band) => sum + band.done, 0);
-  const clear = showMeter && total > 0 && done >= total;
-  const caption = !showMeter || total <= 0 ? summary : clear ? "All clear" : null;
+  const hasMeter = showMeter && total > 0;
+  const clear = hasMeter && done >= total;
   return (
-    <div className="pulse">
-      <div className="pulse-row">
-        <div className="pulse-copy">
-          {title && <h2 className="pulse-title" key={title}>{title}</h2>}
-          {subtitle && <p className="workspace-date">{subtitle}</p>}
-          {caption && <div className="pulse-caption"><span data-clear={clear ? "" : undefined}>{caption}</span></div>}
+    <div className="pulse" data-meter={hasMeter || undefined}>
+      {hasMeter ? (
+        <>
+          <div className="meter-line">
+            <GroupMeter bands={bands} />
+            <p className="pulse-count" aria-label={`${done} of ${total} completed`}>
+              <strong><RollingCount key={countKey} value={done} animate={countKey !== undefined} /></strong>
+              <span> / <RollingCount key={countKey} value={total} animate={countKey !== undefined} /></span>
+            </p>
+          </div>
+          <div className="meter-legend">{bands.map(band => <span key={band.id}><i style={{ background: band.color ?? "var(--tone)" }} />{band.name} {band.done}/{band.total}</span>)}</div>
+          {clear && <div className="pulse-caption"><span data-clear="">All clear</span></div>}
+        </>
+      ) : (
+        <div className="pulse-row">
+          <div className="pulse-copy">
+            {title && <h2 className="pulse-title" key={title}>{title}</h2>}
+            {subtitle && <p className="workspace-date">{subtitle}</p>}
+            <div className="pulse-caption"><span>{summary}</span></div>
+          </div>
         </div>
-        {showMeter && total > 0 && (
-          <p className="pulse-count">
-            <strong><RollingCount key={countKey} value={done} animate={countKey !== undefined} /></strong>
-            <span> / <RollingCount key={countKey} value={total} animate={countKey !== undefined} /></span>
-          </p>
-        )}
-      </div>
-      {showMeter && bands.length > 0 && <><GroupMeter bands={bands} /><div className="meter-legend">{bands.map(band => <span key={band.id}><i style={{ background: band.color ?? "var(--tone)" }} />{band.name} {band.done}/{band.total}</span>)}</div></>}
+      )}
     </div>
   );
 }
@@ -314,7 +319,7 @@ export function GroupChip({
   const current = groups.find((project) => project.id === group);
   const label = group === "inbox" ? "Inbox" : current?.name ?? "All";
   const options: Array<{ id: string; label: string; color?: string }> = [
-    { id: "all", label: "All" },
+    { id: "all", label: "All groups" },
     { id: "inbox", label: "Inbox" },
     ...groups.slice().sort((a, b) => a.position - b.position).map((project) => ({ id: project.id, label: project.name, color: project.color })),
   ];

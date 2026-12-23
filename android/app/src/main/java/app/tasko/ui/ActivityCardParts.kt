@@ -9,6 +9,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -268,9 +269,11 @@ internal fun InlineHabitDetails(habit: HabitItem, colors: TaskoColors, onOpen: (
         else Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             (0..6).forEach { index ->
                 val date = start.plusDays(index.toLong()); val checked = date.toString() in days.orEmpty()
-                Column(Modifier.weight(1f).semantics { contentDescription = "$date, " + if (checked) "checked in" else if (date > today) "upcoming" else "no check-in" }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val scheduled = app.tasko.data.occursOn(habit.repeat, date.toString())
+                val status = if (checked) "checked in" else if (!scheduled) "unscheduled" else if (date > today) "upcoming" else if (date < today) "missed" else "due today"
+                Column(Modifier.weight(1f).semantics { contentDescription = "$date, $status" }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(date.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()), color = colors.muted, fontSize = 9.sp, lineHeight = 12.sp)
-                    Box(Modifier.size(24.dp).background(if (checked) colors.accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(7.dp)).border(1.dp, if (date == today) colors.accent else colors.line, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(30.dp).background(if (checked) colors.accent.copy(alpha = 0.18f) else if (scheduled && date < today) colors.high.copy(alpha = 0.12f) else colors.sunken, RoundedCornerShape(8.dp)).border(1.dp, if (date == today) colors.accent else if (!scheduled) Color.Transparent else colors.line, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
                         if (checked) androidx.compose.material3.Icon(TasksMark, null, tint = colors.accent, modifier = Modifier.size(13.dp))
                     }
                 }
@@ -287,16 +290,26 @@ internal fun InlineHabitDetails(habit: HabitItem, colors: TaskoColors, onOpen: (
 @Composable
 internal fun StructuredModeSwitch(habits: Boolean, colors: TaskoColors, reduce: Boolean, onTasks: () -> Unit, onHabits: () -> Unit) {
     val largeText = LocalDensity.current.fontScale > 1.4f
-    val tabHeight = if (largeText) 64.dp else 48.dp
-    BoxWithConstraints(Modifier.width(if (largeText) 208.dp else 160.dp).clip(CircleShape).background(colors.sunken.copy(alpha = 0.75f)).padding(4.dp)) {
+    val tabHeight = if (largeText) 58.dp else 48.dp
+    val shape = CircleShape
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(colors.sunken).padding(4.dp)) {
         val half = maxWidth / 2
-        val offset by animateDpAsState(if (habits) half else 0.dp, if (reduce) snap() else spring(dampingRatio = 0.86f, stiffness = 430f), label = "work mode pill")
-        Box(Modifier.offset(x = offset).width(half).height(tabHeight).clip(CircleShape).background(colors.accent))
+        val offset by animateDpAsState(if (habits) half else 0.dp,
+            if (reduce) snap() else spring(dampingRatio = 0.86f, stiffness = 430f), label = "work mode pill")
+        Box(Modifier.graphicsLayer { translationX = offset.toPx() }.width(half).height(tabHeight)
+            .clip(CircleShape).background(colors.surface))
         Row(Modifier.fillMaxWidth()) {
             listOf("Tasks" to !habits, "Habits" to habits).forEach { (label, active) ->
-                Row(Modifier.weight(1f).height(tabHeight).clip(CircleShape).semantics { selected = active }.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = if (label == "Tasks") onTasks else onHabits), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    val ink by animateColorAsState(if (active) colors.onAccent else colors.ink, tween(if (reduce) 0 else TaskoMotion.Change, easing = TaskoMotion.Ease), label = "mode text")
-                    Text(label, color = ink, fontFamily = Plex, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp)
+                Row(Modifier.weight(1f).height(tabHeight).clip(CircleShape)
+                    .semantics { selected = active }
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null, role = Role.Tab, onClick = if (label == "Tasks") onTasks else onHabits),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    val ink by animateColorAsState(if (active) colors.ink else colors.muted,
+                        tween(if (reduce) 0 else TaskoMotion.Change, easing = TaskoMotion.Ease), label = "mode text")
+                    Icon(if (label == "Tasks") TasksMark else HabitsMark, null, tint = ink, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(label, color = ink, fontFamily = Plex, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp)
                 }
             }
         }

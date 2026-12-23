@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { api, today, type Habit, type Priority, type Project, type Task } from "./api";
 import { omit, parse, type Kind, type MarkField } from "../../shared/parse.ts";
 import { addDays, daysOf, earlyLabel, onOrAfter, priorityLabel, REMIND_EARLY, remindLabel, repeatFromDays, repeatLabel } from "../../shared/schedule.ts";
 import { habitIcons } from "../../shared/habit-icons.ts";
-import { CalendarIcon, Caret, GroupIcon, HabitIcon, PriorityIcon } from "./icons";
-import { SharedPanel } from "./shared-completion";
-import { Disclosure } from "./motion";
+import { CalendarIcon, GroupIcon, HabitIcon, PriorityIcon, BellIcon, NotesIcon, PlusIcon, HabitsIcon } from "./icons";
+import { SharedPanel, isChecked } from "./shared-completion";
+import { Disclosure, SheetHandle } from "./motion";
 
 type Hold = {
   date?: string | null;
@@ -17,6 +17,14 @@ type Hold = {
   remindAt?: string | null;
   remindEarly?: number | null;
 };
+
+function captureId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 const WEEK: Array<[number, string, string]> = [
   [1, "M", "Monday"],
@@ -52,14 +60,28 @@ export function Composer({
   const day = today();
   const [text, setText] = useState(task?.title ?? habit?.title ?? "");
   const [hold, setHold] = useState<Hold>({});
-  const [details, setDetails] = useState(false);
-  const [panel, setPanel] = useState<"date" | "priority" | "group" | "remind" | "icon" | null>(null);
+  const [panel, setPanel] = useState<"date" | "repeat" | "priority" | "group" | "remind" | "icon" | "notes" | null>(null);
   const [icon, setIcon] = useState<string | null | undefined>(undefined);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [steps, setSteps] = useState(() => (task?.subtasks ?? []).map(step => ({ id: step.id, title: step.title, checked: isChecked(step) })));
+  const [newStep, setNewStep] = useState("");
+  const parentId = useRef(captureId());
+  const createdSteps = useRef(new Set<string>());
+  const appliedChecks = useRef(new Map<string, boolean>());
+  const changedChecks = useRef(new Set<string>());
+  const parentCreated = useRef(false);
+  const removedSteps = useRef(new Set<string>());
+  const originalSteps = task?.subtasks ?? [];
+  function appendStep() {
+    if (!newStep.trim()) return;
+    setSteps(current => [...current, { id: captureId(), title: newStep.trim(), checked: false }]);
+    setNewStep("");
+  }
+
   const kept = (key: keyof Hold) => Object.prototype.hasOwnProperty.call(hold, key);
   const leaning = parse(text, { today: day, prefer: task ? "task" : habit ? "habit" : prefer });
-  const kind: Kind = kept("kind") ? hold.kind! : leaning.kind;
+  const kind: Kind = task ? "task" : habit ? "habit" : kept("kind") ? hold.kind! : leaning.kind;
   const draft = parse(text, {
     today: day,
     groups: projects.filter((project) => project.kind === kind).map((project) => project.name),
@@ -87,7 +109,7 @@ export function Composer({
     ? hold.date!
     : draft.heard.date
       ? draft.dueOn
-      : task?.dueOn ?? (habit ? null : dueByDefault || draft.heard.remind ? (anchorDay ?? day) : null);
+      : task?.dueOn ?? (habit ? null : draft.heard.remind ? day : dueByDefault && !task ? (anchorDay ?? day) : null);
   const notes = kept("notes") ? hold.notes! : draft.heard.notes ? draft.notes : task?.notes ?? habit?.notes ?? "";
   const remindAt = kept("remindAt") ? hold.remindAt ?? null : draft.heard.remind ? draft.remindAt : task?.remindAt ?? habit?.remindAt ?? null;
   const remindEarly = kept("remindEarly") ? hold.remindEarly ?? null : draft.heard.remind ? draft.remindEarly : task?.remindEarly ?? habit?.remindEarly ?? null;
@@ -110,7 +132,7 @@ export function Composer({
   }
 
   async function save() {
-    if (!title || busy) return;
+    if (!title || busy || (kind === "task" && steps.some(step => !step.title.trim()))) return;
     setBusy(true);
     setMessage("");
     try {
@@ -141,8 +163,35 @@ export function Composer({
           remindAt,
           remindEarly,
         };
-        if (task) await api.updateTask(task.id, body);
-        else await api.createTask(body);
+        const parent = task || parentCreated.current
+          ? await api.updateTask(task?.id ?? parentId.current, body)
+          : await api.createTask({ ...body, id: parentId.current });
+        parentCreated.current = true;
+        const wanted = [...steps, ...(newStep.trim() ? [{ id: captureId(), title: newStep.trim(), checked: false }] : [])]
+          .map(step => ({ ...step, title: step.title.trim() })).filter(step => step.title);
+        if (newStep.trim()) { setSteps(wanted); setNewStep(""); }
+        for (const id of [...originalSteps.map(step => step.id), ...createdSteps.current]) {
+          if (!wanted.some(step => step.id === id) && !removedSteps.current.has(id)) {
+            await api.deleteTask(id);
+            removedSteps.current.add(id);
+            createdSteps.current.delete(id);
+          }
+        }
+        for (const step of wanted) {
+          const original = originalSteps.find(item => item.id === step.id);
+          if (original || createdSteps.current.has(step.id)) {
+            if (original?.title !== step.title) await api.updateTask(step.id, { title: step.title });
+          } else {
+            await api.createTask({ id: step.id, title: step.title, parentId: parent.id, projectId, dueOn: due, priority: 0, notes: null, repeat: null, categoryId: null });
+            createdSteps.current.add(step.id);
+          }
+          const serverChecked = appliedChecks.current.get(step.id) ?? (original ? isChecked(original) : false);
+          if (changedChecks.current.has(step.id) && step.checked !== serverChecked) {
+            await api.toggleTask(step.id, step.checked);
+            appliedChecks.current.set(step.id, step.checked);
+          }
+        }
+        if (wanted.length > 1) await api.orderSubtasks(parent.id, wanted.map(step => step.id));
       }
       void onSaved();
       onClose();
@@ -170,6 +219,7 @@ export function Composer({
   return (
     <form
       data-kind={kind}
+      data-edit={task || habit ? "true" : undefined}
       className="composer"
       onSubmit={(event) => {
         event.preventDefault();
@@ -177,15 +227,15 @@ export function Composer({
       }}
     >
       <div className="composer-body">
-      <div className="handle" />
+      <SheetHandle onClose={onClose} />
       <div className="capture-head">
         {task || habit ? <h2>{task ? "Edit task" : "Edit habit"}</h2> : <h2>Quick add</h2>}
-        <button className="capture-close" type="button" aria-label="Close" onClick={onClose}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+
       </div>
-      <div className="kind-switch" role="group" aria-label="Entry type">
+      {!task && !habit && prefer === "auto" && <div className="kind-switch" role="group" aria-label="Entry type">
         <button type="button" aria-pressed={kind === "task"} onClick={() => keep({ kind: "task" }, ["kind"])}>Task</button>
         <button type="button" aria-pressed={kind === "habit"} onClick={() => keep({ kind: "habit", repeat: repeat ?? "daily" }, ["kind"])}>Habit</button>
-      </div>
+      </div>}
       <label className="write">
         <span className="write-mirror" aria-hidden="true">
           {text && <Marked text={text} marks={draft.marks} />}
@@ -197,7 +247,7 @@ export function Composer({
           placeholder={kind === "habit" ? "Habit name" : "Task name"}
           value={text}
           data-initial-focus={!task && !habit ? "" : undefined}
-          rows={2}
+          rows={1}
           maxLength={500}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
@@ -208,13 +258,43 @@ export function Composer({
           }}
         />
       </label>
+      {kind === "task" && <div className="capture-steps" aria-label="Subtasks">
+        {steps.map((step, index) => <div className="capture-step" key={step.id}>
+          <button type="button" className="capture-step-toggle" disabled={busy}
+            aria-label={`${step.checked ? "Mark incomplete" : "Complete"}: ${step.title}`} aria-pressed={step.checked}
+            onClick={() => {
+              changedChecks.current.add(step.id);
+              setSteps(current => current.map(item => item.id === step.id ? { ...item, checked: !item.checked } : item));
+            }}>
+            <span className="capture-step-check" aria-hidden="true" data-done={step.checked || undefined} />
+          </button>
+          <input type="text" aria-label={`Subtask ${index + 1}`} value={step.title}
+            onChange={event => setSteps(current => current.map(item => item.id === step.id ? { ...item, title: event.target.value } : item))}
+            maxLength={200} />
+          <button type="button" disabled={index === 0} aria-label="Move subtask up" onClick={() => setSteps(current => {
+            const next = [...current]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next;
+          })}>↑</button>
+          <button type="button" aria-label="Remove subtask" onClick={() => setSteps(current => current.filter(item => item.id !== step.id))}>×</button>
+        </div>)}
+        <div className="capture-step"><input type="text" aria-label="Add a subtask" placeholder="Add a subtask" value={newStep} maxLength={200} onChange={event => setNewStep(event.target.value)}
+          onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); appendStep(); } }} />
+          <button type="button" aria-label="Add subtask" disabled={!newStep.trim()} onClick={appendStep}><PlusIcon /></button>
+        </div>
+      </div>}
+      <div className="capture-tools" aria-label="Task properties">
+        {([
+          ["date", dateText, <CalendarIcon size={20} />],
+          ["repeat", repeat ? repeatLabel(repeat) : "Repeat", <HabitsIcon size={20} />],
+          ["group", project?.name ?? "Inbox", <GroupIcon id={project?.icon} size={20} />],
+          ["priority", priorityText ?? "Priority", <PriorityIcon level={priority || 1} size={20} />],
+          ["remind", remindText ?? "Reminder", <BellIcon size={20} />],
+          ["notes", "Notes", <NotesIcon size={20} />],
+          ...(kind === "habit" ? [["icon", "Habit icon", <HabitsIcon size={20} />]] : []),
+        ] as const).map(([id, label, glyph]) => <button key={id as string} type="button" aria-label={String(label)} title={String(label)}
+          aria-pressed={id === "date" ? Boolean(dueOn) : id === "repeat" ? Boolean(repeat) : id === "group" ? Boolean(projectId) : id === "priority" ? priority !== 0 : id === "remind" ? Boolean(remindAt) : id === "notes" ? Boolean(notes) : Boolean(activeIcon)} aria-expanded={panel === id} onClick={() => open(id as NonNullable<typeof panel>)}>{glyph}</button>)}
+      </div>
       {task && <SharedPanel item={task} />}
-      <button type="button" className="capture-options" aria-label="Schedule, group and more options" aria-expanded={details} aria-controls="editor-details" onClick={() => { setPanel(null); setDetails(!details); }}>
-        <span><CalendarIcon size={15} />{dateText === "Date" ? "Anytime" : dateText}</span>
-        <span><GroupIcon id={project?.icon} size={15} />{project?.name ?? "Inbox"}</span>
-        <Caret />
-      </button>
-      <Disclosure id="editor-details" open={details}>
+      <Disclosure id="editor-details" open={panel !== null}>
       <div className="props">
         <button type="button" className="prop" aria-expanded={panel === "date"} onClick={() => open("date")}>
           <span>When</span>
@@ -230,6 +310,10 @@ export function Composer({
               <button type="button" className="pill" aria-pressed={!dueOn && !schedule} onClick={() => keep({ date: null, repeat: null, kind: "task" }, ["date", "repeat"])}>No date</button>
             </div>
             <input className="field" type="date" aria-label="Pick a date" value={dueOn ?? ""} onChange={(event) => keep({ date: event.target.value || null, kind: "task" }, ["date"])} />
+          </div>
+        </Disclosure>
+        <Disclosure open={panel === "repeat"}>
+          <div className="chooser">
             <p className="chooser-label">Repeat</p>
             <div className="pills">
               <button type="button" className="pill" aria-pressed={schedule === "daily:2"} onClick={() => keep({ repeat: "daily:2", kind: "habit", date: null }, ["repeat", "date"])}>Twice a day</button>
@@ -293,6 +377,7 @@ export function Composer({
           </>
         )}
       </div>
+      <Disclosure open={panel === "notes"}>
       <textarea
         className="notes"
         aria-label="Description"
@@ -302,6 +387,7 @@ export function Composer({
         maxLength={2000}
         onChange={(event) => keep({ notes: event.target.value })}
       />
+      </Disclosure>
       <div className="props">
         <button type="button" className="prop" aria-expanded={panel === "priority"} onClick={() => open("priority")}>
           <span>Priority</span>
@@ -357,7 +443,7 @@ export function Composer({
       {message && <p className="sheet-error" role="status">{message}</p>}
       </div>
       <div className="composer-foot">
-        <button className="add-pill" type="submit" disabled={!title || busy}>{busy ? (task || habit ? "Saving" : "Adding") : task || habit ? "Save changes" : kind === "habit" ? "Add habit" : "Add task"}</button>
+        <button className="add-pill" type="submit" disabled={!title || busy || (kind === "task" && steps.some(step => !step.title.trim()))}>{busy ? (task || habit ? "Saving" : "Adding") : task || habit ? "Save changes" : kind === "habit" ? "Add habit" : "Add task"}</button>
         {(task || habit) && (
           <button
             className="composer-delete"

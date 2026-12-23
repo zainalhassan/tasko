@@ -217,6 +217,7 @@ internal fun SwipeCard(
     onOpen: () -> Unit,
     onWontDo: (() -> Unit)? = null,
     asideLabel: String = "Won't do",
+    rowShape: RoundedCornerShape? = null,
     content: @Composable () -> Unit,
 ) {
     val config = LocalSwipes.current
@@ -269,7 +270,7 @@ internal fun SwipeCard(
         else -> ""
     }
     val resting = state.targetValue == SwipeToDismissBoxValue.Settled && state.currentValue == SwipeToDismissBoxValue.Settled
-    val shape = RoundedCornerShape(if (nested) 0.dp else 18.dp)
+    val shape = rowShape ?: RoundedCornerShape(if (nested) 0.dp else 18.dp)
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = gesturesEnabled && allowed(startAction),

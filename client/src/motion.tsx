@@ -34,6 +34,64 @@ export function Disclosure({ open, children, id }: { open: boolean; children: Re
   );
 }
 
+/** A touch handle also provides a keyboard-accessible way to dismiss a sheet. */
+export function SheetHandle({ onClose }: { onClose: () => void }) {
+  const startY = useRef<number | null>(null);
+  const moved = useRef(false);
+  return (
+    <button
+      type="button"
+      className="sheet-handle"
+      aria-label="Dismiss dialog"
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        startY.current = event.clientY;
+        moved.current = false;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={event => {
+        if (startY.current === null) return;
+        const travel = event.clientY - startY.current;
+        const distance = Math.max(0, travel);
+        if (Math.abs(travel) > 8) moved.current = true;
+        const sheet = event.currentTarget.closest("dialog");
+        if (sheet && moved.current) {
+          sheet.dataset.dragging = "";
+          sheet.style.translate = `0 ${distance}px`;
+        }
+      }}
+      onPointerUp={event => {
+        if (startY.current === null) return;
+        const distance = event.clientY - startY.current;
+        startY.current = null;
+        const sheet = event.currentTarget.closest("dialog");
+        if (sheet) delete sheet.dataset.dragging;
+        if (distance >= 60) {
+          moved.current = true;
+          onClose();
+        } else if (sheet) {
+          sheet.style.removeProperty("translate");
+        }
+      }}
+      onPointerCancel={event => {
+        startY.current = null;
+        moved.current = true;
+        const sheet = event.currentTarget.closest("dialog");
+        if (sheet) {
+          delete sheet.dataset.dragging;
+          sheet.style.removeProperty("translate");
+        }
+      }}
+      onClick={event => {
+        if (!moved.current || event.detail === 0) onClose();
+        moved.current = false;
+      }}
+    >
+      <span aria-hidden="true" />
+    </button>
+  );
+}
+
 export function MotionDialog<T>({ value, className, label, onClose, children }: {
   value: T | null;
   className: string;
@@ -52,7 +110,11 @@ export function MotionDialog<T>({ value, className, label, onClose, children }: 
       dialog.showModal();
       dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus({ preventScroll: true });
     }
-    if (!visible && dialog.open) dialog.close();
+    if (!visible && dialog.open) {
+      dialog.close();
+      dialog.style.removeProperty("translate");
+      delete dialog.dataset.dragging;
+    }
   }, [visible]);
   return (
     <dialog

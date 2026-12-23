@@ -3,6 +3,7 @@ import { api, readSession, today, type Habit } from "./api";
 import { addDays, habitTarget, iso, occursOn, remindLabel, weekday } from "../../shared/schedule.ts";
 import { HabitIcon } from "./icons";
 import { SharedPanel } from "./shared-completion";
+import { SheetHandle } from "./motion";
 
 const HEADS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -114,10 +115,9 @@ export function HabitDetail({
 
   return (
     <div className="panel habit-detail">
-      <div className="handle" />
+      <SheetHandle onClose={onClose} />
       <div className="editor-heading">
         <h2 className="habit-title">{habit.icon && <HabitIcon id={habit.icon} />}{habit.title}</h2>
-        <button className="page-close" type="button" onClick={onClose}>Close</button>
       </div>
       <SharedPanel item={habit} onRemove={canShare ? (id) => void changeSharing(id) : undefined} pendingRemoval={sharing} />
       {canShare && (

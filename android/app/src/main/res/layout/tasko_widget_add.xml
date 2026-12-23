@@ -3,7 +3,7 @@
     android:id="@+id/widget_add"
     android:layout_width="match_parent"
     android:layout_height="36dp"
-    android:fontFamily="@font/switzer_bold"
+    android:fontFamily="@font/dm_sans_bold"
     android:gravity="center_vertical"
     android:text="Add task"
     android:textColor="@color/widget_task"
