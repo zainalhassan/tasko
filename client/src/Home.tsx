@@ -14,6 +14,7 @@ import { useStage } from "./gestures";
 import { HabitDetail } from "./HabitDetail";
 import { CheckIcon, Chevron } from "./icons";
 import { ActivityPage, SearchPanel, SettingsPage, TimelinePage, UpcomingPage } from "./pages";
+import { ProjectsBoard } from "./Projects";
 import { completionAfterCheck, isChecked } from "./shared-completion";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
 import {
@@ -37,7 +38,7 @@ import {
 import { addDays, occursOn } from "../../shared/schedule.ts";
 
 type Sheet =
-  | { kind: "compose"; task?: Task; habit?: Habit; prefer?: "task" | "habit" | "auto"; groupId?: string | null }
+  | { kind: "compose"; task?: Task; habit?: Habit; prefer?: "task" | "habit" | "auto"; groupId?: string | null; milestoneId?: string | null }
   | { kind: "habit"; habit: Habit };
 type Page = "upcoming" | "timeline" | "activity" | "search" | "progress" | null;
 type PendingDelete = { project: Project; open: number; done: number; habits: number };
@@ -45,12 +46,12 @@ const COMPLETED_EXPANDED_KEY = "tasko.completed-expanded";
 
 function deleteCopy(pending: PendingDelete): string {
   const parts: string[] = [];
-  if (pending.open > 0) parts.push(`${pending.open} open ${pending.open === 1 ? "task is" : "tasks are"} still in this group.`);
+  if (pending.open > 0) parts.push(`${pending.open} open ${pending.open === 1 ? "task is" : "tasks are"} still in this ${pending.project.kind === "habit" ? "group" : "project"}.`);
   if (pending.done > 0) parts.push("Finished tasks move to Inbox.");
   if (pending.project.kind === "habit" && pending.habits > 0) {
     parts.push(`${pending.habits} ${pending.habits === 1 ? "habit is" : "habits are"} in this group.`);
   } else if (pending.habits > 0) parts.push("Habits in this group move to Inbox.");
-  if (parts.length === 0) parts.push("This group is empty.");
+  if (parts.length === 0) parts.push(pending.project.kind === "habit" ? "This group is empty." : "This project is empty.");
   return parts.join(" ");
 }
 
@@ -64,10 +65,10 @@ function emptyCopy(view: View, group: string, archive: boolean, completed: boole
     if (archive) return { line: group === "all" ? "No archived habits." : "None archived in this group.", hint };
     return { line: group === "all" ? "Nothing scheduled." : "Nothing scheduled in this group.", hint };
   }
-  if (completed) return { line: group === "all" ? "Nothing finished yet." : "Nothing finished in this group.", hint };
+  if (completed) return { line: group === "all" ? "Nothing finished yet." : "Nothing finished in this project.", hint };
   if (group === "all") return { line: "The day is clear.", hint };
   if (group === "inbox") return { line: "Inbox is clear.", hint };
-  return { line: "Nothing in this group.", hint };
+  return { line: "Nothing in this project.", hint };
 }
 
 export function Home({ name, onName, session, onAuth, onSignOut }: {
@@ -75,7 +76,8 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   onAuth: (mode: AccountMode) => void; onSignOut: () => Promise<void>;
 }) {
   const roster = useRoster(session?.token);
-  const { projects, open, done, wont, deferred, habits, archived, ready, hasLoaded, error, reload, setError, setOpen, setDone, setWont, setHabits, setArchived } = roster;
+  const { projects, open, done, wont, deferred, habits, archived, milestones, ready, hasLoaded, error, reload, setError, setOpen, setDone, setWont, setHabits, setArchived } = roster;
+  const [openProjectId, setOpenProjectId] = useState<string | null>(null);
   const day = today();
 
   const [view, setView] = useState<View>(() => readView());
@@ -108,6 +110,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const snackId = useRef(0);
 
   const habitsMode = view === "habits";
+  const projectsMode = view === "projects";
   const group = habitsMode ? habitGroup : taskGroup;
   const taskProjects = projects.filter((project) => project.kind !== "habit");
   const habitProjects = projects.filter((project) => project.kind === "habit");
@@ -197,7 +200,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const due = [...dueMap.values()].sort((a, b) => Number(a.done) - Number(b.done) || byPosition(a, b));
   const dueOpen = due.filter((task) => !task.done);
   const dueDone = due.filter((task) => task.done);
-  const regular = !habitsMode && !completed && !archive;
+  const regular = !habitsMode && !projectsMode && !completed && !archive;
   const anytime = regular && showAnytime ? open.filter((task) => !task.dueOn && inTask(task.project)).sort(byPosition) : [];
   const wontRows = regular ? wont.filter((task) => task.dueOn === focus && inTask(task.project)) : [];
   const finished = done.filter((task) => inTask(task.project)).sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()));
@@ -409,7 +412,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const openMonth = useCallback(() => setMonthOpen(true), []);
   const closeMonth = useCallback(() => setMonthOpen(false), []);
   const pickDate = useCallback((date: string) => setFocus(date), []);
-  const browsing = !archive && !completed && !settings;
+  const browsing = !archive && !completed && !settings && view !== "projects";
   const idle = !sheet && page === null;
   useStage(
     boardRef,
@@ -455,6 +458,25 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
   function board() {
     if (!ready || !hasLoaded) return null;
+    if (projectsMode) {
+      return (
+        <ProjectsBoard
+          projects={taskProjects}
+          milestones={milestones}
+          open={open}
+          done={done}
+          wont={wont}
+          deferred={deferred}
+          selectedId={openProjectId}
+          onSelect={setOpenProjectId}
+          onOpenTask={openTask}
+          onToggle={(task) => void flipTask(task, true)}
+          onAdd={(projectId, milestoneId) => setSheet({ kind: "compose", prefer: "task", groupId: projectId, milestoneId })}
+          onChanged={() => void reload()}
+          onSettings={() => setSettings(true)}
+        />
+      );
+    }
     const copy = emptyCopy(view, group, archive, completed);
     const empty = nothing && (
       <div className="empty">
@@ -553,23 +575,25 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
     );
   }
 
-  const composeGroup = sheet?.kind === "compose" && sheet.groupId !== undefined ? sheet.groupId : group === "all" || group === "inbox" ? null : group;
+  const composeGroup = sheet?.kind === "compose" && sheet.groupId !== undefined ? sheet.groupId : projectsMode ? openProjectId : group === "all" || group === "inbox" ? null : group;
 
   return (
     <SwipesContext.Provider value={{ start: swipeStart, end: swipeEnd }}><CardRefreshContext.Provider value={reload}>
       <div className="app" data-view={view}>
         <WorkspaceNavigation active={settings ? "settings" : page ?? view}
           onTasks={() => { setSettings(false); setPage(null); chooseView("tasks"); }}
+          onProjects={() => { setSettings(false); setPage(null); chooseView("projects"); }}
           onHabits={() => { setSettings(false); setPage(null); chooseView("habits"); }}
           onUpcoming={() => { setSettings(false); setPage("upcoming"); }}
           onProgress={() => { setSettings(false); setPage("progress"); }}
           onSearch={() => { setSettings(false); setPage("search"); }}
-          onAdd={() => { setSettings(false); setPage(null); setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task" }); }} />
+          onAdd={() => { setSettings(false); setPage(null); setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task", groupId: projectsMode ? openProjectId : undefined }); }} />
         <div className="home" inert={settings || page !== null}>
           <TopBar
             focus={focus}
             archive={archive}
             completed={completed}
+            projects={projectsMode}
             overflow={overflow}
             onOverflow={() => {
               setMenu(false);
@@ -592,7 +616,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           />
 
 
-          {browsing && (
+          {!projectsMode && browsing && (
             <div className="calendar-heading">
               <TodayButton visible={focus !== day || monthOpen} onToday={() => {
                 closeMenus();
@@ -601,18 +625,19 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               }} />
             </div>
           )}
-          {browsing && <div className="expanded-calendar" ref={calRef}><DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} /></div>}
-          <div className="workspace-heading"><DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} /></div>
+          {!projectsMode && browsing && <div className="expanded-calendar" ref={calRef}><DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} /></div>}
+          {!projectsMode && <div className="workspace-heading"><DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} /></div>}
 
 
           <div className="activity-workspace" data-calendar={browsing || undefined}>
           <div className="activity-content">
-          <div className="head" ref={headRef}>
+          {!projectsMode && <div className="head" ref={headRef}>
 
             <div className="chiprow">
               <GroupChip
                 group={group}
                 groups={listed}
+                allLabel={habitsMode ? "All groups" : "All projects"}
                 open={menu}
                 countFor={countFor}
                 onToggle={() => {
@@ -627,7 +652,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               />
               {regular && <AnytimeToggle on={showAnytime} onToggle={toggleAnytime} />}
               {habitsMode && (
-                <GroupTasksToggle on={groupHabits} onToggle={() => {
+                <GroupTasksToggle habits on={groupHabits} onToggle={() => {
                   localStorage.setItem("tasko.group-habits", groupHabits ? "0" : "1");
                   setGroupHabits(!groupHabits);
                 }} />
@@ -643,7 +668,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
 
             </div>
-          </div>
+          </div>}
 
           {(completed || archive) && (
             <p className="lens">
@@ -694,7 +719,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               projects={projects}
               onAdd={() => {
                 closeMenus();
-                setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task" });
+                setSheet({ kind: "compose", prefer: habitsMode ? "habit" : "task", groupId: projectsMode ? openProjectId : undefined });
               }}
               onPlace={(groupId) => {
                 closeMenus();
@@ -817,6 +842,8 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               dueByDefault={view === "tasks" && !shown.task && !shown.habit}
               anchorDay={focus}
               defaultProjectId={composeGroup}
+              defaultMilestoneId={sheet?.kind === "compose" ? sheet.milestoneId ?? null : null}
+              milestones={milestones}
               onClose={() => setSheet(null)}
               onSaved={reload}
             />
@@ -825,7 +852,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
         <PostponeDialog task={postponing} day={day} onPick={(task, dueOn) => void postpone(task, dueOn)} onClose={() => setPostponing(null)} />
 
-        <MotionDialog value={pending} className="confirm" label="Delete group" onClose={() => setPending(null)}>
+        <MotionDialog value={pending} className="confirm" label={pending?.project.kind === "habit" ? "Delete group" : "Delete project"} onClose={() => setPending(null)}>
           {(shown) => (
             <form
               onSubmit={(event) => {
@@ -847,7 +874,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
                     <button className="danger" type="button" onClick={() => void removeGroup(shown.project, "delete")}>Delete open tasks</button>
                   </>
                 ) : (
-                  <button className="primary" type="submit">Delete group</button>
+                  <button className="primary" type="submit">Delete {shown.project.kind === "habit" ? "group" : "project"}</button>
                 )}
                 <button className="quiet" type="button" onClick={() => setPending(null)}>Cancel</button>
               </div>

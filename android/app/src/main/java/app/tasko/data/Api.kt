@@ -32,6 +32,7 @@ object Api {
         val deferred: List<TaskItem>,
         val habits: List<HabitItem>,
         val archived: List<HabitItem>,
+        val milestones: List<Milestone> = emptyList(),
     )
 
     fun board(base: String, today: String): BoardRoster? {
@@ -51,6 +52,7 @@ object Api {
             rows("deferred").map(::task),
             rows("habits").map(::habit),
             rows("archived").map(::habit),
+            json.optJSONArray("milestones")?.let { items -> List(items.length()) { milestone(items.getJSONObject(it)) } } ?: emptyList(),
         )
     }
 
@@ -126,6 +128,27 @@ object Api {
     }
 
     fun projects(base: String): List<Project> = array(request(base, "GET", "/api/projects")).map(::project)
+
+    fun milestones(base: String): List<Milestone> =
+        array(request(base, "GET", "/api/milestones${query("today" to deviceToday())}")).map(::milestone)
+
+    fun createMilestone(base: String, projectId: String, name: String, dueOn: String?): Milestone =
+        milestone(JSONObject(request(base, "POST", "/api/projects/${encode(projectId)}/milestones", JSONObject().put("name", name).put("dueOn", dueOn ?: JSONObject.NULL))))
+
+    fun updateMilestone(base: String, id: String, name: String?, dueOn: String?, setDue: Boolean) {
+        val body = JSONObject()
+        if (name != null) body.put("name", name)
+        if (setDue) body.put("dueOn", dueOn ?: JSONObject.NULL)
+        request(base, "PATCH", "/api/milestones/${encode(id)}", body)
+    }
+
+    fun orderMilestones(base: String, projectId: String, ids: List<String>) {
+        request(base, "PUT", "/api/projects/${encode(projectId)}/milestones/order", JSONObject().put("ids", JSONArray(ids)))
+    }
+
+    fun deleteMilestone(base: String, id: String) {
+        request(base, "DELETE", "/api/milestones/${encode(id)}")
+    }
 
     fun categories(base: String): List<Category> = array(request(base, "GET", "/api/categories")).map(::category)
 
@@ -203,12 +226,13 @@ object Api {
         request(base, "DELETE", "/api/categories/${encode(id)}")
     }
 
-    fun createTask(base: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null, doneWhen: String = "anyone"): TaskItem =
-        task(JSONObject(request(base, "POST", "/api/tasks", taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, id, parentId, assigneeId, startOn, doneWhen))))
+    fun createTask(base: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null, doneWhen: String = "anyone", milestoneId: String? = null): TaskItem =
+        task(JSONObject(request(base, "POST", "/api/tasks", taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, id, parentId, assigneeId, startOn, doneWhen, milestoneId))))
 
-    fun updateTask(base: String, id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assigneeId: String? = null, setAssignee: Boolean = false, startOn: String? = null, doneWhen: String? = null): TaskItem {
-        val body = taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = if (setAssignee) assigneeId else null, startOn = startOn, doneWhen = doneWhen)
+    fun updateTask(base: String, id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assigneeId: String? = null, setAssignee: Boolean = false, startOn: String? = null, doneWhen: String? = null, milestoneId: String? = null, setMilestone: Boolean = false): TaskItem {
+        val body = taskBody(title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = if (setAssignee) assigneeId else null, startOn = startOn, doneWhen = doneWhen, milestoneId = if (setMilestone) milestoneId else null)
         if (setAssignee) body.put("assigneeId", assigneeId ?: JSONObject.NULL)
+        if (setMilestone) body.put("milestoneId", milestoneId ?: JSONObject.NULL)
         body.put("startOn", startOn ?: JSONObject.NULL)
         return task(JSONObject(request(base, "PATCH", "/api/tasks/${encode(id)}", body)))
     }
@@ -361,10 +385,11 @@ object Api {
         else -> false
     }
 
-    private fun taskBody(title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null, doneWhen: String? = "anyone"): JSONObject {
+    private fun taskBody(title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, id: String? = null, parentId: String? = null, assigneeId: String? = null, startOn: String? = null, doneWhen: String? = "anyone", milestoneId: String? = null): JSONObject {
         val body = JSONObject()
             .put("title", title)
             .put("projectId", projectId ?: JSONObject.NULL)
+            .put("milestoneId", milestoneId ?: JSONObject.NULL)
             .put("categoryId", categoryId ?: JSONObject.NULL)
             .put("dueOn", dueOn ?: JSONObject.NULL)
             .put("priority", priority)
@@ -455,6 +480,27 @@ object Api {
 
     private fun category(json: JSONObject) = Category(json.getString("id"), json.getString("name"), json.getString("color"))
 
+    private fun milestoneRef(json: JSONObject) = MilestoneRef(
+        json.getString("id"),
+        json.getString("name"),
+        json.optStringOrNull("dueOn"),
+        json.optInt("position", 0),
+    )
+
+    private fun milestone(json: JSONObject) = Milestone(
+        id = json.getString("id"),
+        name = json.getString("name"),
+        dueOn = json.optStringOrNull("dueOn"),
+        position = json.optInt("position", 0),
+        projectId = json.getString("projectId"),
+        complete = json.optBoolean("complete"),
+        current = json.optBoolean("current"),
+        behind = json.optBoolean("behind"),
+        open = json.optInt("open"),
+        done = json.optInt("done"),
+        total = json.optInt("total"),
+    )
+
     private fun accountBody(username: String?, email: String?, password: String?, displayName: String?, avatarJpeg: String?): JSONObject {
         val body = JSONObject()
         if (username != null) body.put("username", username)
@@ -489,6 +535,7 @@ object Api {
         wontDo = json.optBoolean("wontDo"),
         doneWhen = json.optString("doneWhen", "anyone"),
         project = json.optJSONObject("project")?.let(::project),
+        milestone = json.optJSONObject("milestone")?.let(::milestoneRef),
         category = json.optJSONObject("category")?.let(::category),
         priority = json.optInt("priority", 0),
         notes = json.optStringOrNull("notes"),
@@ -555,6 +602,7 @@ object Api {
     fun readTask(json: JSONObject) = task(json)
     fun readHabit(json: JSONObject) = habit(json)
     fun readProject(json: JSONObject) = project(json)
+    fun readMilestone(json: JSONObject) = milestone(json)
     fun readCategory(json: JSONObject) = category(json)
 
     fun writeTask(task: TaskItem): JSONObject = JSONObject()
@@ -567,6 +615,7 @@ object Api {
         .put("wontDo", task.wontDo)
         .put("doneWhen", task.doneWhen)
         .put("project", task.project?.let(::writeProject) ?: JSONObject.NULL)
+        .put("milestone", task.milestone?.let(::writeMilestoneRef) ?: JSONObject.NULL)
         .put("category", task.category?.let(::writeCategory) ?: JSONObject.NULL)
         .put("priority", task.priority)
         .put("notes", task.notes ?: JSONObject.NULL)
@@ -610,6 +659,25 @@ object Api {
         .put("position", project.position)
         .put("mine", project.mine)
         .put("icon", project.icon ?: JSONObject.NULL)
+
+    fun writeMilestone(item: Milestone) = JSONObject()
+        .put("id", item.id)
+        .put("name", item.name)
+        .put("dueOn", item.dueOn ?: JSONObject.NULL)
+        .put("position", item.position)
+        .put("projectId", item.projectId)
+        .put("complete", item.complete)
+        .put("current", item.current)
+        .put("behind", item.behind)
+        .put("open", item.open)
+        .put("done", item.done)
+        .put("total", item.total)
+
+    private fun writeMilestoneRef(item: MilestoneRef) = JSONObject()
+        .put("id", item.id)
+        .put("name", item.name)
+        .put("dueOn", item.dueOn ?: JSONObject.NULL)
+        .put("position", item.position)
 
     fun writeCategory(category: Category) = JSONObject()
         .put("id", category.id)

@@ -17,6 +17,8 @@ import {
   type GroupKind,
   type Habit,
   type HabitPartner,
+  type Milestone,
+  type MilestoneRef,
   type Project,
   type Task,
 } from "./db.ts";
@@ -72,6 +74,15 @@ function mapTask(row: Row): Task {
             color: typeof row.project_color === "string" && row.project_color ? String(row.project_color) : "#6B6560",
             position: Number(row.project_position) || 0,
             icon: typeof row.project_icon === "string" && groupIconIds.has(row.project_icon) ? row.project_icon : null,
+          },
+    milestone:
+      row.milestone_id == null
+        ? null
+        : {
+            id: String(row.milestone_id),
+            name: String(row.milestone_name),
+            dueOn: row.milestone_due_on == null || row.milestone_due_on === "" ? null : String(row.milestone_due_on),
+            position: Number(row.milestone_position) || 0,
           },
     category:
       row.category_id == null
@@ -152,10 +163,12 @@ function rollupDone(mode: DoneWhen, mine: boolean, any: boolean, all: boolean): 
 const TASK_SELECT = `
   SELECT t.id, t.title, t.due_on, t.start_on, t.done, t.wont_do, t.done_when, t.priority, t.notes, t.repeat, t.remind_at, t.remind_early, t.parent_id, t.assignee_id, t.position, t.owner_id,
          p.id AS project_id, p.name AS project_name, p.kind AS project_kind, p.icon AS project_icon, p.color AS project_color, p.position AS project_position, p.owner_id AS project_owner_id,
+         m.id AS milestone_id, m.name AS milestone_name, m.due_on AS milestone_due_on, m.position AS milestone_position,
          c.id AS category_id, c.name AS category_name, c.color AS category_color,
          au.username AS assignee_username, au.display_name AS assignee_display
   FROM tasks t
   LEFT JOIN projects p ON p.id = t.project_id
+  LEFT JOIN milestones m ON m.id = t.milestone_id
   LEFT JOIN categories c ON c.id = t.category_id
   LEFT JOIN users au ON au.id = t.assignee_id
 `;
@@ -704,6 +717,96 @@ export function createApp(db: DatabaseSync) {
     return c.body(null, 204);
   });
 
+  app.get("/api/milestones", (c) => {
+    const who = actor(c);
+    const today = readDay(c.req.query("today"));
+    if (!today) return c.json({ error: "Date is invalid." }, 400);
+    return c.json(listVisibleMilestones(who.id, today));
+  });
+
+  app.get("/api/projects/:id/milestones", (c) => {
+    const who = actor(c);
+    const today = readDay(c.req.query("today"));
+    if (!today) return c.json({ error: "Date is invalid." }, 400);
+    const id = c.req.param("id");
+    if (!projectVisible(id, "task", who.id)) return c.json({ error: "Not found." }, 404);
+    return c.json(decorateMilestones(id, who.id, today));
+  });
+
+  app.post("/api/projects/:id/milestones", async (c) => {
+    const who = actor(c);
+    const project = ownedTaskProject(c.req.param("id"), who.id);
+    if (!project) return c.json({ error: "Not found." }, 404);
+    const body = await readJson(c);
+    const name = cleanText(body?.name, 80);
+    if (!name) return c.json({ error: "Name is required." }, 400);
+    let dueOn: string | null = null;
+    if (body && "dueOn" in body && body.dueOn != null && body.dueOn !== "") {
+      if (typeof body.dueOn !== "string" || !isDate(body.dueOn)) return c.json({ error: "Date is invalid." }, 400);
+      dueOn = body.dueOn;
+    }
+    const taken = db.prepare("SELECT 1 AS ok FROM milestones WHERE project_id = ? AND name = ? COLLATE NOCASE").get(project.id, name);
+    if (taken) return c.json({ error: "That milestone already exists." }, 400);
+    const position = Number((db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM milestones WHERE project_id = ?").get(project.id) as Row).next);
+    const id = newId();
+    db.prepare("INSERT INTO milestones (id, project_id, name, due_on, position, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+      id, project.id, name, dueOn, position, Date.now(),
+    );
+    const today = readDay(undefined)!;
+    return c.json(decorateMilestones(String(project.id), who.id, today).find((item) => item.id === id), 201);
+  });
+
+  app.put("/api/projects/:id/milestones/order", async (c) => {
+    const who = actor(c);
+    const project = ownedTaskProject(c.req.param("id"), who.id);
+    if (!project) return c.json({ error: "Not found." }, 404);
+    const body = await readJson(c);
+    const ids = Array.isArray(body?.ids) ? body.ids.filter((id): id is string => typeof id === "string") : null;
+    if (!ids) return c.json({ error: "Milestone order is invalid." }, 400);
+    const rows = db.prepare("SELECT id FROM milestones WHERE project_id = ?").all(project.id) as Row[];
+    const have = new Set(rows.map((row) => String(row.id)));
+    if (ids.length !== have.size || new Set(ids).size !== ids.length || ids.some((id) => !have.has(id))) {
+      return c.json({ error: "Milestone order is invalid." }, 400);
+    }
+    const update = db.prepare("UPDATE milestones SET position = ? WHERE id = ?");
+    db.exec("BEGIN");
+    try {
+      ids.forEach((id, index) => update.run(index, id));
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return c.json(decorateMilestones(String(project.id), who.id, readDay(undefined)!));
+  });
+
+  app.patch("/api/milestones/:id", async (c) => {
+    const who = actor(c);
+    const existing = visibleMilestone(c.req.param("id"), who.id);
+    if (!existing || String(existing.owner_id) !== who.id) return c.json({ error: "Not found." }, 404);
+    const body = await readJson(c);
+    const name = body && "name" in body ? cleanText(body.name, 80) : String(existing.name);
+    if (!name) return c.json({ error: "Name is required." }, 400);
+    let dueOn = existing.due_on == null || existing.due_on === "" ? null : String(existing.due_on);
+    if (body && "dueOn" in body) {
+      if (body.dueOn == null || body.dueOn === "") dueOn = null;
+      else if (typeof body.dueOn !== "string" || !isDate(body.dueOn)) return c.json({ error: "Date is invalid." }, 400);
+      else dueOn = body.dueOn;
+    }
+    const taken = db.prepare("SELECT 1 AS ok FROM milestones WHERE project_id = ? AND name = ? COLLATE NOCASE AND id != ?").get(existing.project_id, name, existing.id);
+    if (taken) return c.json({ error: "That milestone already exists." }, 400);
+    db.prepare("UPDATE milestones SET name = ?, due_on = ? WHERE id = ?").run(name, dueOn, existing.id);
+    return c.json(decorateMilestones(String(existing.project_id), who.id, readDay(undefined)!).find((item) => item.id === existing.id));
+  });
+
+  app.delete("/api/milestones/:id", (c) => {
+    const who = actor(c);
+    const existing = visibleMilestone(c.req.param("id"), who.id);
+    if (!existing || String(existing.owner_id) !== who.id) return c.json({ error: "Not found." }, 404);
+    db.prepare("DELETE FROM milestones WHERE id = ?").run(existing.id);
+    return c.body(null, 204);
+  });
+
   app.get("/api/categories", (c) => {
     const rows = db.prepare("SELECT id, name, color FROM categories ORDER BY name COLLATE NOCASE").all() as Row[];
     return c.json(rows.map(mapCategory));
@@ -987,6 +1090,86 @@ export function createApp(db: DatabaseSync) {
     return Boolean(db.prepare(`SELECT 1 AS ok FROM projects p WHERE p.id = ? AND p.kind = ? AND ${see.sql}`).get(id, kind, ...see.params));
   }
 
+  function ownedTaskProject(id: string, userId: string): Row | undefined {
+    return db.prepare("SELECT id, name, kind, color, icon, position, owner_id FROM projects WHERE id = ? AND owner_id = ? AND kind = 'task'").get(id, userId) as Row | undefined;
+  }
+
+  function visibleMilestone(id: string, userId: string): Row | undefined {
+    const see = seeProject("p", userId);
+    return db.prepare(
+      `SELECT m.id, m.project_id, m.name, m.due_on, m.position, p.kind, p.owner_id
+       FROM milestones m JOIN projects p ON p.id = m.project_id
+       WHERE m.id = ? AND p.kind = 'task' AND ${see.sql}`,
+    ).get(id, ...see.params) as Row | undefined;
+  }
+
+  function mapMilestoneRef(row: Row): MilestoneRef {
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      dueOn: row.due_on == null || row.due_on === "" ? null : String(row.due_on),
+      position: Number(row.position) || 0,
+    };
+  }
+
+  function taskSettled(row: Row, userId: string): boolean {
+    if (Number(row.wont_do) === 1) return true;
+    const mode = normalizeDoneWhen(row.done_when, "anyone") ?? "anyone";
+    if (mode === "each") {
+      return Boolean(db.prepare("SELECT 1 AS ok FROM task_marks WHERE task_id = ? AND user_id = ?").get(String(row.id), userId));
+    }
+    return Number(row.done) === 1;
+  }
+
+  function decorateMilestones(projectId: string, userId: string, today: string): Milestone[] {
+    const rows = db.prepare("SELECT id, project_id, name, due_on, position FROM milestones WHERE project_id = ? ORDER BY position, name COLLATE NOCASE").all(projectId) as Row[];
+    const tasks = db.prepare("SELECT id, milestone_id, done, wont_do, done_when FROM tasks WHERE project_id = ? AND parent_id IS NULL AND milestone_id IS NOT NULL").all(projectId) as Row[];
+    const byMilestone = Map.groupBy(tasks, (task) => String(task.milestone_id));
+    const drafted = rows.map((row) => {
+      const items = byMilestone.get(String(row.id)) ?? [];
+      const done = items.filter((task) => taskSettled(task, userId)).length;
+      const total = items.length;
+      const complete = total > 0 && done === total;
+      const dueOn = row.due_on == null || row.due_on === "" ? null : String(row.due_on);
+      return {
+        ...mapMilestoneRef(row),
+        projectId,
+        complete,
+        current: false,
+        behind: !complete && dueOn != null && dueOn < today,
+        open: total - done,
+        done,
+        total,
+      };
+    });
+    const current = drafted.find((item) => !item.complete);
+    return drafted.map((item) => ({ ...item, current: current?.id === item.id }));
+  }
+
+  function listVisibleMilestones(userId: string, today: string): Milestone[] {
+    const see = seeProject("p", userId);
+    const projects = db.prepare(`SELECT p.id FROM projects p WHERE p.kind = 'task' AND ${see.sql} ORDER BY p.position, p.name COLLATE NOCASE`).all(...see.params) as Row[];
+    return projects.flatMap((project) => decorateMilestones(String(project.id), userId, today));
+  }
+
+  function resolvePlacement(
+    userId: string,
+    projectId: string | null,
+    milestoneId: string | null,
+  ): { projectId: string | null; milestoneId: string | null } | { error: string } {
+    if (milestoneId) {
+      const milestone = visibleMilestone(milestoneId, userId);
+      if (!milestone) return { error: "Milestone was not found." };
+      return { projectId: String(milestone.project_id), milestoneId };
+    }
+    if (projectId && !projectVisible(projectId, "task", userId)) return { error: "Project was not found." };
+    return { projectId, milestoneId: null };
+  }
+
+  function syncChildPlacement(parentId: string, projectId: string | null, milestoneId: string | null) {
+    db.prepare("UPDATE tasks SET project_id = ?, milestone_id = ? WHERE parent_id = ?").run(projectId, milestoneId, parentId);
+  }
+
   function categoryExists(id: string): boolean {
     return Boolean(db.prepare("SELECT 1 AS ok FROM categories WHERE id = ?").get(id));
   }
@@ -1061,6 +1244,10 @@ export function createApp(db: DatabaseSync) {
     const projects = db
       .prepare("SELECT * FROM projects WHERE owner_id = ? OR id IN (SELECT project_id FROM group_shares WHERE user_id = ?)")
       .all(who.id, who.id) as Row[];
+    const projectIds = projects.map((row) => String(row.id));
+    const milestones = projectIds.length
+      ? (db.prepare(`SELECT * FROM milestones WHERE project_id IN (${projectIds.map(() => "?").join(",")}) ORDER BY position, created_at`).all(...projectIds) as Row[])
+      : [];
     const tasks = db.prepare(`SELECT t.* FROM tasks t WHERE ${taskSee.sql} ORDER BY t.created_at`).all(...taskSee.params) as Row[];
     const habits = db
       .prepare(`SELECT habits.* FROM (${HABIT_SELECT}) habits WHERE ${habitSee.sql} ORDER BY habits.created_at`)
@@ -1091,6 +1278,7 @@ export function createApp(db: DatabaseSync) {
       exportedAt: new Date().toISOString(),
       categories,
       projects,
+      milestones,
       tasks,
       habits,
       marks,
@@ -1105,6 +1293,7 @@ export function createApp(db: DatabaseSync) {
     const tables: Array<[string, Row[], boolean]> = [
       ["categories", Array.isArray(body.categories) ? (body.categories as Row[]) : [], false],
       ["projects", Array.isArray(body.projects) ? (body.projects as Row[]) : [], true],
+      ["milestones", Array.isArray(body.milestones) ? (body.milestones as Row[]) : [], false],
       ["tasks", Array.isArray(body.tasks) ? (body.tasks as Row[]) : [], true],
       ["habits", Array.isArray(body.habits) ? (body.habits as Row[]) : [], true],
       ["habit_marks", Array.isArray(body.marks) ? (body.marks as Row[]) : [], false],
@@ -1351,10 +1540,19 @@ export function createApp(db: DatabaseSync) {
     let projectId: string | null = null;
     if (body && "projectId" in body && body.projectId != null) {
       if (typeof body.projectId !== "string" || !projectVisible(body.projectId, "task", who.id)) {
-        return c.json({ error: "Group was not found." }, 400);
+        return c.json({ error: "Project was not found." }, 400);
       }
       projectId = body.projectId;
     }
+    let milestoneId: string | null = null;
+    if (body && "milestoneId" in body && body.milestoneId != null && body.milestoneId !== "") {
+      if (typeof body.milestoneId !== "string") return c.json({ error: "Milestone was not found." }, 400);
+      milestoneId = body.milestoneId;
+    }
+    const placed = resolvePlacement(who.id, projectId, milestoneId);
+    if ("error" in placed) return c.json({ error: placed.error }, 400);
+    projectId = placed.projectId;
+    milestoneId = placed.milestoneId;
     let categoryId: string | null = null;
     if (body && "categoryId" in body && body.categoryId != null) {
       if (typeof body.categoryId !== "string" || !categoryExists(body.categoryId)) {
@@ -1383,10 +1581,11 @@ export function createApp(db: DatabaseSync) {
     let parentId: string | null = null;
     if (body && body.parentId != null) {
       if (typeof body.parentId !== "string" || !taskById(body.parentId, who.id)) return c.json({ error: "Task was not found." }, 400);
-      const parent = db.prepare("SELECT parent_id, project_id FROM tasks WHERE id = ?").get(body.parentId) as Row;
+      const parent = db.prepare("SELECT parent_id, project_id, milestone_id FROM tasks WHERE id = ?").get(body.parentId) as Row;
       if (parent.parent_id != null) return c.json({ error: "Subtasks stay on one level." }, 400);
       parentId = body.parentId;
       projectId = parent.project_id == null ? null : String(parent.project_id);
+      milestoneId = parent.milestone_id == null ? null : String(parent.milestone_id);
     }
     let assigneeId: string | null = null;
     if (body && "assigneeId" in body && body.assigneeId != null) {
@@ -1407,8 +1606,8 @@ export function createApp(db: DatabaseSync) {
     const now = Date.now();
     const position = Number((db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS next FROM tasks WHERE parent_id IS ?").get(parentId) as Row).next);
     db.prepare(
-      "INSERT INTO tasks (id, project_id, category_id, title, due_on, start_on, done, done_when, priority, notes, repeat, remind_at, remind_early, owner_id, parent_id, assignee_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(id, projectId, categoryId, title, dueOn, startOn, doneWhen, priority, notes, repeat, reminder.at, reminder.early, who.id, parentId, assigneeId, position, now, now);
+      "INSERT INTO tasks (id, project_id, milestone_id, category_id, title, due_on, start_on, done, done_when, priority, notes, repeat, remind_at, remind_early, owner_id, parent_id, assignee_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, projectId, milestoneId, categoryId, title, dueOn, startOn, doneWhen, priority, notes, repeat, reminder.at, reminder.early, who.id, parentId, assigneeId, position, now, now);
     if (!parentId) {
       recordActivity({ kind: "created", actorId: who.id, taskId: id, projectId });
       if (assigneeId) recordActivity({ kind: "assigned", actorId: who.id, taskId: id, projectId });
@@ -1483,6 +1682,7 @@ export function createApp(db: DatabaseSync) {
     if (!body) return c.json({ error: "Title is required." }, 400);
     let title = current.title;
     let projectId = current.project?.id ?? null;
+    let milestoneId = current.milestone?.id ?? null;
     let categoryId = current.category?.id ?? null;
     let dueOn = current.dueOn;
     let startOn = current.startOn;
@@ -1501,9 +1701,24 @@ export function createApp(db: DatabaseSync) {
     if ("projectId" in body) {
       if (body.projectId == null || body.projectId === "") projectId = null;
       else if (typeof body.projectId !== "string" || !projectVisible(body.projectId, "task", who.id)) {
-        return c.json({ error: "Group was not found." }, 400);
+        return c.json({ error: "Project was not found." }, 400);
       } else projectId = body.projectId;
+      if (milestoneId) {
+        const milestone = visibleMilestone(milestoneId, who.id);
+        if (!milestone || String(milestone.project_id) !== projectId) milestoneId = null;
+      }
     }
+    if ("milestoneId" in body) {
+      if (body.milestoneId == null || body.milestoneId === "") milestoneId = null;
+      else if (typeof body.milestoneId !== "string") return c.json({ error: "Milestone was not found." }, 400);
+      else {
+        const placed = resolvePlacement(who.id, projectId, body.milestoneId);
+        if ("error" in placed) return c.json({ error: placed.error }, 400);
+        projectId = placed.projectId;
+        milestoneId = placed.milestoneId;
+      }
+    }
+    if (!projectId) milestoneId = null;
     if ("categoryId" in body) {
       if (body.categoryId == null) categoryId = null;
       else if (typeof body.categoryId !== "string" || !categoryExists(body.categoryId)) {
@@ -1553,8 +1768,11 @@ export function createApp(db: DatabaseSync) {
     const nextWontDo = "wontDo" in body ? Boolean(body.wontDo) : current.wontDo;
     if (nextWontDo) done = false;
     db.prepare(
-      "UPDATE tasks SET project_id = ?, category_id = ?, title = ?, due_on = ?, start_on = ?, done = ?, wont_do = ?, done_when = ?, priority = ?, notes = ?, repeat = ?, remind_at = ?, remind_early = ?, assignee_id = ?, done_at = ?, updated_at = ? WHERE id = ?",
-    ).run(projectId, categoryId, title, dueOn, startOn, done ? 1 : 0, nextWontDo ? 1 : 0, doneWhen, priority, notes, repeat, remindAt, remindEarly, nextAssignee, doneAt, Date.now(), current.id);
+      "UPDATE tasks SET project_id = ?, milestone_id = ?, category_id = ?, title = ?, due_on = ?, start_on = ?, done = ?, wont_do = ?, done_when = ?, priority = ?, notes = ?, repeat = ?, remind_at = ?, remind_early = ?, assignee_id = ?, done_at = ?, updated_at = ? WHERE id = ?",
+    ).run(projectId, milestoneId, categoryId, title, dueOn, startOn, done ? 1 : 0, nextWontDo ? 1 : 0, doneWhen, priority, notes, repeat, remindAt, remindEarly, nextAssignee, doneAt, Date.now(), current.id);
+    if (current.project?.id !== projectId || (current.milestone?.id ?? null) !== milestoneId) {
+      syncChildPlacement(current.id, projectId, milestoneId);
+    }
     if ("done" in body) {
       if (done) setTaskMark(current.id, who.id, true);
       else if (doneWhen === "anyone") db.prepare("DELETE FROM task_marks WHERE task_id = ?").run(current.id);
@@ -1614,10 +1832,11 @@ export function createApp(db: DatabaseSync) {
         const now = Date.now();
         const owner = db.prepare("SELECT owner_id FROM tasks WHERE id = ?").get(current.id) as Row;
         db.prepare(
-          "INSERT INTO tasks (id, project_id, category_id, title, due_on, start_on, done, done_when, priority, notes, repeat, remind_at, remind_early, owner_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO tasks (id, project_id, milestone_id, category_id, title, due_on, start_on, done, done_when, priority, notes, repeat, remind_at, remind_early, owner_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(
           newId(),
           current.project?.id ?? null,
+          current.milestone?.id ?? null,
           current.category?.id ?? null,
           current.title,
           dueOn,
@@ -1713,6 +1932,7 @@ export function createApp(db: DatabaseSync) {
         deferred: listTasks(id, today, "deferred"),
         habits: listHabits(id, today, false),
         archived: listHabits(id, today, true),
+        milestones: listVisibleMilestones(id, today),
       };
       db.exec("COMMIT");
       return c.json(board, 200, { "Cache-Control": "no-store" });

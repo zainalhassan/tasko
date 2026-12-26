@@ -42,15 +42,17 @@ Use DM Sans across the application including title, metadata, settings, sheets a
 
 ## Daily layout
 
-Date, search and settings lead the screen, followed by the week calendar and a 15px/dp progress track divided proportionally by group, with flat tinted tracks, solid group-colored fills and adjacent completion count. Keep the group selector at the left edge and the Anytime and grouping toggles together at the right edge of the list. The floating dock holds Tasks and Habits and a separate circular add action on the right. A bottom fade lets scrolling content pass behind the dock, with sufficient scroll padding for the last item. Long-press capture still offers group placement.
+Date, search and settings lead the daily Tasks and Habits screens, followed by the week calendar and a 15px/dp progress track divided proportionally by project or habit group, with flat tinted tracks, solid colour fills and adjacent completion count. Keep the project or group selector at the left edge and the Anytime and grouping toggles together at the right edge of the list. The floating dock holds Tasks, Projects, and Habits as icons, with a label on the active destination and a separate circular add action on the right. A bottom fade lets scrolling content pass behind the dock, with sufficient scroll padding for the last item. Long-press capture still offers project or group placement.
+
+Projects is its own screen for browsing and tracking. The list shows each project's icon, colour, name, task completion, and a milestone track of done, current, and behind. Project detail is milestone-first: header, ordered milestones with nested tasks, then project tasks that sit on the project without a milestone.
 
 Task and habit cards use compact neutral panels, rounded corners, a leading completion control and aligned metadata. Tapping a task opens detailed editing, with its editable subtasks immediately under the task title. Subtasks are visually subordinate to their parent without reducing touch targets. The habit week remains a seven-day display with distinct checked, missed, future and unscheduled states.
 
 ## Capture and management
 
-A new task starts with its title, then editable subtasks. The property toolbar uses individually labelled accessible icons for date, group, priority, notes, recurrence, reminders and applicable collaboration options. An active property is visually highlighted. Edit uses the same hierarchy with richer task information and activity. Quick capture gives immediate scheduling feedback when a time is typed. A time alone uses the device's current date unless a prior task date or explicit date applies.
+A new task starts with its title, then editable subtasks. The property toolbar uses individually labelled accessible icons for date, project, milestone, priority, notes, recurrence, reminders and applicable collaboration options. Habits keep a group control. An active property is visually highlighted. Edit uses the same hierarchy with richer task information and activity. Quick capture gives immediate scheduling feedback when a time is typed. A time alone uses the device's current date unless a prior task date or explicit date applies.
 
-Settings, groups, account, progress, onboarding, dialogs, search and widget use the same color, typography, shape and interaction roles. Preserve product truth from PRODUCT.md including offline changes, ownership, shared completion, and actual personal progress.
+Settings, projects, habit groups, account, progress, onboarding, dialogs, search and widget use the same color, typography, shape and interaction roles. Preserve product truth from PRODUCT.md including offline changes, ownership, shared completion, and actual personal progress.
 
 ## Motion and accessibility
 

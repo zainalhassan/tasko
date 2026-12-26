@@ -28,6 +28,7 @@ object LocalStore {
         val rosterDeferred: List<TaskItem> = emptyList(),
         val rosterHabits: List<HabitItem>,
         val rosterArchived: List<HabitItem>,
+        val milestones: List<Milestone> = emptyList(),
     )
 
     fun load(context: Context): Board? {
@@ -46,6 +47,7 @@ object LocalStore {
                 rosterDeferred = objects(json.optJSONArray("rosterDeferred")).map(Api::readTask),
                 rosterHabits = objects(json.optJSONArray("rosterHabits")).map(Api::readHabit),
                 rosterArchived = objects(json.optJSONArray("rosterArchived")).map(Api::readHabit),
+                milestones = objects(json.optJSONArray("milestones")).map(Api::readMilestone),
             )
         } catch (_: Exception) {
             null
@@ -65,6 +67,7 @@ object LocalStore {
             .put("rosterDeferred", JSONArray(board.rosterDeferred.map(Api::writeTask)))
             .put("rosterHabits", JSONArray(board.rosterHabits.map(Api::writeHabit)))
             .put("rosterArchived", JSONArray(board.rosterArchived.map(Api::writeHabit)))
+            .put("milestones", JSONArray(board.milestones.map(Api::writeMilestone)))
         write(context, BOARD, json.toString())
     }
 
@@ -223,6 +226,7 @@ object LocalStore {
                     body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
                     id = text(body, "id"), parentId = text(body, "parentId"), assigneeId = text(body, "assigneeId"),
                     startOn = text(body, "startOn"), doneWhen = text(body, "doneWhen") ?: "anyone",
+                    milestoneId = text(body, "milestoneId"),
                 )
                 if (text(body, "id") != null && saved.id != text(body, "id")) throw java.io.IOException("The server ignored the task id.")
                 if (text(body, "assigneeId") != null && saved.assignee?.id != text(body, "assigneeId")) throw java.io.IOException("The server ignored the assignee.")
@@ -233,6 +237,7 @@ object LocalStore {
                     body.optInt("priority"), text(body, "notes"), text(body, "repeat"), text(body, "remindAt"), early(body),
                     assigneeId = text(body, "assigneeId"), setAssignee = body.optBoolean("setAssignee"),
                     startOn = text(body, "startOn"), doneWhen = text(body, "doneWhen"),
+                    milestoneId = text(body, "milestoneId"), setMilestone = body.has("milestoneId"),
                 )
                 if (body.optBoolean("setAssignee") && text(body, "assigneeId") != saved.assignee?.id) throw java.io.IOException("The server ignored the assignee.")
             }
@@ -271,6 +276,13 @@ object LocalStore {
                 val ids = body.getJSONArray("ids")
                 Api.orderSubtasks(base, body.getString("id"), List(ids.length()) { ids.getString(it) })
             }
+            "createMilestone" -> Api.createMilestone(base, body.getString("projectId"), body.getString("name"), text(body, "dueOn"))
+            "updateMilestone" -> Api.updateMilestone(base, body.getString("id"), text(body, "name"), text(body, "dueOn"), body.has("dueOn"))
+            "orderMilestones" -> {
+                val ids = body.getJSONArray("ids")
+                Api.orderMilestones(base, body.getString("projectId"), List(ids.length()) { ids.getString(it) })
+            }
+            "deleteMilestone" -> Api.deleteMilestone(base, body.getString("id"))
             "postActivity" -> Api.postActivity(base, body.getString("body"), text(body, "taskId"), text(body, "habitId"))
         }
     }

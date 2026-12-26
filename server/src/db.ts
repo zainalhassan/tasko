@@ -6,6 +6,16 @@ import { DatabaseSync } from "node:sqlite";
 export type GroupKind = "task" | "habit";
 export const groupColors = ["#C05638", "#31436F", "#2F6A4E", "#8A4B3C", "#5C4A78", "#8A6A2A", "#3E5C68", "#6E655C"];
 export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; icon?: string | null; mine?: boolean };
+export type MilestoneRef = { id: string; name: string; dueOn: string | null; position: number };
+export type Milestone = MilestoneRef & {
+  projectId: string;
+  complete: boolean;
+  current: boolean;
+  behind: boolean;
+  open: number;
+  done: number;
+  total: number;
+};
 export type DoneWhen = "anyone" | "everyone" | "each";
 export type HabitPartner = { id: string; username: string; name: string; doneToday: boolean; streak: number; removable?: boolean; viaGroup?: boolean; hasAvatar?: boolean };
 export type Category = { id: string; name: string; color: string };
@@ -24,6 +34,7 @@ export type Task = {
   remindAt: string | null;
   remindEarly: number | null;
   project: Project | null;
+  milestone: MilestoneRef | null;
   category: Category | null;
   assignee: { id: string; username: string; name: string } | null;
   partners: HabitPartner[];
@@ -115,6 +126,14 @@ export function openDatabase(file: string): DatabaseSync {
       name TEXT NOT NULL,
       kind TEXT NOT NULL DEFAULT 'task',
       color TEXT NOT NULL DEFAULT '#6B6560',
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS milestones (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      due_on TEXT,
       position INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
     );
@@ -217,6 +236,17 @@ export function openDatabase(file: string): DatabaseSync {
   ensureColumn(db, "tasks", "start_on", "start_on TEXT");
   ensureColumn(db, "tasks", "done_at", "done_at INTEGER");
   ensureColumn(db, "tasks", "done_when", "done_when TEXT NOT NULL DEFAULT 'anyone'");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS milestones (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      due_on TEXT,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+  `);
+  ensureColumn(db, "tasks", "milestone_id", "milestone_id TEXT REFERENCES milestones(id) ON DELETE SET NULL");
   ensureColumn(db, "habits", "done_when", "done_when TEXT NOT NULL DEFAULT 'anyone'");
   db.exec("UPDATE tasks SET done_at = updated_at WHERE done = 1 AND done_at IS NULL");
   db.exec(`

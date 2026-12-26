@@ -318,7 +318,7 @@ private fun Onboarding(
             else -> {
                 Text("Where should things live?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp)
                 Spacer(Modifier.height(12.dp))
-                Text("Inbox holds anything you have not filed. Add groups if you want them.", color = colors.muted, fontFamily = Plex, fontSize = 17.sp)
+                Text("Inbox holds anything you have not filed. Add projects or habit groups if you want them.", color = colors.muted, fontFamily = Plex, fontSize = 17.sp)
                 Spacer(Modifier.height(16.dp))
                 SpacePick("Work", "The job", work, colors) { work = !work }
                 SpacePick("Personal", "The rest of life", personal, colors) { personal = !personal }
@@ -1128,7 +1128,7 @@ private fun ManageEditor(model: TaskoModel, colors: TaskoColors) {
         AlertDialog(
             onDismissRequest = { pending = null },
             title = { Text("Delete ${project.name}?") },
-            text = { Text("Move its items to Inbox, or delete them with the group.") },
+            text = { Text("Move its items to Inbox, or delete them with the ${if (project.kind == "habit") "group" else "project"}.") },
             confirmButton = { TextButton(onClick = { pending = null; scope.launch { message = model.deleteGroup(project.id, "none").orEmpty() } }) { Text("Move to Inbox") } },
             dismissButton = {
                 Column {

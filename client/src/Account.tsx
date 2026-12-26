@@ -78,7 +78,7 @@ export function AccountSettings({ session, onAuth, onSignOut }: {
             void onSignOut();
           }}>{signingOut ? "Signing out…" : "Sign out"}</button>
         </> : <>
-          <p className="note">Sign in to share task and habit groups by username. Your account and the guest list are separate.</p>
+          <p className="note">Sign in to share projects and habit groups by username. Your account and the guest list are separate.</p>
           <div className="account-actions">
             <button type="button" className="page-close" onClick={() => onAuth("sign-in")}>Sign in</button>
             <button type="button" className="page-close" onClick={() => onAuth("create")}>Create an account</button>

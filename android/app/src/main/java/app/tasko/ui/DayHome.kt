@@ -260,6 +260,8 @@ internal fun DayHome(
     val aimPoint = remember { mutableStateOf(Offset.Zero) }
     var placeOverride by remember { mutableStateOf(false) }
     var placeId by remember { mutableStateOf<String?>(null) }
+    var placeMilestoneId by remember { mutableStateOf<String?>(null) }
+    var openProjectId by remember { mutableStateOf<String?>(null) }
     var addBarHeight by remember { mutableStateOf(0.dp) }
     val dockDensity = LocalDensity.current
     val aimZones = remember { mutableStateMapOf<String, Rect>() }
@@ -269,6 +271,7 @@ internal fun DayHome(
     var taskGroup by remember { mutableStateOf(if (state.projectId.isNullOrBlank() || state.projectId == "all") "all" else state.projectId!!) }
     var habitGroup by remember { mutableStateOf("all") }
     val habitsMode = state.screen == "habits"
+    val projectsMode = state.screen == "projects"
     val reduceMotion = prefersReducedMotion()
     val tone = if (habitsMode) colors.habit else colors.task
     val onTone = if (habitsMode) colors.onAccent else colors.onTask
@@ -396,6 +399,7 @@ internal fun DayHome(
     val title = when {
         archive -> "Archived habits"
         completed -> "Completed tasks"
+        projectsMode -> "Projects"
         else -> null
     }
     fun chooseBoard(screen: String) {
@@ -512,18 +516,18 @@ internal fun DayHome(
                 }
                 }
             }
-            if (!archive && !completed) {
+            if (!archive && !completed && !projectsMode) {
                 DayCalendar(focus, day, headerColors.accent, headerColors.onAccent, headerColors, openTasks, doneTasks, habits,
                     reduceMotion, monthOpen, { monthOpen = true }, { monthOpen = false }, {
                         focus = it
                         if (monthOpen) monthOpen = false
                     })
             }
-            if (showMeter && meterBands.isNotEmpty()) {
+            if (showMeter && meterBands.isNotEmpty() && !projectsMode) {
                 HeaderProgress(meterBands, headerColors, tone, reduceMotion)
             }
             }
-            BoardToolbar(
+            if (!projectsMode) BoardToolbar(
                 colors = colors, habitsMode = habitsMode, reduceMotion = reduceMotion,
                 completed = completed, archive = archive, focus = focus, day = day,
                 summary = summary, showMeter = showMeter,
@@ -556,6 +560,22 @@ internal fun DayHome(
                 if (state.error != null) BoardStatus("Can’t reach Tasko.", colors, model::load)
                 else BoardStatus("Loading your list…", colors)
                 Spacer(Modifier.weight(1f))
+            } else if (projectsMode) {
+                if (state.offline) BoardStatus("Offline. Changes sync when you reconnect.", colors, model::load)
+                ProjectsHome(
+                    model, colors, openProjectId,
+                    onSelect = { openProjectId = it },
+                    onOpenTask = { model.openTask(it.id) },
+                    onToggle = { toggle(it) },
+                    onAdd = { projectId, milestoneId ->
+                        menu = false
+                        placeOverride = true
+                        placeId = projectId
+                        placeMilestoneId = milestoneId
+                        model.openNew()
+                    },
+                    onSettings = { settings = true },
+                )
             } else {
                 if (state.offline) BoardStatus("Offline. Changes sync when you reconnect.", colors, model::load)
                 val frame = BoardFrame(focus, habitsMode, completed, archive)
@@ -563,7 +583,7 @@ internal fun DayHome(
                     targetState = frame,
                     modifier = Modifier
                         .weight(1f)
-                        .flick(enabled = !archive && !completed && state.sheet == null) { delta ->
+                        .flick(enabled = !archive && !completed && !projectsMode && state.sheet == null) { delta ->
                             menu = false
                             focus = addDays(focus, delta)
                         },
@@ -667,10 +687,10 @@ internal fun DayHome(
                                 when {
                                     mode && showArchive -> if (selected == "all") "No archived habits." else "None archived in this group."
                                     mode -> if (selected == "all") "Nothing scheduled." else "Nothing scheduled in this group."
-                                    showCompleted -> if (selected == "all") "Nothing finished yet." else "Nothing finished in this group."
+                                    showCompleted -> if (selected == "all") "Nothing finished yet." else "Nothing finished in this project."
                                     selected == "all" -> "The day is clear."
                                     selected == "inbox" -> "Inbox is clear."
-                                    else -> "Nothing in this group."
+                                    else -> "Nothing in this project."
                                 },
                                 color = colors.ink,
                                 fontFamily = Display,
@@ -841,15 +861,21 @@ internal fun DayHome(
                 .onSizeChanged { addBarHeight = with(dockDensity) { it.height.toDp() } }
                 .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).widthIn(max = 250.dp)) {
-                    StructuredModeSwitch(habitsMode, colors, reduceMotion,
-                        { chooseBoard("tasks") }, { chooseBoard("habits") })
+                Box(Modifier.weight(1f).widthIn(max = 320.dp)) {
+                    StructuredModeSwitch(state.screen, colors, reduceMotion,
+                        { chooseBoard("tasks") }, { chooseBoard("projects") }, { chooseBoard("habits") })
                 }
                 Spacer(Modifier.width(20.dp))
                 AddBar(habitsMode, aiming, colors, aimZones,
                     onAim = { aiming = it }, onPoint = { aimPoint.value = it },
-                    onAdd = { menu = false; placeOverride = false; model.openNew() },
-                    onPlace = { id -> menu = false; placeOverride = true; placeId = id; model.openNew() },
+                    onAdd = {
+                        menu = false
+                        placeOverride = projectsMode && openProjectId != null
+                        placeId = if (projectsMode) openProjectId else null
+                        placeMilestoneId = null
+                        model.openNew()
+                    },
+                    onPlace = { id -> menu = false; placeOverride = true; placeId = id; placeMilestoneId = null; model.openNew() },
                     modifier = Modifier.size(56.dp))
             }
         }
@@ -941,7 +967,8 @@ internal fun DayHome(
     }
         }
     }
-    LaunchedEffect(state.sheet) { if (state.sheet == null) placeOverride = false }
+    LaunchedEffect(state.sheet) { if (state.sheet == null) { placeOverride = false; placeMilestoneId = null } }
+    BackHandler(enabled = projectsMode && openProjectId != null && state.sheet == null && !settings) { openProjectId = null }
     val editor = state.sheet?.takeIf { it == "compose" || it == "detail" }?.let { kind ->
         val task = (openTasks + doneTasks + state.rosterWontDo + state.rosterDeferred).find { it.id == state.editingTaskId }
         val habit = (habits + archived).find { it.id == state.editingHabitId }
@@ -951,7 +978,8 @@ internal fun DayHome(
             habit = if (state.editingTaskId != null) null else habit,
             preferredKind = if (habitsMode) "habit" else "task",
             date = focus,
-            groupId = if (placeOverride) placeId?.takeIf { it != "inbox" } else group.takeUnless { it == "all" || it == "inbox" },
+            groupId = if (placeOverride) placeId?.takeIf { it != "inbox" } else if (projectsMode) openProjectId else group.takeUnless { it == "all" || it == "inbox" },
+            milestoneId = if (placeOverride) placeMilestoneId else task?.milestone?.id,
         )
     }
     AnimatedSheet(editor, colors, model::closeSheet) { shown ->
@@ -960,7 +988,7 @@ internal fun DayHome(
             if (shown.kind == "detail" && habit != null) {
                 HabitDetail(model, habit, colors) { model.editShown() }
             } else {
-                ComposerSheet(model, shown.task, habit, state.projects, shown.preferredKind, shown.date, shown.groupId, colors, tone, onTone)
+                ComposerSheet(model, shown.task, habit, state.projects, shown.preferredKind, shown.date, shown.groupId, shown.milestoneId, colors, tone, onTone)
             }
         }
     }
@@ -974,6 +1002,7 @@ private data class DayEditor(
     val preferredKind: String,
     val date: String,
     val groupId: String?,
+    val milestoneId: String? = null,
 )
 
 @Composable
@@ -2333,6 +2362,7 @@ private fun ComposerSheet(
     prefer: String,
     anchor: String,
     defaultProjectId: String?,
+    defaultMilestoneId: String?,
     colors: TaskoColors,
     accent: Color,
     onAccent: Color,
@@ -2348,6 +2378,8 @@ private fun ComposerSheet(
     var holdPriority by remember(task?.id, habit?.id) { mutableStateOf(0) }
     var heldGroup by remember(task?.id, habit?.id) { mutableStateOf(false) }
     var holdGroup by remember(task?.id, habit?.id) { mutableStateOf<String?>(null) }
+    var heldMilestone by remember(task?.id, habit?.id) { mutableStateOf(false) }
+    var holdMilestone by remember(task?.id, habit?.id) { mutableStateOf<String?>(null) }
     var heldNotes by remember(task?.id, habit?.id) { mutableStateOf(false) }
     var holdNotes by remember(task?.id, habit?.id) { mutableStateOf(task?.notes ?: habit?.notes ?: "") }
     var heldRemind by remember(task?.id, habit?.id) { mutableStateOf(false) }
@@ -2404,6 +2436,14 @@ private fun ComposerSheet(
         heldGroup -> holdGroup
         draft.heardGroup -> allowed.find { it.name.equals(draft.group, true) }?.id
         allowed.any { it.id == savedGroup } || savedGroup == null -> savedGroup
+        else -> null
+    }
+    val projectMilestones = model.state.milestones.filter { it.projectId == projectId }.sortedBy { it.position }
+    val savedMilestone = task?.milestone?.id ?: defaultMilestoneId
+    val milestoneId = when {
+        kind != "task" || projectId == null -> null
+        heldMilestone -> holdMilestone?.takeIf { id -> projectMilestones.any { it.id == id } }
+        projectMilestones.any { it.id == savedMilestone } -> savedMilestone
         else -> null
     }
     val notes = when {
@@ -2468,14 +2508,16 @@ private fun ComposerSheet(
     val options = listOf(
         CaptureOption(if (kind == "habit") "repeat" else "when", if (kind == "habit") "Repeat" else "Due date",
             if (kind == "habit") repeatValue else whenValue, CalendarMark),
-        CaptureOption("group", "Group", groupName, groupIcon(allowed.find { it.id == projectId }?.icon).mark),
+        CaptureOption("group", if (kind == "habit") "Group" else "Project", groupName, groupIcon(allowed.find { it.id == projectId }?.icon).mark),
         CaptureOption("priority", "Priority", priorityLabel(priority) ?: "None", priorityMark(priority)),
         CaptureOption("remind", "Reminder", remindLabel(remindAt, remindEarly) ?: "Off", BellMark),
         CaptureOption("notes", "Note", if (notes.isBlank()) "Add note" else "Note added", NotesMark),
-    ) + if (kind == "task") listOf(
-        CaptureOption("repeat", "Repeat", repeatValue, RepeatMark),
-        CaptureOption("start", "Start date", startOn?.let(::postponeWhen) ?: "Now", CalendarMark),
-    ) else listOf(CaptureOption("icon", "Icon", habitIcon(selectedHabitIcon).label, habitIcon(selectedHabitIcon).mark))
+    ) + if (kind == "task") {
+        listOf(
+            CaptureOption("repeat", "Repeat", repeatValue, RepeatMark),
+            CaptureOption("start", "Start date", startOn?.let(::postponeWhen) ?: "Now", CalendarMark),
+        ) + if (projectId != null) listOf(CaptureOption("milestone", "Milestone", projectMilestones.find { it.id == milestoneId }?.name ?: "Project only", ProjectsMark)) else emptyList()
+    } else listOf(CaptureOption("icon", "Icon", habitIcon(selectedHabitIcon).label, habitIcon(selectedHabitIcon).mark))
     val sharedOptions = (if (kind == "task" && people.size > 1) listOf(
         CaptureOption("assign", "Assign", assignee?.name ?: "Anyone", PersonMark),
     ) else emptyList()) + if (people.size > 1) listOf(
@@ -2504,7 +2546,7 @@ private fun ComposerSheet(
         view.pulse(HapticFeedbackConstants.CONFIRM)
         scope.launch {
             val error = if (kind == "habit") model.saveHabit(title, projectId, null, habit?.category?.id, null, categoryColors.first(), priority, notes.ifBlank { null }, schedule ?: "daily", remindAt, remindEarly, doneWhen = doneWhen, icon = selectedHabitIcon, setIcon = habitIconChanged)
-            else model.saveTask(title, projectId, null, task?.category?.id, null, categoryColors.first(), if (remindAt != null && dueOn == null) day else dueOn, priority, storedNote(notes), repeat, remindAt, remindEarly, assignee, stepPairs, removed = task?.subtasks.orEmpty().map { it.id }.filter { id -> stepPairs.none { it.first == id } }, startOn = if (kind == "task") startOn else null, doneWhen = doneWhen)
+            else model.saveTask(title, projectId, null, task?.category?.id, null, categoryColors.first(), if (remindAt != null && dueOn == null) day else dueOn, priority, storedNote(notes), repeat, remindAt, remindEarly, assignee, stepPairs, removed = task?.subtasks.orEmpty().map { it.id }.filter { id -> stepPairs.none { it.first == id } }, startOn = if (kind == "task") startOn else null, doneWhen = doneWhen, milestoneId = milestoneId)
             message = error.orEmpty()
             saving = false
         }
@@ -2542,6 +2584,7 @@ private fun ComposerSheet(
                             "when" -> dueOn != null
                             "repeat" -> schedule != null
                             "group" -> projectId != null
+                            "milestone" -> milestoneId != null
                             "priority" -> priority != 0
                             "remind" -> remindAt != null
                             "notes" -> notes.isNotBlank()
@@ -2598,13 +2641,15 @@ private fun ComposerSheet(
                     }
                 }
                 }
-            DetailRow(GroupMark, "Group", groupName, colors.ink, panel == "group", colors) { panel = if (panel == "group") null else "group" }
+            DetailRow(GroupMark, if (kind == "habit") "Group" else "Project", groupName, colors.ink, panel == "group", colors) { panel = if (panel == "group") null else "group" }
             Reveal(panel == "group") {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                     .background(colors.sunken).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChoiceTile("Inbox", "No group", projectId == null, colors, Modifier.fillMaxWidth(), actionIcon = GroupMark) {
+                    ChoiceTile("Inbox", if (kind == "habit") "No group" else "No project", projectId == null, colors, Modifier.fillMaxWidth(), actionIcon = GroupMark) {
                         heldGroup = true
                         holdGroup = null
+                        heldMilestone = true
+                        holdMilestone = null
                         drop(setOf("group"))
                         if (fresh) closeChoice()
                     }
@@ -2613,8 +2658,32 @@ private fun ComposerSheet(
                             actionIcon = groupIcon(project.icon).mark, iconTint = lerp(parseHex(project.color), colors.ink, 0.35f)) {
                             heldGroup = true
                             holdGroup = project.id
+                            if (project.id != projectId) {
+                                heldMilestone = true
+                                holdMilestone = null
+                            }
                             drop(setOf("group"))
                             if (fresh) closeChoice()
+                        }
+                    }
+                }
+            }
+            if (kind == "task" && projectId != null) {
+                DetailRow(ProjectsMark, "Milestone", projectMilestones.find { it.id == milestoneId }?.name ?: "Project only", colors.ink, panel == "milestone", colors) { panel = if (panel == "milestone") null else "milestone" }
+                Reveal(panel == "milestone") {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                        .background(colors.sunken).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChoiceTile("Project only", "Not on a milestone", milestoneId == null, colors, Modifier.fillMaxWidth(), actionIcon = ProjectsMark) {
+                            heldMilestone = true
+                            holdMilestone = null
+                            if (fresh) closeChoice()
+                        }
+                        projectMilestones.forEach { item ->
+                            ChoiceTile(item.name, item.dueOn, milestoneId == item.id, colors, Modifier.fillMaxWidth(), actionIcon = ProjectsMark) {
+                                heldMilestone = true
+                                holdMilestone = item.id
+                                if (fresh) closeChoice()
+                            }
                         }
                     }
                 }
@@ -3299,20 +3368,20 @@ private fun SettingsPage(
     var server by remember { mutableStateOf(Prefs.baseUrl(context)) }
     var message by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<Project?>(null) }
-    var collaboration by remember { mutableStateOf(false) }
+    var manageKind by remember { mutableStateOf<String?>(null) }
     var statistics by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     BackHandler(enabled = active && pending == null) {
         when {
             statistics -> statistics = false
-            collaboration -> collaboration = false
+            manageKind != null -> manageKind = null
             else -> onBack()
         }
     }
     val reduce = prefersReducedMotion()
     AnimatedContent(
         targetState = when {
-            collaboration -> "collaboration"
+            manageKind != null -> "collaboration"
             statistics -> "statistics"
             else -> "settings"
         },
@@ -3327,14 +3396,18 @@ private fun SettingsPage(
         label = "settings sections",
     ) { section ->
         if (section == "collaboration") {
-            GroupsPage(model, colors, message, onBack = { collaboration = false }, onDelete = { pending = it })
+            GroupsPage(model, colors, message, only = manageKind, onBack = { manageKind = null }, onDelete = { pending = it })
         } else if (section == "statistics") {
             StatsPage(model, colors, onBack = { statistics = false })
-        } else Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(active && !collaboration && !statistics, onBack).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+        } else Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(active && manageKind == null && !statistics, onBack).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
             ScreenHeading("Settings", null, colors, "Back", onBack, horizontalPadding = 0.dp)
-            SettingsCard("Groups", colors) {
-                Text("Names, icons, colours, ordering, and sharing — all in one place.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
-                TextButton(onClick = { collaboration = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Manage groups  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold) }
+            SettingsCard("Projects", colors) {
+                Text("Names, icons, colours, ordering, and sharing for task projects.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+                TextButton(onClick = { manageKind = "task" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Manage projects  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold) }
+            }
+            SettingsCard("Habit groups", colors) {
+                Text("Habit groups stay separate from projects.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+                TextButton(onClick = { manageKind = "habit" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Manage habit groups  ›", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold) }
             }
             SettingsCard("Appearance", colors) {
                 val choices = mapOf("system" to "System", "light" to "Light", "dark" to "Dark")
@@ -3420,7 +3493,7 @@ private fun SettingsPage(
             onDismissRequest = { pending = null },
             containerColor = colors.surface,
             title = { Text("Delete ${target.name}?", color = colors.ink, fontFamily = Plex) },
-            text = { Text("Move open items to Inbox, or delete them with the group.", color = colors.muted, fontFamily = Plex) },
+            text = { Text("Move open items to Inbox, or delete them with the ${if (target.kind == "habit") "group" else "project"}.", color = colors.muted, fontFamily = Plex) },
             confirmButton = { TextButton(onClick = { pending = null; scope.launch { message = model.deleteGroup(target.id, "none").orEmpty() } }) { Text("Move to Inbox") } },
             dismissButton = {
                 TextButton(onClick = { pending = null; scope.launch { message = model.deleteGroup(target.id, if (target.kind == "habit") "habits" else "tasks").orEmpty() } }) { Text("Delete them", color = colors.danger) }
@@ -3921,7 +3994,7 @@ private fun BoardToolbar(
                     Modifier.heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.surface)
-                        .clickable(role = Role.Button, onClickLabel = "Filter groups", onClick = onMenu)
+                        .clickable(role = Role.Button, onClickLabel = if (habitsMode) "Filter groups" else "Filter projects", onClick = onMenu)
                         .padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3947,7 +4020,7 @@ private fun BoardToolbar(
                 if (!habitsMode) {
                     BoardToggle(InfinityMark, "Show anytime tasks", showAnytime, colors, reduceMotion, onAnytime)
                 }
-                BoardToggle(GroupTasksMark, "Group by project", groupTasks, colors, reduceMotion, onGroupTasks)
+                BoardToggle(GroupTasksMark, if (habitsMode) "Group by group" else "Group by project", groupTasks, colors, reduceMotion, onGroupTasks)
             }
         }
     }
@@ -4481,7 +4554,7 @@ internal fun GroupMenu(
     onPick: (String) -> Unit,
 ) {
     val kind = if (habitsMode) "habit" else "task"
-    val options = listOf("all" to "All groups", "inbox" to "Inbox") + projects.filter { it.kind == kind }.sortedBy { it.position }.map { it.id to it.name }
+    val options = listOf("all" to if (habitsMode) "All groups" else "All projects", "inbox" to "Inbox") + projects.filter { it.kind == kind }.sortedBy { it.position }.map { it.id to it.name }
     Column(Modifier.width(240.dp).paper(colors).padding(vertical = 6.dp)) {
         options.forEach { (id, name) ->
             val count = countFor(id, habitsMode, archive, completed, focus, day, openTasks, doneTasks, habits, archived)
@@ -4699,6 +4772,7 @@ internal val MoreMark = glyph("More", "M12,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,
 internal val TasksMark = glyph("Tasks", "M19,3H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.9 20.1,3 19,3zM10.71,16.29L7.41,13l1.41,-1.41 1.89,1.88 4.47,-4.47L16.59,10.4l-5.88,5.89z")
 private val GroupTasksMark = glyph("Group by project", "M3,4h4v4H3z M9,5h12v2H9z M3,10h4v4H3z M9,11h12v2H9z M3,16h4v4H3z M9,17h12v2H9z")
 internal val HabitsMark = glyph("Habits", "M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4l-2.35,2.35z")
+internal val ProjectsMark = glyph("Projects", "M4,6h16v2H4V6zm0,5h10v2H4v-2zm0,5h16v2H4v-2zm13.5,-6.5L19,12l-1.5,2.5L16,12l1.5,-2.5z")
 
 @Composable
 internal fun prefersReducedMotion(): Boolean {

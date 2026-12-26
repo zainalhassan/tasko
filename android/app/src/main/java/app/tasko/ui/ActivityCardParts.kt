@@ -4,6 +4,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -288,28 +289,46 @@ internal fun InlineHabitDetails(habit: HabitItem, colors: TaskoColors, onOpen: (
 }
 
 @Composable
-internal fun StructuredModeSwitch(habits: Boolean, colors: TaskoColors, reduce: Boolean, onTasks: () -> Unit, onHabits: () -> Unit) {
+internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: Boolean, onTasks: () -> Unit, onProjects: () -> Unit, onHabits: () -> Unit) {
     val largeText = LocalDensity.current.fontScale > 1.4f
     val tabHeight = if (largeText) 58.dp else 48.dp
     val shape = CircleShape
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(colors.sunken).padding(4.dp)) {
-        val half = maxWidth / 2
-        val offset by animateDpAsState(if (habits) half else 0.dp,
-            if (reduce) snap() else spring(dampingRatio = 0.86f, stiffness = 430f), label = "work mode pill")
-        Box(Modifier.graphicsLayer { translationX = offset.toPx() }.width(half).height(tabHeight)
-            .clip(CircleShape).background(colors.surface))
+    val items = listOf("tasks" to "Tasks", "projects" to "Projects", "habits" to "Habits")
+    Box(Modifier.fillMaxWidth().clip(shape).background(colors.sunken).padding(4.dp)) {
         Row(Modifier.fillMaxWidth()) {
-            listOf("Tasks" to !habits, "Habits" to habits).forEach { (label, active) ->
-                Row(Modifier.weight(1f).height(tabHeight).clip(CircleShape)
-                    .semantics { selected = active }
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = null, role = Role.Tab, onClick = if (label == "Tasks") onTasks else onHabits),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    val ink by animateColorAsState(if (active) colors.ink else colors.muted,
-                        tween(if (reduce) 0 else TaskoMotion.Change, easing = TaskoMotion.Ease), label = "mode text")
-                    Icon(if (label == "Tasks") TasksMark else HabitsMark, null, tint = ink, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(7.dp))
-                    Text(label, color = ink, fontFamily = Plex, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp)
+            items.forEach { (id, label) ->
+                val active = screen == id
+                Row(
+                    Modifier.weight(if (active) 1.35f else 1f).height(tabHeight).clip(CircleShape)
+                        .background(if (active) colors.surface else colors.sunken)
+                        .semantics { selected = active }
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null, role = Role.Tab,
+                            onClick = when (id) {
+                                "projects" -> onProjects
+                                "habits" -> onHabits
+                                else -> onTasks
+                            },
+                        ),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val ink by animateColorAsState(
+                        if (active) colors.ink else colors.muted,
+                        tween(if (reduce) 0 else TaskoMotion.Change, easing = TaskoMotion.Ease), label = "mode text",
+                    )
+                    Icon(
+                        when (id) {
+                            "projects" -> ProjectsMark
+                            "habits" -> HabitsMark
+                            else -> TasksMark
+                        },
+                        label, tint = ink, modifier = Modifier.size(18.dp),
+                    )
+                    if (active) {
+                        Spacer(Modifier.width(7.dp))
+                        Text(label, color = ink, fontFamily = Plex, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp)
+                    }
                 }
             }
         }

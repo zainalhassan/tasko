@@ -10,10 +10,13 @@ const colourNames = ["Terracotta", "Blue", "Green", "Rose", "Purple", "Gold", "T
 export function GroupSymbol({ project }: { project: Pick<Project, "icon"> }) {
   return <GroupIcon id={project.icon} size={22} />;
 }
-export function GroupsPage({ projects, signedIn, onChanged, onDelete, onBack }: {
-  projects: Project[]; signedIn: boolean; onChanged: () => void; onDelete: (project: Project) => void; onBack: () => void;
+export function GroupsPage({ projects, signedIn, onChanged, onDelete, onBack, only }: {
+  projects: Project[]; signedIn: boolean; onChanged: () => void; onDelete: (project: Project) => void; onBack: () => void; only?: GroupKind;
 }) {
-  const [kind, setKind] = useState<GroupKind>("task");
+  const [kind, setKind] = useState<GroupKind>(only ?? "task");
+  const projectsOnly = kind === "task";
+  const noun = projectsOnly ? "project" : "group";
+  const Noun = projectsOnly ? "Project" : "Group";
   const [open, setOpen] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,21 +36,21 @@ export function GroupsPage({ projects, signedIn, onChanged, onDelete, onBack }: 
   }
   return <div className="settings groups-page" data-kind={kind} ref={root}>
     <button className="back" type="button" onClick={onBack}><BackIcon /><span>Settings</span></button>
-    <h1>Groups</h1><p className="note">Organise, personalise, and share.</p>
-    <div className="group-kind" role="group" aria-label="Group type">
-      {(["task", "habit"] as const).map((value) => <button key={value} type="button" aria-pressed={kind === value} onClick={() => { setKind(value); setOpen(null); setName(""); setMessage(""); }}>{value === "task" ? "Tasks" : "Habits"}</button>)}
-    </div>
-    <p className="note">Choose a group to edit it. Inbox and All are always available.</p>
-    {groups.length === 0 && <p className="note">No {kind} groups yet. Add your first below.</p>}
+    <h1>{projectsOnly ? "Projects" : "Habit groups"}</h1><p className="note">Organise, personalise, and share.</p>
+    {!only && <div className="group-kind" role="group" aria-label="Group type">
+      {(["task", "habit"] as const).map((value) => <button key={value} type="button" aria-pressed={kind === value} onClick={() => { setKind(value); setOpen(null); setName(""); setMessage(""); }}>{value === "task" ? "Projects" : "Habits"}</button>)}
+    </div>}
+    <p className="note">Choose a {noun} to edit it. Inbox and All are always available.</p>
+    {groups.length === 0 && <p className="note">No {projectsOnly ? "projects" : "habit groups"} yet. Add your first below.</p>}
     {groups.map((project, index) => <GroupEditor key={project.id} project={project} signedIn={signedIn} open={open === project.id} onOpen={() => setOpen(open === project.id ? null : project.id)}
       canUp={index > 0 && groups[index - 1].mine !== false} canDown={index < groups.length - 1 && groups[index + 1].mine !== false} ordering={busy} onMove={(delta) => void move(index, delta)} onChanged={onChanged} onDelete={() => onDelete(project)} />)}
-    <section className="settings-card"><h2>New {kind} group</h2>
+    <section className="settings-card"><h2>New {noun}</h2>
       <form className="inline-add" onSubmit={(event) => {
         event.preventDefault(); if (busy || !name.trim()) return;
         setBusy(true); setMessage("");
         void api.createProject(name.trim(), kind).then(() => { setName(""); onChanged(); }).catch((error) => setMessage(failure(error))).finally(() => setBusy(false));
-      }}><input className="field" aria-label={`New ${kind} group name`} placeholder="Group name" maxLength={60} required value={name} onChange={(event) => setName(event.target.value)} />
-        <button className="add-pill" type="submit" disabled={busy || !name.trim()}>Add group</button></form>
+      }}><input className="field" aria-label={`New ${noun} name`} placeholder={`${Noun} name`} maxLength={60} required value={name} onChange={(event) => setName(event.target.value)} />
+        <button className="add-pill" type="submit" disabled={busy || !name.trim()}>Add {noun}</button></form>
     </section>
     {message && <p className="sheet-error" role="alert">{message}</p>}
   </div>;
@@ -66,10 +69,10 @@ function GroupEditor({ project, signedIn, open, onOpen, canUp, canDown, ordering
   return <section className="group-card">
     <button className="group-summary" type="button" aria-expanded={open} aria-controls={`group-${project.id}`} onClick={onOpen}>
       <span className="group-symbol" style={{ color: project.color }}><GroupSymbol project={project} /></span>
-      <span><strong>{project.name}</strong><small>{project.mine === false ? "Shared with you · Owner manages this group" : "Edit appearance & sharing"}</small></span><span aria-hidden="true">{open ? "−" : "+"}</span>
+      <span><strong>{project.name}</strong><small>{project.mine === false ? `Shared with you · Owner manages this ${project.kind === "habit" ? "group" : "project"}` : "Edit appearance & sharing"}</small></span><span aria-hidden="true">{open ? "−" : "+"}</span>
     </button>
     {open && <div className="group-details" id={`group-${project.id}`}>
-      {project.mine === false ? <p className="note">Only the owner can edit this group or manage its members. You can still use the items shared with you.</p> : <>
+      {project.mine === false ? <p className="note">Only the owner can edit this {project.kind === "habit" ? "group" : "project"} or manage its members. You can still use the items shared with you.</p> : <>
         <form onSubmit={(event) => {
           event.preventDefault(); if (busy || !dirty || !name.trim()) return;
           setBusy(true); setMessage("");
@@ -92,9 +95,9 @@ function GroupEditor({ project, signedIn, open, onOpen, canUp, canDown, ordering
           <button type="button" disabled={!canUp || ordering || busy} aria-label={`Move ${project.name} up`} onClick={() => onMove(-1)}>↑ Move up</button>
           <button type="button" disabled={!canDown || ordering || busy} aria-label={`Move ${project.name} down`} onClick={() => onMove(1)}>↓ Move down</button>
         </div>
-        <h3>Sharing</h3><p className="note">People you add can see and use this group’s {project.kind === "habit" ? "habits" : "tasks"}.</p>
+        <h3>Sharing</h3><p className="note">People you add can see and use this {project.kind === "habit" ? "group’s habits" : "project’s tasks"}.</p>
         {signedIn ? <GroupMembers projectId={project.id} /> : <p className="note">Sign in from Settings to share this group.</p>}
-        <div className="group-delete"><button className="text-btn danger" type="button" disabled={busy} onClick={onDelete}>Delete group…</button><p className="note">Choose whether to keep its items in Inbox before deleting.</p></div>
+        <div className="group-delete"><button className="text-btn danger" type="button" disabled={busy} onClick={onDelete}>Delete {project.kind === "habit" ? "group" : "project"}…</button><p className="note">Choose whether to keep its items in Inbox before deleting.</p></div>
       </>}
     </div>}
   </section>;

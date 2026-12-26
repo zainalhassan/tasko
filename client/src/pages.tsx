@@ -21,7 +21,7 @@ export function Onboarding({ onDone, onAuth }: { onDone: (name: string) => void;
     <div className="app onboard">
       <p className="kicker">Tasko</p>
       <h1>What should we call you?</h1>
-      <p className="lead">Groups come later. Inbox holds anything you have not filed.</p>
+      <p className="lead">Projects and habit groups come later. Inbox holds anything you have not filed.</p>
       <input className="field" aria-label="Your name" placeholder="Your name" maxLength={40} value={name} autoFocus autoComplete="name" onChange={(event) => setName(event.target.value)} />
       <div className="onboard-foot">
         <button
@@ -406,10 +406,10 @@ export function SettingsPage({
   onClose: () => void;
 }) {
   const [theme, setTheme] = useState(() => localStorage.getItem("tasko.theme") ?? "system");
-  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState<"task" | "habit" | null>(null);
   const [draft, setDraft] = useState(name);
   const root = useRef<HTMLDivElement>(null);
-  const back = groupsOpen ? () => setGroupsOpen(false) : onClose;
+  const back = groupsOpen ? () => setGroupsOpen(null) : onClose;
   useEdgeBack(root, back);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -428,7 +428,7 @@ export function SettingsPage({
     onName(next);
     setDraft(next);
   }
-  if (groupsOpen) return <GroupsPage projects={[...taskProjects, ...habitProjects]} signedIn={!!session} onChanged={onChanged} onDelete={onDelete} onBack={() => setGroupsOpen(false)} />;
+  if (groupsOpen) return <GroupsPage projects={groupsOpen === "habit" ? habitProjects : taskProjects} signedIn={!!session} only={groupsOpen} onChanged={onChanged} onDelete={onDelete} onBack={() => setGroupsOpen(null)} />;
   return (
     <div className="settings" ref={root}>
       <button className="back" type="button" onClick={onClose}>
@@ -437,9 +437,12 @@ export function SettingsPage({
       </button>
       <h1>Settings</h1>
       <section className="settings-card">
-        <h2>Groups</h2>
-        <p className="note">Names, icons, colours, ordering, and sharing — all in one place.</p>
-        <button className="menu-item" type="button" onClick={() => setGroupsOpen(true)}>Manage groups<span>›</span></button>
+        <h2>Projects</h2>
+        <p className="note">Names, icons, colours, ordering, and sharing for task projects.</p>
+        <button className="menu-item" type="button" onClick={() => setGroupsOpen("task")}>Manage projects<span>›</span></button>
+        <h2>Habit groups</h2>
+        <p className="note">Habit groups stay separate from projects.</p>
+        <button className="menu-item" type="button" onClick={() => setGroupsOpen("habit")}>Manage habit groups<span>›</span></button>
       </section>
       <section className="settings-card"><h2>Appearance</h2><label className="field-label" htmlFor="theme">Theme</label><select className="field" id="theme" value={theme} onChange={(event) => {
         const value = event.target.value; setTheme(value); localStorage.setItem("tasko.theme", value);

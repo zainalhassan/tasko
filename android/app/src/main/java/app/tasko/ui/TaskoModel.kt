@@ -13,6 +13,7 @@ import app.tasko.data.HabitItem
 import app.tasko.data.LocalStore
 import app.tasko.data.Partner
 import app.tasko.data.Prefs
+import app.tasko.data.Milestone
 import app.tasko.data.Project
 import app.tasko.data.SearchHit
 import app.tasko.data.StatsPayload
@@ -63,6 +64,7 @@ data class UiState(
     val rosterDeferred: List<TaskItem> = emptyList(),
     val rosterHabits: List<HabitItem> = emptyList(),
     val rosterArchived: List<HabitItem> = emptyList(),
+    val milestones: List<Milestone> = emptyList(),
     val offline: Boolean = false,
     val swipeStart: String = "done",
     val swipeEnd: String = "open",
@@ -215,7 +217,11 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setScreen(screen: String) {
-        state = state.copy(screen = screen, tab = if (screen == "habits") "habits" else "tasks", menu = null)
+        state = state.copy(screen = screen, tab = when (screen) {
+            "habits" -> "habits"
+            "projects" -> "projects"
+            else -> "tasks"
+        }, menu = null)
     }
 
     fun openAccount() {
@@ -567,6 +573,90 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun deleteCategory(id: String) = mutate { Api.deleteCategory(base(), id) }
 
+    suspend fun addMilestone(projectId: String, name: String, dueOn: String?): String? {
+        return try {
+            val created = withContext(Dispatchers.IO) { Api.createMilestone(base(), projectId, name, dueOn) }
+            dropInFlight()
+            state = state.copy(milestones = state.milestones.filter { it.id != created.id } + created)
+            refresh()
+            null
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (!offline(error)) return error.message ?: "Can't reach Tasko."
+            val created = Milestone(UUID.randomUUID().toString(), name.trim(), dueOn, (state.milestones.filter { it.projectId == projectId }.maxOfOrNull { it.position } ?: -1) + 1, projectId)
+            state = state.copy(milestones = state.milestones + created)
+            LocalStore.enqueue(getApplication(), "createMilestone", JSONObject().put("projectId", projectId).put("name", name.trim()).put("dueOn", dueOn ?: JSONObject.NULL))
+            remember()
+            keepOffline()
+        }
+    }
+
+    suspend fun updateMilestone(id: String, name: String, dueOn: String?): String? {
+        val previous = state
+        val next = state.milestones.map { if (it.id == id) it.copy(name = name.trim(), dueOn = dueOn) else it }
+        state = state.copy(milestones = next)
+        return try {
+            withContext(Dispatchers.IO) { Api.updateMilestone(base(), id, name.trim(), dueOn, true) }
+            refresh()
+            null
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (!offline(error)) {
+                state = previous
+                return error.message ?: "Can't reach Tasko."
+            }
+            LocalStore.enqueue(getApplication(), "updateMilestone", JSONObject().put("id", id).put("name", name.trim()).put("dueOn", dueOn ?: JSONObject.NULL))
+            remember()
+            keepOffline()
+        }
+    }
+
+    suspend fun orderMilestones(projectId: String, ids: List<String>): String? {
+        val previous = state
+        val place = ids.withIndex().associate { it.value to it.index }
+        state = state.copy(milestones = state.milestones.map { if (it.projectId == projectId && it.id in place) it.copy(position = place.getValue(it.id), current = false) else it })
+        return try {
+            withContext(Dispatchers.IO) { Api.orderMilestones(base(), projectId, ids) }
+            refresh()
+            null
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (!offline(error)) {
+                state = previous
+                return error.message ?: "Can't reach Tasko."
+            }
+            LocalStore.enqueue(getApplication(), "orderMilestones", JSONObject().put("projectId", projectId).put("ids", JSONArray(ids)))
+            remember()
+            keepOffline()
+        }
+    }
+
+    suspend fun deleteMilestone(id: String): String? {
+        val previous = state
+        state = state.copy(
+            milestones = state.milestones.filter { it.id != id },
+            rosterOpen = state.rosterOpen.map { if (it.milestone?.id == id) it.copy(milestone = null) else it },
+            rosterDone = state.rosterDone.map { if (it.milestone?.id == id) it.copy(milestone = null) else it },
+            rosterDoneToday = state.rosterDoneToday.map { if (it.milestone?.id == id) it.copy(milestone = null) else it },
+            rosterWontDo = state.rosterWontDo.map { if (it.milestone?.id == id) it.copy(milestone = null) else it },
+            rosterDeferred = state.rosterDeferred.map { if (it.milestone?.id == id) it.copy(milestone = null) else it },
+        )
+        return try {
+            withContext(Dispatchers.IO) { Api.deleteMilestone(base(), id) }
+            refresh()
+            null
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (!offline(error)) {
+                state = previous
+                return error.message ?: "Can't reach Tasko."
+            }
+            LocalStore.enqueue(getApplication(), "deleteMilestone", JSONObject().put("id", id))
+            remember()
+            keepOffline()
+        }
+    }
+
     suspend fun addProject(name: String, kind: String): String? {
         return try {
             val created = withContext(Dispatchers.IO) { Api.createProject(base(), name, kind) }
@@ -789,7 +879,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
-    suspend fun saveTask(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assignee: Partner? = null, steps: List<Pair<String?, String>> = emptyList(), removed: List<String> = emptyList(), startOn: String? = null, doneWhen: String = "anyone"): String? {
+    suspend fun saveTask(title: String, projectId: String?, newProject: String?, categoryId: String?, newCategory: String?, color: String, dueOn: String?, priority: Int = 0, notes: String? = null, repeat: String? = null, remindAt: String? = null, remindEarly: Int? = null, assignee: Partner? = null, steps: List<Pair<String?, String>> = emptyList(), removed: List<String> = emptyList(), startOn: String? = null, doneWhen: String = "anyone", milestoneId: String? = null): String? {
         val editing = state.editingTaskId
         val freshId = editing ?: UUID.randomUUID().toString()
         val stepIds = steps.map { (id, _) -> id ?: UUID.randomUUID().toString() }
@@ -802,9 +892,9 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                     else -> categoryId
                 }
                 val saved = if (editing == null) {
-                    Api.createTask(base, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, id = freshId, assigneeId = assignee?.id, startOn = startOn, doneWhen = doneWhen)
+                    Api.createTask(base, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, id = freshId, assigneeId = assignee?.id, startOn = startOn, doneWhen = doneWhen, milestoneId = milestoneId)
                 } else {
-                    Api.updateTask(base, editing, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = assignee?.id, setAssignee = true, startOn = startOn, doneWhen = doneWhen)
+                    Api.updateTask(base, editing, title, project, category, dueOn, priority, notes, repeat, remindAt, remindEarly, assigneeId = assignee?.id, setAssignee = true, startOn = startOn, doneWhen = doneWhen, milestoneId = milestoneId, setMilestone = true)
                 }
                 if ((editing == null && saved.id != freshId) || (assignee != null && saved.assignee?.id != assignee.id)) return@syncable true
                 removed.forEach { Api.deleteTask(base, it) }
@@ -860,6 +950,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 wontDo = existing?.wontDo ?: false,
                 doneWhen = doneWhen,
                 project = project,
+                milestone = state.milestones.find { it.id == milestoneId }?.ref(),
                 category = category,
                 priority = priority,
                 notes = notes,
@@ -876,7 +967,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 val saved = LocalStore.taskOrder(getApplication())
                 if (saved.isNotEmpty() && freshId !in saved) LocalStore.saveTaskOrder(getApplication(), saved + freshId)
             }
-            val op = taskOp(freshId, title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assignee?.id, null, editing != null, startOn, doneWhen)
+            val op = taskOp(freshId, title, projectId, categoryId, dueOn, priority, notes, repeat, remindAt, remindEarly, assignee?.id, null, editing != null, startOn, doneWhen, milestoneId)
             LocalStore.enqueue(getApplication(), if (editing == null) "createTask" else "updateTask", op)
             removed.forEach { LocalStore.enqueue(getApplication(), "deleteTask", JSONObject().put("id", it)) }
             kids.filter { step -> existing?.subtasks?.none { it.id == step.id } != false }.forEach { step ->
@@ -1103,6 +1194,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                     rosterDeferred = cached.rosterDeferred,
                     rosterHabits = cached.rosterHabits,
                     rosterArchived = cached.rosterArchived,
+                    milestones = cached.milestones,
                 )
             }
         }
@@ -1128,7 +1220,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 Loaded(
                     projects.await(), categories.await(), tasks.await(), habits.await(),
                     board.open, board.done.filter { it.dueOn == today }, board.done, board.wont, board.deferred,
-                    board.habits, board.archived,
+                    board.habits, board.archived, board.milestones,
                 )
             }
             if (token != loadToken) return
@@ -1151,6 +1243,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 rosterDeferred = loaded.rosterDeferred,
                 rosterHabits = loaded.rosterHabits,
                 rosterArchived = loaded.rosterArchived,
+                milestones = loaded.milestones,
                 offline = false,
             )
             remember()
@@ -1205,16 +1298,18 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 state.rosterDeferred,
                 state.rosterHabits,
                 state.rosterArchived,
+                milestones = state.milestones,
             ),
         )
         hasBoard = true
     }
 
-    private fun taskOp(id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, assigneeId: String?, parentId: String?, setAssignee: Boolean, startOn: String? = null, doneWhen: String? = null) =
+    private fun taskOp(id: String, title: String, projectId: String?, categoryId: String?, dueOn: String?, priority: Int, notes: String?, repeat: String?, remindAt: String?, remindEarly: Int?, assigneeId: String?, parentId: String?, setAssignee: Boolean, startOn: String? = null, doneWhen: String? = null, milestoneId: String? = null) =
         JSONObject()
             .put("id", id)
             .put("title", title)
             .put("projectId", projectId ?: JSONObject.NULL)
+            .put("milestoneId", milestoneId ?: JSONObject.NULL)
             .put("categoryId", categoryId ?: JSONObject.NULL)
             .put("dueOn", dueOn ?: JSONObject.NULL)
             .put("startOn", startOn ?: JSONObject.NULL)
@@ -1269,5 +1364,6 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         val rosterDeferred: List<TaskItem>,
         val rosterHabits: List<HabitItem>,
         val rosterArchived: List<HabitItem>,
+        val milestones: List<Milestone> = emptyList(),
     )
 }

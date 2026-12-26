@@ -26,21 +26,22 @@ Help people capture what needs doing, follow daily routines, and understand thei
 
 ## Capabilities and Constraints
 
-- Tasks and habits are distinct kinds of work. Each has its own groups and independently saved grouped or flat-list preference.
-- Inbox holds unfiled items. All is a view across groups. Neither is an editable user-created group.
-- Group management has one home in Settings. Names, icons, colours, ordering, sharing, and deletion belong in the same workflow for both task and habit groups.
-- Group owners control editing and membership. Groups shared with a user must clearly communicate owner-only controls.
+- Tasks and habits are distinct kinds of work. Tasks belong to projects; habits belong to habit groups. Each has an independently saved grouped or flat-list preference.
+- A task can sit on a project, on a milestone of that project, or in Inbox. Inbox holds unfiled items. All is a view across projects or habit groups. Neither is an editable user-created project or group.
+- Project and habit-group management live in Settings. Names, icons, colours, ordering, sharing, and deletion belong in Manage projects and Manage habit groups.
+- Projects contain milestones for tracking. Milestone create, rename, due date, reorder, and delete live on the project screen. A milestone is complete when it has at least one task and every task on it is done or won’t-do. Behind means the due date has passed and the milestone is not complete.
+- Project and group owners control editing and membership. Projects and groups shared with a user must clearly communicate owner-only controls. People who can use a shared project can add tasks to its milestones.
 - Tasks support scheduling, priorities, reminders, completion, subtasks, and setting work aside. Habits support recurring schedules, reminders, check-ins, history, streaks, and archiving.
 - Shared completion can mean Anyone, Everyone, or Each of us. A person's check-in and the group's completion are different facts; never show a completed state merely because that person has checked in when everyone is required.
 - Habit streaks and leaderboards represent personal progress. Keep the user's own streak distinct from collaborators' streaks and the group's completion state.
-- Deleting a group must make the consequences explicit and offer the existing choice to keep its items in Inbox or delete them with the group.
+- Deleting a project or habit group must make the consequences explicit and offer the existing choice to keep its items in Inbox or delete them with it. Deleting a milestone leaves its tasks on the project.
 - Preserve existing records, saved preferences, and offline changes during improvements and updates. Updating the phone in place is the established workflow; uninstalling or clearing app data is not an update strategy.
 - Server and clients may update at different times. New persisted fields require compatible server support and a migration that preserves existing data.
 
 ## Brand Commitments
 
 - The product name is Tasko.
-- Use direct, familiar language grounded in the user's work: Tasks, Habits, Groups, Inbox, check-in, streak, and sharing.
+- Use direct, familiar language grounded in the user's work: Tasks, Projects, Habits, habit groups, milestones, Inbox, check-in, streak, and sharing.
 - Preserve the established product identity during refinements. A request to simplify or align one surface is not permission to redesign unrelated screens or replace product copy.
 
 ## Evidence on Hand

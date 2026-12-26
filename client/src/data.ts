@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { api, today, watchBoardUpdates, type BoardRoster, type Habit, type Project, type Task } from "./api";
+import { api, today, watchBoardUpdates, type BoardRoster, type Habit, type Milestone, type Project, type Task } from "./api";
 import { addDays, fireAt, occursOn } from "../../shared/schedule.ts";
 import { isChecked } from "./shared-completion";
 
@@ -11,6 +11,7 @@ export type Roster = {
   deferred: Task[];
   habits: Habit[];
   archived: Habit[];
+  milestones: Milestone[];
   ready: boolean;
   hasLoaded: boolean;
   error: string | null;
@@ -39,7 +40,9 @@ async function loadBoard(): Promise<BoardRoster> {
     api.habits({ status: "done" }),
     api.habits({ status: "open", archived: true }),
   ]);
-  return { open, done, wont, deferred, habits: [...habitsOpen, ...habitsDone], archived };
+  let milestones: Milestone[] = [];
+  try { milestones = await api.milestones(); } catch { milestones = []; }
+  return { open, done, wont, deferred, habits: [...habitsOpen, ...habitsDone], archived, milestones };
 }
 
 export function useRoster(token?: string): Roster {
@@ -50,6 +53,7 @@ export function useRoster(token?: string): Roster {
   const [deferred, setDeferred] = useState<Task[]>([]);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [archived, setArchived] = useState<Habit[]>([]);
+  const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [ready, setReady] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +72,7 @@ export function useRoster(token?: string): Roster {
       setDeferred(board.deferred);
       setHabits(board.habits);
       setArchived(board.archived);
+      setMilestones(board.milestones ?? []);
       setHasLoaded(true);
     } catch (reason) {
       if (generation.current !== id) return;
@@ -125,7 +130,7 @@ export function useRoster(token?: string): Roster {
     };
   }, [reload, token]);
 
-  return { projects, open, done, wont, deferred, habits, archived, ready, hasLoaded, error, setError, setOpen, setDone, setWont, setHabits, setArchived, reload };
+  return { projects, open, done, wont, deferred, habits, archived, milestones, ready, hasLoaded, error, setError, setOpen, setDone, setWont, setHabits, setArchived, reload };
 }
 
 function readReminderKeys(key: string): Set<string> {

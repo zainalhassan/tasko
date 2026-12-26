@@ -242,17 +242,18 @@ dialog.sheet[data-dragging] { transition: none; }
   padding: 26px 20px calc(12px + env(safe-area-inset-bottom)); pointer-events: none;
 }
 .footer-dock .board-nav {
-  display: flex; position: static; flex: 0 1 248px; align-items: center;
+  display: flex; position: static; flex: 0 1 340px; align-items: center;
   padding: 4px; gap: 4px; height: 56px; min-height: 56px;
   border-radius: 30px; background: var(--sunken); border: 1px solid var(--line); pointer-events: auto;
 }
 .footer-dock .board-nav button {
   display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px;
-  flex-direction: row; min-height: 46px; border-radius: 24px;
+  flex-direction: row; min-height: 46px; min-width: 46px; border-radius: 24px;
   background: transparent; color: var(--muted);
 }
-.footer-dock .board-nav button[aria-current=page] { background: var(--surface); color: var(--ink); }
-.footer-dock .board-nav .dock-label { display: block; position: static; visibility: visible; opacity: 1; transform: none; font-size: 13px; font-weight: 600; height: auto; }
+.footer-dock .board-nav button[aria-current=page] { background: var(--surface); color: var(--ink); flex: 1.4; }
+.footer-dock .board-nav .dock-label { display: none; position: static; visibility: visible; opacity: 1; transform: none; font-size: 13px; font-weight: 600; height: auto; }
+.footer-dock .board-nav button[aria-current=page] .dock-label { display: block; }
 .footer-dock .board-nav .dock-icon { display: flex; }
 .footer-dock .board-nav svg { transform: none; width: 18px; height: 18px; }
 .footer-dock .addwrap { position: relative; width: 56px; flex: none; margin: 0; pointer-events: auto; }
@@ -361,3 +362,35 @@ dialog.sheet[data-dragging] { transition: none; }
 .task-group-meta .meta-group svg { color: var(--group-tone); }
 
 .capture-step .capture-step-toggle { display: grid; place-items: center; flex: none; min-width: 44px; min-height: 44px; }
+
+.projects-page { padding: 8px 20px 24px; }
+.projects-heading h1, .project-hero h1 { font-size: 24px; font-weight: 600; letter-spacing: -.5px; margin: 0; }
+.projects-heading p, .project-hero p, .milestone-block header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.project-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
+.project-card { width: 100%; display: flex; align-items: flex-start; gap: 12px; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 13px; padding: 14px; min-height: 72px; color: inherit; }
+.project-card-body { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.project-card-body strong { font-size: 16px; font-weight: 600; }
+.project-card-body small { color: var(--muted); font-size: 12px; }
+.milestone-track { display: flex; gap: 4px; margin-top: 8px; }
+.milestone-track i { flex: 1; height: 8px; border-radius: 99px; background: var(--sunken); }
+.milestone-track i[data-empty] { flex: 1; }
+.milestone-track i[data-state="behind"] { background: color-mix(in srgb, var(--danger) 70%, var(--sunken)); }
+.milestone-track i[data-state="done"] { opacity: .55; }
+.project-hero { display: flex; align-items: center; gap: 12px; margin: 8px 0 16px; }
+.milestone-rail { display: flex; gap: 8px; overflow-x: auto; list-style: none; margin: 0 0 16px; padding: 0 0 4px; }
+.milestone-rail li { flex: none; padding: 8px 12px; border-radius: 999px; background: var(--sunken); color: var(--muted); font-size: 12px; font-weight: 600; }
+.milestone-rail li[data-state="current"] { background: var(--selected); color: var(--accent); }
+.milestone-rail li[data-state="behind"] { color: var(--danger); }
+.milestone-rail li[data-state="done"] { color: var(--ink); }
+.milestone-block { border: 1px solid var(--line); background: var(--surface); border-radius: 13px; padding: 14px; margin-bottom: 10px; }
+.milestone-block header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; margin-bottom: 10px; }
+.milestone-block h2 { margin: 0; font-size: 16px; }
+.milestone-block header p { overflow-wrap: anywhere; }
+.milestone-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.milestone-actions button, .milestone-block .text-btn { min-height: 44px; min-width: 44px; border: 0; background: var(--sunken); border-radius: 10px; color: var(--ink); padding: 0 10px; white-space: nowrap; }
+@media (max-width: 520px) { .milestone-block header { grid-template-columns: 1fr; } .milestone-actions { justify-content: flex-start; } }
+.milestone-add, .milestone-edit { display: grid; gap: 8px; }
+.projects-page .empty .add-pill { margin-top: 12px; }
+@media (min-width: 800px) { .projects-page { padding-inline: 34px; max-width: 760px; } }
+.workspace-rail nav button span { display: none; }
+.workspace-rail nav button[aria-current="page"] span { display: inline; }

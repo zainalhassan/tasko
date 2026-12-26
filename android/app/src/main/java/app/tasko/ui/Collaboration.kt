@@ -22,8 +22,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String = "", onBack: () -> Unit, onDelete: (Project) -> Unit) {
-    var kind by remember { mutableStateOf("task") }
+internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String = "", only: String? = null, onBack: () -> Unit, onDelete: (Project) -> Unit) {
+    var kind by remember { mutableStateOf(only ?: "task") }
     var open by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
@@ -31,6 +31,8 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
     val scope = rememberCoroutineScope()
     val groups = model.state.projects.filter { it.kind == kind }.sortedBy { it.position }
     val signedIn = Prefs.accountToken(LocalContext.current).isNotBlank()
+    val projectsOnly = kind == "task"
+    val noun = if (projectsOnly) "project" else "group"
     fun move(index: Int, delta: Int) {
         val next = groups.toMutableList()
         val target = index + delta
@@ -43,14 +45,14 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
         }
     }
     Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(onBack = onBack).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-        ScreenHeading("Groups", "Organise, personalise, and share.", colors, "Back", onBack, horizontalPadding = 0.dp)
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("task" to "Tasks", "habit" to "Habits").forEach { (id, label) ->
+        ScreenHeading(if (projectsOnly) "Projects" else "Habit groups", "Organise, personalise, and share.", colors, "Back", onBack, horizontalPadding = 0.dp)
+        if (only == null) Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("task" to "Projects", "habit" to "Habits").forEach { (id, label) ->
                 FilterChip(enabled = !busy, selected = kind == id, onClick = { kind = id; open = null; adding = ""; error = "" }, label = { Text(label, fontFamily = Plex) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
             }
         }
-        Text("Tap a group to edit it. Inbox and All are always available.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
-        if (groups.isEmpty()) Text("No ${if (kind == "habit") "habit" else "task"} groups yet. Add your first below.", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(vertical = 18.dp))
+        Text("Tap a $noun to edit it. Inbox and All are always available.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+        if (groups.isEmpty()) Text("No ${if (projectsOnly) "projects" else "habit groups"} yet. Add your first below.", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(vertical = 18.dp))
         groups.forEachIndexed { index, project ->
             key(project.id) {
                 Column(Modifier.padding(top = 10.dp).fillMaxWidth().paper(colors).padding(12.dp)) {
@@ -58,7 +60,7 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
                         Icon(groupIcon(project.icon).mark, null, tint = parseHex(project.color), modifier = Modifier.size(28.dp))
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                            Text(if (project.mine) "Edit appearance & sharing" else "Shared with you · Owner manages this group", color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
+                            Text(if (project.mine) "Edit appearance & sharing" else "Shared with you · Owner manages this $noun", color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
                         }
                         DisclosureArrow(open == project.id, colors)
                     }
@@ -71,8 +73,8 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
                 }
             }
         }
-        SectionLabel("New ${if (kind == "habit") "habit" else "task"} group", colors)
-        Field(adding, { adding = it }, "Group name", colors)
+        SectionLabel("New ${if (projectsOnly) "project" else "habit group"}", colors)
+        Field(adding, { adding = it }, if (projectsOnly) "Project name" else "Group name", colors)
         Button(enabled = adding.isNotBlank() && !busy, onClick = {
             scope.launch {
                 busy = true
@@ -80,7 +82,7 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
                 if (error.isEmpty()) adding = ""
                 busy = false
             }
-        }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) { Text("Add group", fontFamily = Plex) }
+        }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) { Text(if (projectsOnly) "Add project" else "Add group", fontFamily = Plex) }
         if (error.isNotBlank() || notice.isNotBlank()) Text(error.ifBlank { notice }, color = colors.danger, fontFamily = Plex, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(top = 8.dp))
         Spacer(Modifier.height(28.dp))
     }
@@ -114,7 +116,7 @@ private fun GroupDetails(model: TaskoModel, project: Project, colors: TaskoColor
     Column(Modifier.padding(top = 12.dp)) {
         if (project.mine) {
             Text("Name", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(bottom = 6.dp))
-            Field(name, { name = it.take(60) }, "Group name", colors)
+            Field(name, { name = it.take(60) }, if (project.kind == "habit") "Group name" else "Project name", colors)
             TextButton(onClick = { picker = if (picker == "icon") null else "icon" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = if (picker == "icon") "Expanded" else "Collapsed" }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(groupIcon(icon).mark, null, tint = parseHex(color), modifier = Modifier.size(20.dp))
@@ -162,8 +164,8 @@ private fun GroupDetails(model: TaskoModel, project: Project, colors: TaskoColor
                 OutlinedButton(enabled = canDown && !ordering && !busy, onClick = { onMove(1) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Move ${project.name} down" }) { Text("↓ Move down") }
             }
             SectionLabel("Sharing", colors)
-            Text("People you add can see and use this group's ${if (project.kind == "habit") "habits" else "tasks"}.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
-            if (!signedIn) Text("Sign in from Settings to share this group.", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(vertical = 8.dp))
+            Text("People you add can see and use this ${if (project.kind == "habit") "group's habits" else "project's tasks"}.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+            if (!signedIn) Text("Sign in from Settings to share this ${if (project.kind == "habit") "group" else "project"}.", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(vertical = 8.dp))
             else {
                 if (loading) Text("Loading people…", color = colors.muted, fontFamily = Plex)
                 if (loadError.isNotBlank()) {
@@ -181,12 +183,12 @@ private fun GroupDetails(model: TaskoModel, project: Project, colors: TaskoColor
                 }
                 Spacer(Modifier.height(8.dp))
                 Field(username, { username = it }, "Username to invite", colors)
-                TextButton(enabled = !busy && !loading && loadError.isEmpty() && username.isNotBlank(), onClick = { scope.launch { busy = true; message = model.shareProject(project.id, username.trim()).orEmpty(); if (message.isEmpty()) { username = ""; retry++ }; busy = false } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Share group") }
+                TextButton(enabled = !busy && !loading && loadError.isEmpty() && username.isNotBlank(), onClick = { scope.launch { busy = true; message = model.shareProject(project.id, username.trim()).orEmpty(); if (message.isEmpty()) { username = ""; retry++ }; busy = false } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (project.kind == "habit") "Share group" else "Share project") }
             }
             HorizontalDivider(color = colors.line, modifier = Modifier.padding(top = 12.dp))
-            TextButton(enabled = !busy, onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp)) { Text("Delete group…", color = colors.danger) }
+            TextButton(enabled = !busy, onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (project.kind == "habit") "Delete group…" else "Delete project…", color = colors.danger) }
             Text("Choose whether to keep its items in Inbox before deleting.", color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
-        } else Text("Only the owner can edit this group or manage its members. You can still use the items shared with you.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+        } else Text("Only the owner can edit this ${if (project.kind == "habit") "group" else "project"} or manage its members. You can still use the items shared with you.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
         if (message.isNotBlank()) Text(message, color = colors.ink, fontFamily = Plex, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(top = 8.dp))
     }
 }

@@ -9,6 +9,16 @@ export type ProgressData = {
 };
 export type GroupKind = "task" | "habit";
 export type Project = { id: string; name: string; kind: GroupKind; color: string; position: number; icon?: string | null; mine?: boolean };
+export type MilestoneRef = { id: string; name: string; dueOn: string | null; position: number };
+export type Milestone = MilestoneRef & {
+  projectId: string;
+  complete: boolean;
+  current: boolean;
+  behind: boolean;
+  open: number;
+  done: number;
+  total: number;
+};
 export type Category = { id: string; name: string; color: string };
 export type Priority = 0 | 1 | 2 | 3;
 type CompletionMode = "anyone" | "everyone" | "each";
@@ -29,6 +39,7 @@ export type Task = SharedCheck & {
   remindAt: string | null;
   remindEarly: number | null;
   project: Project | null;
+  milestone?: MilestoneRef | null;
   category: Category | null;
   subtasks?: Task[];
   assignee?: Pick<Partner, "id" | "name" | "username"> | null;
@@ -109,11 +120,13 @@ export type BoardRoster = {
   deferred: Task[];
   habits: Habit[];
   archived: Habit[];
+  milestones?: Milestone[];
 };
 
 export type ItemBody = {
   title: string;
   projectId: string | null;
+  milestoneId?: string | null;
   categoryId?: string | null;
   dueOn?: string | null;
   priority: Priority;
@@ -257,6 +270,15 @@ export const api = {
   updateProject: (id: string, body: { name?: string; color?: string; icon?: string | null }) => request<Project>(`/api/projects/${id}`, send("PATCH", body)),
   orderProjects: (kind: GroupKind, ids: string[]) => request<Project[]>("/api/projects/order", send("PUT", { kind, ids })),
   deleteProject: (id: string) => request<void>(`/api/projects/${id}`, send("DELETE")),
+  milestones: () => request<Milestone[]>(`/api/milestones${query({ today: today() })}`),
+  projectMilestones: (id: string) => request<Milestone[]>(`/api/projects/${id}/milestones${query({ today: today() })}`),
+  createMilestone: (projectId: string, body: { name: string; dueOn?: string | null }) =>
+    request<Milestone>(`/api/projects/${projectId}/milestones`, send("POST", body)),
+  updateMilestone: (id: string, body: { name?: string; dueOn?: string | null }) =>
+    request<Milestone>(`/api/milestones/${id}`, send("PATCH", body)),
+  orderMilestones: (projectId: string, ids: string[]) =>
+    request<Milestone[]>(`/api/projects/${projectId}/milestones/order`, send("PUT", { ids })),
+  deleteMilestone: (id: string) => request<void>(`/api/milestones/${id}`, send("DELETE")),
   categories: () => request<Category[]>("/api/categories"),
   createCategory: (name: string, color: string) => request<Category>("/api/categories", send("POST", { name, color })),
   deleteCategory: (id: string) => request<void>(`/api/categories/${id}`, send("DELETE")),

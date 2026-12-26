@@ -21,6 +21,29 @@ data class Project(
     val icon: String? = null,
 )
 
+data class MilestoneRef(
+    val id: String,
+    val name: String,
+    val dueOn: String? = null,
+    val position: Int = 0,
+)
+
+data class Milestone(
+    val id: String,
+    val name: String,
+    val dueOn: String? = null,
+    val position: Int = 0,
+    val projectId: String,
+    val complete: Boolean = false,
+    val current: Boolean = false,
+    val behind: Boolean = false,
+    val open: Int = 0,
+    val done: Int = 0,
+    val total: Int = 0,
+) {
+    fun ref() = MilestoneRef(id, name, dueOn, position)
+}
+
 data class Category(val id: String, val name: String, val color: String)
 
 data class AccountSession(
@@ -41,6 +64,7 @@ data class TaskItem(
     val wontDo: Boolean = false,
     val doneWhen: String = "anyone",
     val project: Project?,
+    val milestone: MilestoneRef? = null,
     val category: Category?,
     val priority: Int = 0,
     val notes: String? = null,

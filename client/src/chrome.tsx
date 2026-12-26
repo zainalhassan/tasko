@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Project, Task } from "./api";
 import { pulse } from "./gestures";
-import { CalendarIcon, Caret, GroupIcon, GroupTasksIcon, HabitsIcon, InfinityIcon, PlusIcon, SearchIcon, TasksIcon, SettingsIcon } from "./icons";
+import { CalendarIcon, Caret, GroupIcon, GroupTasksIcon, HabitsIcon, InfinityIcon, PlusIcon, ProjectsIcon, SearchIcon, TasksIcon, SettingsIcon } from "./icons";
 import { daysBetween, plusMonth, shortDate, type MeterBand, type View } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
@@ -57,10 +57,12 @@ export function TopBar({
   onSettings,
   onSearch,
   onProgress,
+  projects = false,
 }: {
   focus: string;
   archive: boolean;
   completed: boolean;
+  projects?: boolean;
   overflow: boolean;
   onOverflow: () => void;
   onCloseOverflow: () => void;
@@ -75,7 +77,7 @@ export function TopBar({
   const root = useRef<HTMLDivElement>(null);
   useDismiss(root, overflow, onCloseOverflow);
   const showMenu = useExitValue(overflow ? true : null);
-  const browse = !completed && !archive;
+  const browse = !completed && !archive && !projects;
   const item = (label: string, action: () => void) => (
     <button
       type="button"
@@ -92,7 +94,7 @@ export function TopBar({
   );
   return (
     <div className="topbar">
-      <h1><span className="header-weekday">{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { weekday: "long" })}</span><span className="header-date">{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}</span></h1>
+      <h1>{projects ? <span className="visually-hidden">Projects</span> : <><span className="header-weekday">{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { weekday: "long" })}</span><span className="header-date">{new Date(`${focus}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}</span></>}</h1>
       <button type="button" className="icon-btn" aria-label="Search" onClick={onSearch}><SearchIcon size={21} /></button>
       <div className="popwrap" ref={root}>
         <button type="button" className="icon-btn" aria-label="Settings and more" aria-haspopup="menu" aria-expanded={overflow} data-on={overflow ? "" : undefined} onClick={onOverflow}>
@@ -299,6 +301,7 @@ export function DayPulse({
 export function GroupChip({
   group,
   groups,
+  allLabel = "All groups",
   open,
   countFor,
   onToggle,
@@ -307,6 +310,7 @@ export function GroupChip({
 }: {
   group: string;
   groups: Project[];
+  allLabel?: string;
   open: boolean;
   countFor: (id: string) => number;
   onToggle: () => void;
@@ -319,7 +323,7 @@ export function GroupChip({
   const current = groups.find((project) => project.id === group);
   const label = group === "inbox" ? "Inbox" : current?.name ?? "All";
   const options: Array<{ id: string; label: string; color?: string }> = [
-    { id: "all", label: "All groups" },
+    { id: "all", label: allLabel },
     { id: "inbox", label: "Inbox" },
     ...groups.slice().sort((a, b) => a.position - b.position).map((project) => ({ id: project.id, label: project.name, color: project.color })),
   ];
@@ -362,9 +366,9 @@ export function AnytimeToggle({ on, onToggle }: { on: boolean; onToggle: () => v
   );
 }
 
-export function GroupTasksToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+export function GroupTasksToggle({ on, onToggle, habits = false }: { on: boolean; onToggle: () => void; habits?: boolean }) {
   return (
-    <button type="button" className="board-toggle" aria-pressed={on} aria-label="Group by project" onClick={() => { pulse(); onToggle(); }}>
+    <button type="button" className="board-toggle" aria-pressed={on} aria-label={habits ? "Group by group" : "Group by project"} onClick={() => { pulse(); onToggle(); }}>
       <GroupTasksIcon size={20} />
     </button>
   );
@@ -380,6 +384,7 @@ export function BoardNavigation({ view, onView }: {
   return (
     <nav className="board-nav" aria-label="Main">
       <button type="button" aria-label="Tasks" aria-current={view === "tasks" ? "page" : undefined} onClick={() => onView("tasks")}><span className="dock-icon"><TasksIcon size={20} /></span><span className="dock-label">Tasks</span></button>
+      <button type="button" aria-label="Projects" aria-current={view === "projects" ? "page" : undefined} onClick={() => onView("projects")}><span className="dock-icon"><ProjectsIcon size={20} /></span><span className="dock-label">Projects</span></button>
       <button type="button" aria-label="Habits" aria-current={view === "habits" ? "page" : undefined} onClick={() => onView("habits")}><span className="dock-icon"><HabitsIcon size={20} /></span><span className="dock-label">Habits</span></button>
 
     </nav>

@@ -893,6 +893,88 @@ test("twice-daily history survives export and import, including partial days", a
   });
 });
 
+test("task projects keep existing groups and milestones track placement and progress", async () => {
+  const api = app();
+  const today = "2026-12-11";
+  const project = (await call(api, "/api/projects", post("", { name: "Kitchen" }))).body;
+  const habitGroup = (await call(api, "/api/projects", post("", { name: "Kitchen", kind: "habit" }))).body;
+  assert.equal(project.kind, "task");
+  assert.equal((await call(api, `/api/projects/${habitGroup.id}/milestones`, post("", { name: "Nope" }))).status, 404);
+
+  const blockedHabit = await call(api, `/api/projects/${habitGroup.id}/milestones?today=${today}`);
+  assert.equal(blockedHabit.status, 404);
+
+  const prep = (await call(api, `/api/projects/${project.id}/milestones`, post("", { name: "Prep", dueOn: "2026-12-01" }))).body;
+  const finish = (await call(api, `/api/projects/${project.id}/milestones`, post("", { name: "Finish" }))).body;
+  assert.equal(prep.dueOn, "2026-12-01");
+  assert.equal(prep.complete, false);
+  assert.equal(prep.current, true);
+  assert.equal(prep.behind, true);
+  assert.equal(finish.current, false);
+
+  const listed = (await call(api, `/api/projects/${project.id}/milestones?today=${today}`)).body;
+  assert.deepEqual(listed.map((item: { id: string }) => item.id), [prep.id, finish.id]);
+
+  const loose = (await call(api, "/api/tasks", post("", { title: "Buy tiles", projectId: project.id }))).body;
+  assert.equal(loose.project.id, project.id);
+  assert.equal(loose.milestone, null);
+
+  const placed = (await call(api, "/api/tasks", post("", { title: "Measure", milestoneId: prep.id }))).body;
+  assert.equal(placed.project.id, project.id);
+  assert.equal(placed.milestone.id, prep.id);
+
+  const child = (await call(api, "/api/tasks", post("", { title: "Tape", parentId: placed.id }))).body;
+  assert.equal(child.project.id, project.id);
+  assert.equal(child.milestone.id, prep.id);
+
+  const moved = (await call(api, `/api/tasks/${placed.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ projectId: null }),
+  })).body;
+  assert.equal(moved.project, null);
+  assert.equal(moved.milestone, null);
+  const childAfter = (await call(api, `/api/board?today=${today}`)).body.open
+    .concat((await call(api, `/api/board?today=${today}`)).body.done)
+    .find((item: { id: string }) => item.id === placed.id);
+  assert.equal(childAfter.subtasks[0].milestone, null);
+
+  const again = (await call(api, `/api/tasks/${placed.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ milestoneId: prep.id }),
+  })).body;
+  assert.equal(again.project.id, project.id);
+  assert.equal(again.milestone.id, prep.id);
+
+  await call(api, `/api/tasks/${placed.id}/toggle`, post("", { done: true, today }));
+  const afterDone = (await call(api, `/api/projects/${project.id}/milestones?today=${today}`)).body;
+  assert.equal(afterDone[0].complete, true);
+  assert.equal(afterDone[0].behind, false);
+  assert.equal(afterDone[1].current, true);
+
+  const board = (await call(api, `/api/board?today=${today}`)).body;
+  assert.equal(board.milestones.length, 2);
+  assert.equal(board.open.find((item: { id: string }) => item.id === loose.id).milestone, null);
+
+  const ordered = await call(api, `/api/projects/${project.id}/milestones/order`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ids: [finish.id, prep.id] }),
+  });
+  assert.deepEqual(ordered.body.map((item: { id: string }) => item.id), [finish.id, prep.id]);
+
+  assert.equal((await call(api, `/api/milestones/${finish.id}`, { method: "DELETE" })).status, 204);
+  const leftover = (await call(api, `/api/tasks?today=${today}&status=open&when=any`)).body.find((item: { id: string }) => item.id === loose.id);
+  assert.equal(leftover.project.id, project.id);
+
+  await call(api, `/api/projects/${project.id}`, { method: "DELETE" });
+  const inbox = (await call(api, `/api/tasks?today=${today}&status=done&when=any`)).body.find((item: { id: string }) => item.id === placed.id);
+  assert.equal(inbox.project, null);
+  assert.equal(inbox.milestone, null);
+  assert.equal((await call(api, `/api/milestones?today=${today}`)).body.length, 0);
+});
+
 test("twice-daily shared habits require both check-ins from every participant", async () => {
   const api = app();
   const register = async (username: string) => (await call(api, "/api/account", post("", { username, email: `${username}@example.com`, password: "longenough" }))).body.token as string;

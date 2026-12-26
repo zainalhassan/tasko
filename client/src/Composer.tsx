@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { api, today, type Habit, type Priority, type Project, type Task } from "./api";
+import { api, today, type Habit, type Milestone, type Priority, type Project, type Task } from "./api";
 import { omit, parse, type Kind, type MarkField } from "../../shared/parse.ts";
 import { addDays, daysOf, earlyLabel, onOrAfter, priorityLabel, REMIND_EARLY, remindLabel, repeatFromDays, repeatLabel } from "../../shared/schedule.ts";
 import { habitIcons } from "../../shared/habit-icons.ts";
@@ -11,6 +11,7 @@ type Hold = {
   date?: string | null;
   priority?: Priority;
   group?: string | null;
+  milestone?: string | null;
   repeat?: string | null;
   kind?: Kind;
   notes?: string;
@@ -44,6 +45,8 @@ export function Composer({
   dueByDefault,
   anchorDay,
   defaultProjectId,
+  defaultMilestoneId,
+  milestones = [],
   onClose,
   onSaved,
 }: {
@@ -54,13 +57,15 @@ export function Composer({
   dueByDefault: boolean;
   anchorDay?: string;
   defaultProjectId: string | null;
+  defaultMilestoneId?: string | null;
+  milestones?: Milestone[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const day = today();
   const [text, setText] = useState(task?.title ?? habit?.title ?? "");
   const [hold, setHold] = useState<Hold>({});
-  const [panel, setPanel] = useState<"date" | "repeat" | "priority" | "group" | "remind" | "icon" | "notes" | null>(null);
+  const [panel, setPanel] = useState<"date" | "repeat" | "priority" | "group" | "milestone" | "remind" | "icon" | "notes" | null>(null);
   const [icon, setIcon] = useState<string | null | undefined>(undefined);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -116,6 +121,16 @@ export function Composer({
   const schedule = kind === "habit" ? repeat ?? "daily" : repeat;
   const title = draft.title;
   const project = allowed.find((item) => item.id === projectId) ?? null;
+  const projectMilestones = milestones.filter((item) => item.projectId === projectId).sort((a, b) => a.position - b.position);
+  const savedMilestone = task?.milestone?.id ?? defaultMilestoneId ?? null;
+  const milestoneId = kind !== "task" || !projectId
+    ? null
+    : kept("milestone")
+      ? (projectMilestones.some((item) => item.id === hold.milestone) ? hold.milestone! : null)
+      : projectMilestones.some((item) => item.id === savedMilestone)
+        ? savedMilestone
+        : null;
+  const milestone = projectMilestones.find((item) => item.id === milestoneId) ?? null;
   const activeIcon = icon === undefined ? habit?.icon ?? null : icon;
 
   function keep(patch: Hold, fields: MarkField[] = []) {
@@ -155,6 +170,7 @@ export function Composer({
         const body = {
           title,
           projectId,
+          milestoneId,
           categoryId: task?.category?.id ?? null,
           dueOn: due,
           priority,
@@ -286,12 +302,13 @@ export function Composer({
           ["date", dateText, <CalendarIcon size={20} />],
           ["repeat", repeat ? repeatLabel(repeat) : "Repeat", <HabitsIcon size={20} />],
           ["group", project?.name ?? "Inbox", <GroupIcon id={project?.icon} size={20} />],
+          ...(kind === "task" && projectId ? [["milestone", milestone?.name ?? "Milestone", <GroupIcon size={20} />] as const] : []),
           ["priority", priorityText ?? "Priority", <PriorityIcon level={priority || 1} size={20} />],
           ["remind", remindText ?? "Reminder", <BellIcon size={20} />],
           ["notes", "Notes", <NotesIcon size={20} />],
           ...(kind === "habit" ? [["icon", "Habit icon", <HabitsIcon size={20} />]] : []),
         ] as const).map(([id, label, glyph]) => <button key={id as string} type="button" aria-label={String(label)} title={String(label)}
-          aria-pressed={id === "date" ? Boolean(dueOn) : id === "repeat" ? Boolean(repeat) : id === "group" ? Boolean(projectId) : id === "priority" ? priority !== 0 : id === "remind" ? Boolean(remindAt) : id === "notes" ? Boolean(notes) : Boolean(activeIcon)} aria-expanded={panel === id} onClick={() => open(id as NonNullable<typeof panel>)}>{glyph}</button>)}
+          aria-pressed={id === "date" ? Boolean(dueOn) : id === "repeat" ? Boolean(repeat) : id === "group" ? Boolean(projectId) : id === "milestone" ? Boolean(milestoneId) : id === "priority" ? priority !== 0 : id === "remind" ? Boolean(remindAt) : id === "notes" ? Boolean(notes) : Boolean(activeIcon)} aria-expanded={panel === id} onClick={() => open(id as NonNullable<typeof panel>)}>{glyph}</button>)}
       </div>
       {task && <SharedPanel item={task} />}
       <Disclosure id="editor-details" open={panel !== null}>
@@ -339,7 +356,7 @@ export function Composer({
           </div>
         </Disclosure>
         <button type="button" className="prop" aria-expanded={panel === "group"} onClick={() => open("group")}>
-          <span>Group</span>
+          <span>{kind === "habit" ? "Group" : "Project"}</span>
           <strong data-tone="group">
             {project && <i className="dot" style={{ background: project.color }} />}
             {project?.name ?? "Inbox"}
@@ -348,9 +365,9 @@ export function Composer({
         <Disclosure open={panel === "group"}>
           <div className="chooser">
             <div className="pills">
-              <button type="button" className="pill" aria-pressed={projectId == null} onClick={() => keep({ group: null }, ["group"])}>Inbox</button>
+              <button type="button" className="pill" aria-pressed={projectId == null} onClick={() => keep({ group: null, milestone: null }, ["group"])}>Inbox</button>
               {allowed.map((item) => (
-                <button key={item.id} type="button" className="pill" aria-pressed={projectId === item.id} onClick={() => keep({ group: item.id }, ["group"])}>
+                <button key={item.id} type="button" className="pill" aria-pressed={projectId === item.id} onClick={() => keep({ group: item.id, milestone: item.id === projectId ? milestoneId : null }, ["group"])}>
                   <i className="dot" style={{ background: item.color }} />
                   {item.name}
                 </button>
@@ -358,6 +375,17 @@ export function Composer({
             </div>
           </div>
         </Disclosure>
+        {kind === "task" && projectId && <Disclosure open={panel === "milestone"}>
+          <div className="chooser">
+            <p className="chooser-label">Milestone</p>
+            <div className="pills">
+              <button type="button" className="pill" aria-pressed={milestoneId == null} onClick={() => keep({ milestone: null })}>Project only</button>
+              {projectMilestones.map((item) => (
+                <button key={item.id} type="button" className="pill" aria-pressed={milestoneId === item.id} onClick={() => keep({ milestone: item.id })}>{item.name}</button>
+              ))}
+            </div>
+          </div>
+        </Disclosure>}
         {kind === "habit" && (
           <>
             <button type="button" className="prop" aria-expanded={panel === "icon"} onClick={() => open("icon")}>
