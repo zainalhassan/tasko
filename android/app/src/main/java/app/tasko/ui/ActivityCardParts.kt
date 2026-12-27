@@ -293,7 +293,7 @@ internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: B
     val largeText = LocalDensity.current.fontScale > 1.4f
     val tabHeight = if (largeText) 58.dp else 48.dp
     val shape = CircleShape
-    val items = listOf("tasks" to "Tasks", "projects" to "Projects", "habits" to "Habits")
+    val items = listOf("projects" to "Projects", "tasks" to "Tasks", "habits" to "Habits")
     Box(Modifier.fillMaxWidth().clip(shape).background(colors.sunken).padding(4.dp)) {
         Row(Modifier.fillMaxWidth()) {
             items.forEach { (id, label) ->

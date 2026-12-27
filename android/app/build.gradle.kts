@@ -11,8 +11,8 @@ android {
         applicationId = "app.tasko"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "2.7.0"
+        versionCode = 39
+        versionName = "2.8.0"
     }
     buildTypes {
         release {
