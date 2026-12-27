@@ -8,19 +8,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import app.tasko.R
 
-val Switzer = FontFamily(
-    Font(R.font.switzer_regular, FontWeight.Normal),
-    Font(R.font.switzer_medium, FontWeight.Medium),
-    Font(R.font.switzer_semibold, FontWeight.SemiBold),
-    Font(R.font.switzer_bold, FontWeight.Bold),
+val Plex = FontFamily(
+    Font(R.font.ibm_plex_sans_regular, FontWeight.Normal),
+    Font(R.font.ibm_plex_sans_medium, FontWeight.Medium),
+    Font(R.font.ibm_plex_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.ibm_plex_sans_bold, FontWeight.Bold),
 )
-val Plex = Switzer
-val Display = FontFamily(
-    Font(R.font.fraunces, FontWeight.Normal),
-    Font(R.font.fraunces, FontWeight.Medium),
-    Font(R.font.fraunces, FontWeight.SemiBold),
-    Font(R.font.fraunces, FontWeight.Bold),
-)
+val Display = Plex
 
 data class TaskoColors(
     val bg: Color,

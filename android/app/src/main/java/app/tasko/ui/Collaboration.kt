@@ -25,7 +25,6 @@ import kotlinx.coroutines.launch
 internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String = "", only: String? = null, onBack: () -> Unit, onDelete: (Project) -> Unit) {
     var kind by remember { mutableStateOf(only ?: "task") }
     var open by remember { mutableStateOf<String?>(null) }
-    var adding by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -45,14 +44,14 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
         }
     }
     Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(onBack = onBack).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
-        ScreenHeading(if (projectsOnly) "Projects" else "Habit groups", "Organise, personalise, and share.", colors, "Back", onBack, horizontalPadding = 0.dp)
+        ScreenHeading(if (projectsOnly) "Projects" else "Habit groups", null, colors, "Back", onBack, horizontalPadding = 0.dp)
         if (only == null) Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("task" to "Projects", "habit" to "Habits").forEach { (id, label) ->
-                FilterChip(enabled = !busy, selected = kind == id, onClick = { kind = id; open = null; adding = ""; error = "" }, label = { Text(label, fontFamily = Plex) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+                FilterChip(enabled = !busy, selected = kind == id, onClick = { kind = id; open = null; error = "" }, label = { Text(label, fontFamily = Plex) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
             }
         }
-        Text("Tap a $noun to edit it. Inbox and All are always available.", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
-        if (groups.isEmpty()) Text("No ${if (projectsOnly) "projects" else "habit groups"} yet. Add your first below.", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(vertical = 18.dp))
+        AddProjectButton(model, colors, kind)
+        if (groups.isEmpty()) Text("No ${if (projectsOnly) "projects" else "habit groups"} yet.", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(vertical = 18.dp))
         groups.forEachIndexed { index, project ->
             key(project.id) {
                 Column(Modifier.padding(top = 10.dp).fillMaxWidth().paper(colors).padding(12.dp)) {
@@ -73,16 +72,6 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
                 }
             }
         }
-        SectionLabel("New ${if (projectsOnly) "project" else "habit group"}", colors)
-        Field(adding, { adding = it }, if (projectsOnly) "Project name" else "Group name", colors)
-        Button(enabled = adding.isNotBlank() && !busy, onClick = {
-            scope.launch {
-                busy = true
-                error = model.addProject(adding.trim(), kind).orEmpty()
-                if (error.isEmpty()) adding = ""
-                busy = false
-            }
-        }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) { Text(if (projectsOnly) "Add project" else "Add group", fontFamily = Plex) }
         if (error.isNotBlank() || notice.isNotBlank()) Text(error.ifBlank { notice }, color = colors.danger, fontFamily = Plex, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(top = 8.dp))
         Spacer(Modifier.height(28.dp))
     }

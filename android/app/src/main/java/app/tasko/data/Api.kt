@@ -237,6 +237,11 @@ object Api {
         return task(JSONObject(request(base, "PATCH", "/api/tasks/${encode(id)}", body)))
     }
 
+    fun patchEditorFields(base: String, id: String, habit: Boolean, fields: JSONObject) {
+        val path = if (habit) "/api/habits/${encode(id)}${query("today" to deviceToday())}" else "/api/tasks/${encode(id)}"
+        request(base, "PATCH", path, fields)
+    }
+
     fun renameSubtask(base: String, id: String, title: String) {
         request(base, "PATCH", "/api/tasks/${encode(id)}", JSONObject().put("title", title))
     }

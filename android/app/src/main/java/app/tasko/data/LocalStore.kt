@@ -243,6 +243,9 @@ object LocalStore {
             }
             "toggleTask" -> Api.toggleTask(base, body.getString("id"), body.getBoolean("done"))
             "renameSubtask" -> Api.renameSubtask(base, body.getString("id"), body.getString("title"))
+            "patchTaskFields", "patchHabitFields" -> Api.patchEditorFields(
+                base, body.getString("id"), kind == "patchHabitFields", body.getJSONObject("fields"),
+            )
             "updateTaskNote" -> Api.updateTaskNote(base, body.getString("id"), text(body, "notes"))
             "wontTask" -> Api.wontDoTask(base, body.getString("id"), body.getBoolean("wontDo"))
             "deleteTask" -> Api.deleteTask(base, body.getString("id"))

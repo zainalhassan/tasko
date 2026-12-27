@@ -96,8 +96,8 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     private var hasBoard = false
     private val taskOrderMutex = Mutex()
     private var taskOrderRevision = 0
-    private var taskNoteJob: Job? = null
-    private var pendingTaskNote: Pair<String, String?>? = null
+    private var editorSaveJob: Job? = null
+    private var pendingEditorSave: (() -> Unit)? = null
 
     fun load() = refresh()
 
@@ -256,7 +256,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeSheet() {
-        commitTaskNote()
+        flushEditorChanges()
         state = state.copy(sheet = null, editingTaskId = null, editingHabitId = null, draft = null)
     }
 
@@ -805,22 +805,67 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun editTaskNote(id: String, notes: String?) {
-        pendingTaskNote = id to notes
-        taskNoteJob?.cancel()
-        taskNoteJob = viewModelScope.launch {
+    fun debounceEditorChanges(commit: () -> Unit) {
+        editorSaveJob?.cancel()
+        pendingEditorSave = commit
+        editorSaveJob = viewModelScope.launch {
             delay(500)
-            commitTaskNote()
+            flushEditorChanges()
         }
     }
 
-    private fun commitTaskNote() {
-        val (id, notes) = pendingTaskNote ?: return
-        pendingTaskNote = null
-        val task = taskForEdit(id) ?: return
-        if (task.notes == notes) return
-        val body = JSONObject().put("id", id).put("notes", notes ?: JSONObject.NULL)
-        queueTaskEdit(id, "updateTaskNote", body) { it.copy(notes = notes) }
+    fun flushEditorChanges() {
+        editorSaveJob?.cancel()
+        editorSaveJob = null
+        val commit = pendingEditorSave
+        pendingEditorSave = null
+        commit?.invoke()
+    }
+
+    internal fun patchEditorFields(id: String, habit: Boolean, fields: Map<String, Any?>) {
+        if (fields.isEmpty()) return
+        val patch = JSONObject()
+        fields.forEach { (name, value) ->
+            val wire = when (value) {
+                is Project -> value.id
+                is Milestone -> value.id
+                is Partner -> value.id
+                else -> value
+            }
+            patch.put(name, wire ?: JSONObject.NULL)
+        }
+        val body = JSONObject().put("id", id).put("fields", patch)
+        if (habit) {
+            val current = (state.rosterHabits + state.rosterArchived + state.habits).find { it.id == id } ?: return
+            dropInFlight()
+            LocalStore.enqueue(getApplication(), "patchHabitFields", body)
+            upsertHabit(current.copy(
+                project = fields.getOrDefault("projectId", current.project) as Project?,
+                priority = fields.getOrDefault("priority", current.priority) as Int,
+                notes = fields.getOrDefault("notes", current.notes) as String?,
+                repeat = fields.getOrDefault("repeat", current.repeat) as String?,
+                remindAt = fields.getOrDefault("remindAt", current.remindAt) as String?,
+                remindEarly = fields.getOrDefault("remindEarly", current.remindEarly) as Int?,
+                doneWhen = fields.getOrDefault("doneWhen", current.doneWhen) as String,
+                icon = fields.getOrDefault("icon", current.icon) as String?,
+            ))
+            remember()
+            refresh()
+        } else queueTaskEdit(id, "patchTaskFields", body) { current ->
+            current.copy(
+                project = fields.getOrDefault("projectId", current.project) as Project?,
+                milestone = if ("milestoneId" in fields) (fields["milestoneId"] as Milestone?)?.ref() else current.milestone,
+                priority = fields.getOrDefault("priority", current.priority) as Int,
+                notes = fields.getOrDefault("notes", current.notes) as String?,
+                repeat = fields.getOrDefault("repeat", current.repeat) as String?,
+                remindAt = fields.getOrDefault("remindAt", current.remindAt) as String?,
+                remindEarly = fields.getOrDefault("remindEarly", current.remindEarly) as Int?,
+                doneWhen = fields.getOrDefault("doneWhen", current.doneWhen) as String,
+                startOn = fields.getOrDefault("startOn", current.startOn) as String?,
+                dueOn = fields.getOrDefault("dueOn", current.dueOn) as String?,
+                assignee = fields.getOrDefault("assigneeId", current.assignee) as Partner?,
+            )
+        }
     }
 
     fun addSubtask(parentId: String, id: String, title: String): Boolean {
@@ -931,13 +976,13 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             val category = state.categories.find { it.id == categoryId }
             val kids = if (editing != null && steps.isEmpty() && removed.isEmpty()) existing?.subtasks.orEmpty() else steps.mapIndexed { index, (stepId, stepTitle) ->
                 val current = existing?.subtasks?.find { it.id == stepId }
-                TaskItem(
+                current?.copy(title = stepTitle, position = index) ?: TaskItem(
                     id = stepIds[index],
                     title = stepTitle,
-                    dueOn = current?.dueOn ?: dueOn,
-                    done = current?.done ?: false,
+                    dueOn = dueOn,
+                    done = false,
                     project = project,
-                    category = current?.category,
+                    category = null,
                     position = index,
                 )
             }
