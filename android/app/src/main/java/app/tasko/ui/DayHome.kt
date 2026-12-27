@@ -743,7 +743,7 @@ internal fun DayHome(
                             HabitBand(
                                 band,
                                 colors,
-                                shown == day && !showArchive,
+                                !showArchive,
                                 !showArchive,
                                 ::toggleHabit,
                                 { ids -> model.reorderHabits(ids) },
@@ -761,7 +761,7 @@ internal fun DayHome(
                             HabitReorder(
                                 habitRows,
                                 colors,
-                                shown == day && !showArchive,
+                                !showArchive,
                                 !showArchive && habitRows.size > 1,
                                 nested = false,
                                 spaced = true,
@@ -1395,7 +1395,7 @@ private fun RowScope.WeekDay(
         Modifier.weight(1f).height(52.dp).semantics {
             contentDescription = marks.label(date)
             this.selected = selected
-        }.clip(shape).background(fill).border(1.dp, border, shape)
+        }.clip(shape).background(fill)
             .clickable(role = Role.Button) {
                 view.pulse()
                 onPick()
@@ -1505,7 +1505,7 @@ private fun Modifier.groupPaper(colors: TaskoColors, nested: Boolean, raised: Bo
     val fill = if (late) lerp(surface, colors.high, 0.08f) else surface
     val base = this.then(if (raised) Modifier.shadow(8.dp, shape) else Modifier)
         .clip(shape).background(fill)
-    return base.border(1.dp, if (late) colors.high.copy(alpha = 0.38f) else colors.line.copy(alpha = 0.75f), shape)
+    return base
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1534,7 +1534,10 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CheckBox(task.checked, controlTone, ink, waiting = task.doneWhen == "everyone" && task.checked && !task.done, segments = task.subtasks.map { it.checked }, progressLabel = "subtasks complete", label = if (task.checked) "Remove check" else "Complete task", onClick = onToggle)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            StrikeTitle(task.title, task.done, if (task.done) colors.muted else colors.ink)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.weight(1f)) { StrikeTitle(task.title, task.done, if (task.done) colors.muted else colors.ink) }
+                                if (task.remindAt != null) Text(timeLabel(task.remindAt), color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
+                            }
                             if (late) Text("Overdue", color = colors.high, fontFamily = Plex, fontWeight = FontWeight.Medium, fontSize = 11.sp)
                             if (task.doneWhen == "everyone" && task.checked && !task.done) Text("Waiting for others", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
                         }
@@ -1548,7 +1551,6 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (!nested) CardGroupTag(task.project, colors)
-                            if (task.remindAt != null) CardFooterItem(BellMark, timeLabel(task.remindAt), colors)
                             if (task.priority > 0) CardFooterItem(priorityMark(task.priority), priorityLabel(task.priority).orEmpty(), colors, tint = if (task.priority >= 3) colors.high else colors.muted)
                             if (task.subtasks.isNotEmpty()) {
                                 val checkedCount = task.subtasks.count { it.checked }
@@ -1971,12 +1973,12 @@ private fun SearchPanel(
 @Composable
 internal fun WontDoRow(task: TaskItem, colors: TaskoColors, onRestore: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).clickable(onClick = onRestore).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(task.title, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = TextDecoration.LineThrough, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(10.dp))
-        Text("Restore", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Text("Restore", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onRestore))
     }
 }
 
@@ -2011,24 +2013,26 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
                         if (canCheck) CheckBox(habit.checked, controlTone, ink, fraction = if (habit.dailyTarget > 1) habit.progressCount.toFloat() / habit.dailyTarget else null, celebrate = true, segments = if (progress.partners.isEmpty()) emptyList() else progress.checkIns, progressLabel = "people checked in", label = (if (habit.checked) "Remove check-in" else "Check in") + if (habit.dailyTarget > 1) ", ${habit.progressCount} of ${habit.dailyTarget} today" else "", waiting = habit.doneWhen == "everyone" && habit.checked && !habit.doneToday, onClick = onToggle)
                         Text(habit.title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp, letterSpacing = (-0.1).sp, lineHeight = 20.sp, modifier = Modifier.weight(1f))
-                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(controlTone.copy(alpha = 0.11f)), contentAlignment = Alignment.Center) {
-                            if (habit.icon != null) HabitIconBadge(habit.icon, controlTone, Modifier.size(18.dp))
-                            else Icon(HabitsMark, null, tint = controlTone, modifier = Modifier.size(17.dp))
-                        }
+                        if (habit.remindAt != null) Text(timeLabel(habit.remindAt), color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
                     }
                     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(colors.line.copy(alpha = 0.7f)))
-                    FlowRow(
+                    Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (!nested) CardGroupTag(habit.project, colors)
-                        if (habit.dailyTarget > 1) CardFooterItem(TasksMark, "${habit.progressCount}/${habit.dailyTarget} today", colors)
-                        if (habit.remindAt != null) CardFooterItem(BellMark, timeLabel(habit.remindAt), colors)
-                        if (habit.priority > 0) CardFooterItem(priorityMark(habit.priority), priorityLabel(habit.priority).orEmpty(), colors, tint = if (habit.priority >= 3) colors.high else colors.muted)
-                        if (habit.doneWhen == "everyone" && habit.checked && !habit.doneToday) CardFooterItem(PersonMark, "Waiting", colors)
+                        FlowRow(
+                            Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (!nested) CardGroupTag(habit.project, colors)
+                            if (habit.dailyTarget > 1) CardFooterItem(TasksMark, "${habit.progressCount}/${habit.dailyTarget} today", colors)
+                            if (habit.priority > 0) CardFooterItem(priorityMark(habit.priority), priorityLabel(habit.priority).orEmpty(), colors, tint = if (habit.priority >= 3) colors.high else colors.muted)
+                            if (habit.doneWhen == "everyone" && habit.checked && !habit.doneToday) CardFooterItem(PersonMark, "Waiting", colors)
+                            if (canCheck && habit.partners.isNotEmpty()) HabitPartnerAvatars(habit, colors)
+                        }
                         StreakPill(habit.streak, habit.best, habit.checked, colors)
-                        if (canCheck && habit.partners.isNotEmpty()) HabitPartnerAvatars(habit, colors)
                     }
                     AnimatedVisibility(visible = expanded,
                         enter = expandVertically(if (reduce) snap() else tween(320, easing = TaskoMotion.Ease)) + fadeIn(if (reduce) snap() else tween(220)),
@@ -2333,7 +2337,7 @@ private fun HabitDetail(model: TaskoModel, habit: HabitItem, colors: TaskoColors
                                     missed -> colors.high.copy(alpha = 0.18f)
                                     else -> Color.Transparent
                                 }, tween(180), label = "cell")
-                                Box(Modifier.weight(1f).height(40.dp).padding(3.dp).clip(RoundedCornerShape(12.dp)).background(fill).border(if (today && !done) 1.dp else 0.dp, colors.today.copy(alpha = 0.7f), RoundedCornerShape(12.dp)).clickable(enabled = date != null && date <= day) {
+                                Box(Modifier.weight(1f).height(40.dp).padding(3.dp).clip(RoundedCornerShape(12.dp)).background(fill).clickable(enabled = date != null && date <= day) {
                                     if (date != null) {
                                         val before = counts
                                         val count = if ((counts[date] ?: 0) >= habit.dailyTarget) 0 else (counts[date] ?: 0) + 1
@@ -2675,7 +2679,7 @@ private fun ComposerSheet(
         CaptureReveal(details && panel != null) {
         androidx.compose.runtime.CompositionLocalProvider(LocalCaptureChoice provides panel) {
         val panelShape = RoundedCornerShape(20.dp)
-        Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(panelShape).background(colors.card).border(1.dp, colors.line, panelShape).padding(vertical = 6.dp)) {
+        Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(panelShape).background(colors.card).padding(vertical = 6.dp)) {
             if (kind == "task") {
                 DetailRow(CalendarMark, "When", whenValue, colors.today, panel == "when", colors) { panel = if (panel == "when") null else "when" }
                 Reveal(panel == "when") {
@@ -3343,7 +3347,7 @@ private fun CaptureHeader(label: String, colors: TaskoColors, onBack: (() -> Uni
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(colors.card).border(1.dp, colors.line, CircleShape)
+        Box(Modifier.size(44.dp).clip(CircleShape).background(colors.card)
             .clickable(role = Role.Button, onClickLabel = if (onBack != null) "Back" else "Close") {
                 view.pulse()
                 onBack?.invoke()
@@ -3400,7 +3404,7 @@ private fun PropertyChip(icon: ImageVector, label: String, active: Boolean, tint
     val shape = RoundedCornerShape(16.dp)
     Row(
         Modifier.heightIn(min = 44.dp).clip(shape).background(if (active) tint.copy(alpha = 0.12f) else colors.card)
-            .border(1.dp, if (active) tint.copy(alpha = 0.35f) else colors.line, shape)
+            
             .clickable(role = Role.Button) {
                 view.pulse()
                 onClick()
@@ -4140,7 +4144,7 @@ private fun BoardToolbar(
                         Modifier.heightIn(min = 36.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.card)
-                            .border(1.dp, colors.line, RoundedCornerShape(12.dp))
+                            
                             .clickable(role = Role.Button, onClickLabel = if (habitsMode) "Filter groups" else "Filter projects", onClick = onMenu)
                             .padding(horizontal = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -4586,7 +4590,7 @@ private fun BoardHeading(
         Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 6.dp)
     } else {
         val shape = RoundedCornerShape(12.dp)
-        Modifier.padding(top = 5.dp).clip(shape).background(colors.sunken).border(1.dp, colors.line, shape)
+        Modifier.padding(top = 5.dp).clip(shape).background(colors.sunken)
             .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
             .clickable(role = Role.Button, onClick = onToggle)
             .heightIn(min = 44.dp).padding(horizontal = 12.dp)

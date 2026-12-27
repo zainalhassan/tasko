@@ -378,7 +378,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         val marked = current?.copy(wontDo = wontDo, done = if (wontDo) false else current.done)
         state = state.copy(
             tasks = state.tasks.map { if (it.id == id) marked ?: it else it },
-            rosterOpen = if (wontDo) state.rosterOpen.filter { it.id != id } else state.rosterOpen,
+            rosterOpen = if (wontDo) state.rosterOpen.filter { it.id != id } else (listOfNotNull(marked) + state.rosterOpen.filter { it.id != id }),
             rosterWontDo = if (wontDo) (listOfNotNull(marked) + state.rosterWontDo.filter { it.id != id }) else state.rosterWontDo.filter { it.id != id },
         )
         return try {

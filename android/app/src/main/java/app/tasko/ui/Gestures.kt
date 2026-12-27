@@ -17,9 +17,14 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -229,7 +234,18 @@ internal fun SwipeCard(
     val allowComplete by rememberUpdatedState(canComplete)
     val canAside = onWontDo != null
     val view = LocalView.current
-    val state = rememberSwipeToDismissBoxState()
+    val state = rememberSwipeToDismissBoxState(positionalThreshold = { width -> width * 0.5f })
+    LaunchedEffect(state) {
+        var crossed = false
+        snapshotFlow { state.progress to state.dismissDirection }
+            .collect { (progress, dir) ->
+                if (dir != SwipeToDismissBoxValue.Settled && progress >= 0.5f && !crossed) {
+                    crossed = true
+                    view.pulse(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                }
+                if (dir == SwipeToDismissBoxValue.Settled) crossed = false
+            }
+    }
     fun allowed(action: String): Boolean = when (action) {
         "off" -> false
         "done" -> allowComplete
@@ -244,21 +260,27 @@ internal fun SwipeCard(
             "open" -> open()
         }
     }
+    var acted by remember { mutableStateOf(false) }
     LaunchedEffect(state.currentValue) {
         when (state.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
-                if (allowed(startAction)) {
+                if (!acted && allowed(startAction) && state.progress >= 0.5f) {
+                    acted = true
                     view.pulse(HapticFeedbackConstants.CONFIRM)
                     act(startAction)
                 }
                 state.reset()
             }
             SwipeToDismissBoxValue.EndToStart -> {
-                if (allowed(endAction)) {
+                if (!acted && allowed(endAction) && state.progress >= 0.5f) {
+                    acted = true
                     view.pulse()
                     act(endAction)
                 }
                 state.reset()
+            }
+            SwipeToDismissBoxValue.Settled -> {
+                acted = false
             }
             else -> Unit
         }

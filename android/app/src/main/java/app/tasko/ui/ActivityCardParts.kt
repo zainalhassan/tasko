@@ -159,9 +159,14 @@ internal fun InlineTaskDetails(task: TaskItem, colors: TaskoColors, tone: Color,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SubtaskSwipeDelete(colors: TaskoColors, enabled: Boolean, modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState(positionalThreshold = { width -> width * 0.45f })
+    val state = rememberSwipeToDismissBoxState(positionalThreshold = { width -> width * 0.5f })
     val delete by rememberUpdatedState(onDelete)
     val view = LocalView.current
+    LaunchedEffect(state.targetValue) {
+        if (state.targetValue != SwipeToDismissBoxValue.Settled) {
+            view.pulse(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
     LaunchedEffect(state.currentValue) {
         if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
             view.pulse(android.view.HapticFeedbackConstants.CONFIRM)
@@ -194,7 +199,7 @@ private fun SubtaskEntry(value: String, onChange: (String) -> Unit, label: Strin
             .clip(shape).background(Brush.horizontalGradient(listOf(
                 androidx.compose.ui.graphics.lerp(colors.card, tone, 0.12f),
                 androidx.compose.ui.graphics.lerp(colors.card, tone, 0.03f),
-            ))).border(1.dp, tone.copy(alpha = 0.24f), shape)
+            ))).clip(shape)
             .clickable(role = Role.Button, onClickLabel = label) {
                 host(InlineTypingSession(parentTitle, label, action, value,
                     { latestChange.value(it) }, { latestSubmit.value(it) }))
