@@ -109,7 +109,7 @@ internal fun HabitPartnerAvatars(habit: HabitItem, colors: TaskoColors) {
         }
         if (remaining > 0) {
             Box(Modifier.size(24.dp).background(colors.sunken, CircleShape).border(1.dp, colors.line, CircleShape), contentAlignment = Alignment.Center) {
-                Text("+$remaining", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1)
+                Text("+$remaining", color = colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1)
             }
         }
     }
@@ -132,8 +132,8 @@ internal fun SharedCompletionPanel(
     val summary = if (progress.mode == "anyone" && progress.done) "Group done · ${progress.countLabel}" else progress.countLabel
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).paper(colors).padding(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Shared progress", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text(summary, color = accent, fontFamily = Plex, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("Shared progress", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(summary, color = accent, fontFamily = TaskoFont, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
         Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp).clip(CircleShape).background(colors.line)) {
             val progressFraction = if (progress.mode == "anyone") {
@@ -141,11 +141,11 @@ internal fun SharedCompletionPanel(
             } else progress.checkedCount.toFloat() / progress.knownCount
             Box(Modifier.fillMaxWidth(progressFraction).height(4.dp).clip(CircleShape).background(accent))
         }
-        Text(progress.rule, color = colors.muted, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Text(progress.rule, color = colors.muted, fontFamily = TaskoFont, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         Text(
             if (expanded) "Hide people" else "Show people (${people.size + 1})",
             color = accent,
-            fontFamily = Plex,
+            fontFamily = TaskoFont,
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp,
             modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
@@ -172,7 +172,7 @@ internal fun SharedCompletionPanel(
                 Text(
                     "Show ${minOf(8, people.size - limit)} more",
                     color = accent,
-                    fontFamily = Plex,
+                    fontFamily = TaskoFont,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable { limit += 8 }.padding(vertical = 8.dp),
                 )
@@ -189,17 +189,17 @@ private fun CheckPerson(
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CheckAvatar(name, done, accent, colors, habitId, photoPartnerId)
         Column(Modifier.weight(1f)) {
-            Text(name, color = colors.ink, fontFamily = Plex, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail != null) Text(detail, color = colors.muted, fontFamily = Plex, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, color = colors.ink, fontFamily = TaskoFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) Text(detail, color = colors.muted, fontFamily = TaskoFont, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val status = when (done) {
             true -> "Checked"
             false -> "Pending"
             null -> "Unknown"
         }
-        Text(status, color = if (done == true) accent else colors.muted, fontFamily = Plex, fontSize = 12.sp)
+        Text(status, color = if (done == true) accent else colors.muted, fontFamily = TaskoFont, fontSize = 12.sp)
         if (onRemove != null) {
-            Text("Remove", color = colors.danger, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onRemove).padding(vertical = 6.dp))
+            Text("Remove", color = colors.danger, fontFamily = TaskoFont, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onRemove).padding(vertical = 6.dp))
         }
     }
 }
@@ -235,7 +235,7 @@ private fun CheckAvatar(
             contentAlignment = Alignment.Center,
         ) {
             if (photo == null) {
-                Text(letter, color = if (done == true) accent else colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
+                Text(letter, color = if (done == true) accent else colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
             } else {
                 val grayscale = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
                 Image(
@@ -259,6 +259,6 @@ internal fun TaskPartnerAvatars(task: TaskItem, colors: TaskoColors) {
     if (task.partners.isEmpty()) return
     Row(Modifier.padding(start = 8.dp).clearAndSetSemantics { contentDescription = task.partners.joinToString(". ") { "${it.name}: ${if (it.doneToday) "checked in" else "pending"}" } }, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         task.partners.take(2).forEach { person -> CheckAvatar(person.name, person.doneToday, colors.accent, colors) }
-        if (task.partners.size > 2) Text("+${task.partners.size - 2}", color = colors.muted, fontFamily = Plex, fontSize = 10.sp)
+        if (task.partners.size > 2) Text("+${task.partners.size - 2}", color = colors.muted, fontFamily = TaskoFont, fontSize = 10.sp)
     }
 }

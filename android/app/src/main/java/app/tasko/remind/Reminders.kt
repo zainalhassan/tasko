@@ -131,10 +131,27 @@ object ReminderScheduler {
         }
     }
 
-    fun publish(context: Context, tasks: List<TaskItem>, habits: List<HabitItem>) {
+    // UI snapshots may arrive while a widget or receiver is publishing synchronously.
+    // Assign order at submission, so queued work cannot replace a newer cache.
+    private val publication = java.util.concurrent.atomic.AtomicLong()
+    private var applied = 0L // guarded by gate
+    private val publisher = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    internal fun publishFromUi(context: Context, tasks: List<TaskItem>, habits: List<HabitItem>) {
         val app = context.applicationContext
+        val revision = publication.incrementAndGet()
+        publisher.execute { publishSnapshot(app, tasks, habits, revision) }
+    }
+
+    fun publish(context: Context, tasks: List<TaskItem>, habits: List<HabitItem>) {
+        publishSnapshot(context.applicationContext, tasks, habits, publication.incrementAndGet())
+    }
+
+    private fun publishSnapshot(app: Context, tasks: List<TaskItem>, habits: List<HabitItem>, revision: Long) {
         try {
             synchronized(gate) {
+                if (revision <= applied) return
+                applied = revision
                 writeCache(app, tasks, habits)
                 pruneSnoozes(app, tasks, habits)
                 silence(app, tasks, habits)

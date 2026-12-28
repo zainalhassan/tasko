@@ -1,6 +1,12 @@
 package app.tasko.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -66,23 +72,40 @@ internal fun ProjectsHome(
     val milestone = milestones.find { it.id == target }
     var message by remember(selectedId) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val reduce = prefersReducedMotion()
     val scroll = key(selectedId) { rememberScrollState() }
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 8.dp)) {
         if (selected == null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Your projects", modifier = Modifier.weight(1f), color = colors.ink, fontFamily = Display, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = onAddProject) { Text("Add project", color = colors.accent) }
-            }
-            Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(14.dp)) {
-                if (projects.isEmpty()) Text("No projects yet", color = colors.muted)
-                projects.forEach { project ->
-                    Column(Modifier.fillMaxWidth().clickable { onSelect(project.id) }.padding(vertical = 10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(groupIcon(project.icon).mark, null, tint = parseHex(project.color), modifier = Modifier.size(22.dp))
-                            Text(project.name, Modifier.padding(start = 10.dp), color = colors.ink, fontWeight = FontWeight.SemiBold)
+            if (projects.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(GroupMark, null, tint = colors.accent, modifier = Modifier.size(36.dp))
+                    Text("No projects yet", color = colors.ink, style = TaskoTypography.titleMedium,
+                        modifier = Modifier.padding(top = 12.dp))
+                    TextButton(onClick = onAddProject) { Text("Add project", color = colors.accent) }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().paper(colors, radius = TaskoSize.rowCorner)) {
+                    projects.forEachIndexed { index, project ->
+                        key(project.id) {
+                            val tint = parseHex(project.color)
+                            Row(
+                                Modifier.fillMaxWidth().rowRule(index < projects.lastIndex, colors)
+                                    .clickable(role = Role.Button) { onSelect(project.id) }
+                                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(groupIcon(project.icon).mark, null, tint = lerp(tint, colors.ink, .18f),
+                                    modifier = Modifier.size(32.dp).background(tint.copy(alpha = .12f),
+                                        RoundedCornerShape(10.dp)).padding(6.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(project.name, color = colors.ink, style = TaskoTypography.titleMedium)
+                                    if (!project.mine) Text("Shared with you", color = colors.muted, style = TaskoTypography.bodySmall)
+                                    ProjectProgress(byProject[project.id].orEmpty(), colors, tint)
+                                }
+                                DisclosureArrow(false, colors, Modifier)
+                            }
                         }
-                        if (!project.mine) Text("Shared with you", color = colors.muted, fontSize = 13.sp)
-                        ProjectProgress(byProject[project.id].orEmpty(), colors)
                     }
                 }
             }
@@ -92,17 +115,17 @@ internal fun ProjectsHome(
             val active = milestones.find { it.id == milestoneId }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(selected.name, Modifier.weight(1f), color = colors.ink,
-                    fontFamily = Display, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                    style = TaskoTypography.headlineMedium)
                 if (selected.mine) Actions(selected.name, "project", colors, { editor = "project" }, { editor = "removeProject" })
             }
-            ProjectProgress(all, colors)
+            ProjectProgress(all, colors, parseHex(selected.color))
             SectionTitle("Milestones", "Add milestone", colors, selected.mine) { target = null; editor = "new" }
             val list = key(selected.id) { rememberLazyListState() }
             LaunchedEffect(milestoneId, milestones.map { it.id }) {
                 val index = milestones.indexOfFirst { it.id == milestoneId }
                 if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
             }
-            Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(6.dp)) {
+            if (milestones.isNotEmpty()) Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(6.dp)) {
                 LazyColumn(Modifier.heightIn(max = 220.dp), state = list) {
                     items(milestones, key = { it.id }) { item ->
                         val status = when {
@@ -122,16 +145,23 @@ internal fun ProjectsHome(
                     if (selected.mine && milestones.isNotEmpty()) Spacer(Modifier.width(48.dp))
                 }
             }
-            Text(active?.name ?: "Unassigned tasks", color = colors.ink, fontWeight = FontWeight.SemiBold,
+            Text(active?.name ?: if (milestones.isEmpty()) "Tasks" else "Unassigned tasks", color = colors.ink, style = TaskoTypography.titleMedium,
                 modifier = Modifier.padding(top = 20.dp, bottom = 10.dp))
             val visible = groups[milestoneId].orEmpty()
-            val (finished, pending) = visible.partition { it.isFinished() }
+            val finishing = remember(selected.id, milestoneId) { FinishingRows() }
+            fun check(task: TaskItem) {
+                finishing.update(task.id, !task.checked && !reduce, scope)
+                onToggle(task)
+            }
+            val (finished, pending) = visible.partition { it.isFinished() && it.id !in finishing }
             if (pending.isNotEmpty() || visible.isEmpty()) {
-                Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(12.dp)) {
-                    if (visible.isEmpty()) Text("No tasks yet", color = colors.muted)
-                    pending.forEach { task -> key(task.id) {
+                Column(Modifier.fillMaxWidth().paper(colors, radius = TaskoSize.rowCorner)
+                    .animateContentSize(if (reduce) snap() else TaskoMotion.settle())) {
+                    if (visible.isEmpty()) Text("No tasks yet", color = colors.muted, modifier = Modifier.padding(16.dp))
+                    pending.forEachIndexed { index, task -> key(task.id) {
                         TaskCard(task, colors, showGroup = false, late = false, nested = true,
-                            onToggle = { onToggle(task) }, onOpen = { onOpenTask(task) })
+                            rowShape = RoundedCornerShape(0.dp), rowSeparator = index < pending.lastIndex,
+                            onToggle = { check(task) }, onOpen = { onOpenTask(task) })
                     } }
                 }
             }
@@ -196,21 +226,27 @@ private fun TaskItem.isFinished() = if (doneWhen == "each") checked else done
 private fun List<TaskItem>.completed() = count { it.wontDo || it.isFinished() }
 
 @Composable
-private fun ProjectProgress(tasks: List<TaskItem>, colors: TaskoColors) {
+private fun ProjectProgress(tasks: List<TaskItem>, colors: TaskoColors, tint: Color) {
     val done = tasks.completed()
     val fraction = done.toFloat() / tasks.size.coerceAtLeast(1)
-    Row(Modifier.padding(vertical = 6.dp)) {
-        Text("$done of ${tasks.size} tasks completed", Modifier.weight(1f), color = colors.muted, fontSize = 14.sp)
-        Text("${(fraction * 100).roundToInt()}%", color = colors.ink, fontWeight = FontWeight.Medium)
+    val progress = animateFloatAsState(fraction,
+        if (prefersReducedMotion()) snap() else TaskoMotion.settle(), label = "Project progress")
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (tasks.isEmpty()) "No tasks yet" else "$done of ${tasks.size} complete",
+            Modifier.weight(1f), color = colors.muted, style = TaskoTypography.bodyMedium)
+        if (tasks.isNotEmpty()) Text("${(fraction * 100).roundToInt()}%",
+            color = if (done == tasks.size) colors.complete else colors.ink, style = TaskoTypography.labelLarge)
     }
-    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().height(6.dp),
-        color = colors.accent, trackColor = colors.sunken, drawStopIndicator = {})
+    if (tasks.isNotEmpty()) LinearProgressIndicator(
+        progress = { progress.value.coerceIn(0f, 1f) },
+        modifier = Modifier.fillMaxWidth().height(6.dp),
+        color = tint, trackColor = colors.sunken, gapSize = 0.dp, drawStopIndicator = {})
 }
 
 @Composable
 private fun SectionTitle(title: String, action: String, colors: TaskoColors, enabled: Boolean, click: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), color = colors.ink, fontWeight = FontWeight.SemiBold)
+        Text(title, Modifier.weight(1f).semantics { heading() }, color = colors.ink, style = TaskoTypography.titleMedium)
         if (enabled) TextButton(onClick = click) { Text(action, color = colors.accent) }
     }
 }
@@ -321,9 +357,9 @@ private fun NamedItemSheet(
                 }
             }
         }
-        Column(Modifier.fillMaxSize().background(colors.bg).navigationBarsPadding().imePadding()) {
-            CaptureHeader(heading, colors, dismiss, null, save.takeIf { name.isNotBlank() && !saving })
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        Column(Modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding().imePadding()) {
+            CaptureHeader(heading, colors, dismiss, null)
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = TaskoSize.gutter),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SentenceField(name, null, colors, colors.accent, nameLabel, focus) {
                     if (!saving) name = it.replace("\n", " ").take(if (withDate) 80 else 60)
@@ -335,10 +371,9 @@ private fun NamedItemSheet(
                 properties()
                 if (error.isNotBlank()) Text(error, color = colors.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            Button(onClick = save, enabled = name.isNotBlank() && !saving,
-                modifier = Modifier.fillMaxWidth().padding(20.dp).heightIn(min = 54.dp)) {
-                Text(if (saving) "Saving…" else if (initialName.isNotEmpty()) "Save changes" else heading.replaceFirst("New ", "Add "))
-            }
+            SheetSubmit(if (saving) "Saving…" else if (initialName.isNotEmpty()) "Save changes"
+                else heading.replaceFirst("New ", "Add "), colors, name.isNotBlank() && !saving, save)
+            Spacer(Modifier.height(10.dp))
         }
         if (picking) {
             val picker = rememberDatePickerState(initialSelectedDateMillis = date?.let {

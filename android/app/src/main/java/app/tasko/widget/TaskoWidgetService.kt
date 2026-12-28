@@ -142,7 +142,7 @@ class TaskoWidgetService : RemoteViewsService() {
                             .putExtra(WidgetClickReceiver.EXTRA_DONE, row.item.done),
                     )
                 }
-                is Row.Habit -> rowView(row.item.title, row.item.done, false, context.getColor(R.color.widget_habit), row.item.project, false, fraction = if (row.item.dailyTarget > 1) row.item.countToday.toFloat() / row.item.dailyTarget else null).apply {
+                is Row.Habit -> rowView(row.item.title, row.item.done, false, context.getColor(R.color.widget_habit), row.item.project, false, count = row.item.countToday, target = row.item.dailyTarget).apply {
                     setOnClickFillInIntent(
                         R.id.row_root,
                         Intent()
@@ -156,11 +156,19 @@ class TaskoWidgetService : RemoteViewsService() {
             }
         }
 
-        private fun rowView(title: String, done: Boolean, task: Boolean, tone: Int, meta: String, late: Boolean, steps: List<Boolean> = emptyList(), fraction: Float? = null): RemoteViews {
+        private fun rowView(title: String, done: Boolean, task: Boolean, tone: Int, meta: String, late: Boolean, steps: List<Boolean> = emptyList(), count: Int = 0, target: Int = 1): RemoteViews {
+            val fraction = if (target > 1) count.toFloat() / target else null
+            val status = when {
+                done -> "Completed"
+                target > 1 -> "$count of $target check-ins"
+                else -> "Open"
+            }
             val struck = SpannableString(title).apply {
                 if (task && done) setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             return RemoteViews(context.packageName, R.layout.tasko_widget_row).apply {
+                val details = if (steps.isEmpty()) "" else "${steps.count { it }} of ${steps.size} subtasks complete"
+                setContentDescription(R.id.row_root, listOf(title, status, details, meta).filter { it.isNotBlank() }.joinToString(", "))
                 setViewVisibility(R.id.row_progress, if (steps.isEmpty()) View.GONE else View.VISIBLE)
                 if (steps.isNotEmpty()) {
                     setImageViewBitmap(R.id.row_progress, progressRing(steps, tone))
@@ -184,7 +192,7 @@ class TaskoWidgetService : RemoteViewsService() {
                     paint.strokeWidth = 2f * density
                     canvas.drawOval(bounds, paint)
                     setImageViewBitmap(R.id.row_ring, bitmap)
-                    setContentDescription(R.id.row_ring, "1 of 2 check-ins")
+                    setContentDescription(R.id.row_ring, status)
                 }
                 setTextViewText(R.id.row_title, struck)
                 setTextColor(R.id.row_title, context.getColor(if (done) R.color.widget_muted else R.color.widget_ink))

@@ -31,9 +31,15 @@ The app listens on port 8787. For UI work, run `npm run dev` and `npm run dev:cl
 
 ## Android
 
-The Android project in `android/` is a normal Gradle app. The UI is native. It is not a web view.
+[Tasko 2.11.0 for Android](https://github.com/zainalhassan/tasko/releases/tag/v2.11.0) uses Kotlin and Jetpack Compose. It works with the existing server and web app.
 
-On first launch, enter the server address, for example `http://192.168.1.10:8787`. Tasko saves it on the device and uses it for the list and the home-screen widget. Cleartext HTTP is allowed so a local server works. Change the address later under Manage.
+Today groups tasks by project and shows progress for the day. Tap a circle to complete a task, or swipe until the action is ready and release. Drag back before lifting your finger to cancel. The last task due today earns a completion badge when no overdue tasks remain. Undo applies to the most recent check.
+
+Search opens a matching subtask in its parent editor. Upcoming shows the next 30 days. Timeline keeps task names visible as you scroll across dates. Habit history keeps today’s count available offline and offers Retry when earlier check-ins cannot load.
+
+See the [Android design guide](android/DESIGN.md), [sample screens](android/docs/design/SCREENS.md) and [verification notes](android/docs/design/ROADMAP.md).
+
+On first launch, enter the server address, for example `http://192.168.1.10:8787`. Tasko saves it on the device and uses it for the list and the home-screen widget. Cleartext HTTP is allowed so a local server works. To change the address, open Settings and select Server under Connection.
 
 ### Debug APK
 
@@ -43,7 +49,7 @@ Install Android SDK platform 35 and build-tools, set `ANDROID_HOME`, then:
 ./scripts/build-debug-apk.sh
 ```
 
-The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r` that file.
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. GitHub releases also include a debug APK. Use it for testing on a trusted device. The standard Android package is `app.tasko`. The separate design preview uses `app.tasko.preview` and its own data.
 
 ### Update the phone
 
@@ -53,7 +59,7 @@ Build and install in place without losing anything on the phone:
 ./scripts/update-phone.sh [host:port]
 ```
 
-It backs up the app's files and preferences to `backups/`, then runs `adb install -r`. An in-place install keeps the saved server address, the account token, and any queued offline changes as long as the package name and the debug signing key stay the same, which they do for every local build. Never run `adb uninstall` or clear the app's data to install a build; that is what erases it. Raise `versionCode` in `android/app/build.gradle.kts` for each new build, because Android refuses to install an older code over a newer one.
+The script backs up files and preferences to `backups/` before running `adb install -r`. Keep backups private. They can contain account tokens and unsynced changes. Android requires a matching package name and signing key for an in-place update. If the signature differs, keep the original installation and rebuild with its key. Uninstalling or clearing app data erases local changes.
 
 ### Subtasks and quick capture
 
@@ -61,15 +67,19 @@ New Android tasks default to **No date**. The Add sheet starts with the task nam
 
 Tap a task card to open its editor. Subtasks appear immediately below the task name, with completion controls, editable titles, a reorder handle and a remove action. Swipe down to dismiss the editor or use Android Back.
 
+### Navigation and settings
+
+Use the dock to switch between Projects, Tasks and Habits. Tap the calendar icon to expand the week into a month. The gear menu opens Upcoming, Timeline, Activity, Progress and Settings. Search looks through titles and notes. Sharing text to Tasko opens a draft.
+
+- **Profile and account** lets you sign in. To share a project or habit group, open **Projects** or **Habit groups** under Workspace, expand an item you own and enter the other person’s username.
+- **Swipe actions** lets you configure each direction. Setting a task aside puts it in the Won’t do section on its day. The equivalent action on a habit mutes that occurrence’s reminder.
+- **Notifications and reminders** includes Morning agenda, a daily summary based on the phone’s saved data.
+
+Open a project from the dock to manage its milestones. Deleting a milestone keeps its tasks in the project. When deleting a project or group, you can move its items to Inbox.
+
 ### Home-screen widget
 
-Add the **Today** widget. It is a real App Widget (`TaskoWidgetProvider`, a list service, and `WidgetClickReceiver`), medium by default (4×2) and resizable.
-
-**Upcoming**, **Timeline**, and **Activity** live under the top-right settings menu with Archived and Settings. The week strip can expand to a month calendar while the task and habit list stays visible below. The bottom dock switches between Tasks, Projects, and Habits with icons, showing a label on the active destination, plus a separate circular Add button. The header includes a segmented progress bar whose slices match each project's or habit group's color and size. Checkboxes use the project or group color. Settings → Manage projects and Settings → Manage habit groups are where you create, rename, choose icons and colours, reorder, share, and delete. The Projects tab is for browsing and tracking: each project shows a milestone track, and a project screen lists milestones with their tasks. Milestone create, rename, due date, reorder, and delete live on that project screen. Move up/down buttons work without dragging; deleting a project or group lets you keep items in Inbox; deleting a milestone leaves its tasks on the project. Settings → Reminders has a **Morning agenda** toggle and time, which posts one daily summary of today's tasks and habits from the copy on the phone. Reminder notifications offer Done, one Postpone, and Won't do (sets a task aside or mutes a habit’s reminder for that occurrence).
-
-Search sits next to the ⋮ menu and looks through task and habit titles and notes. Tasko also accepts Android's share and process-text actions, so sharing text from any app opens a new task with that text ready to edit. Swipe settings apply to tasks and habits; both directions can be Done, Won't do (Mute reminder on habits), Open, or Off. A task set aside waits under a "Won't do" section on its day, where a tap restores it.
-
-It shows open tasks due today, then overdue open tasks, then today's habits. A habit row calls `POST /api/habits/:id/done` for the phone's local date and then refreshes. Tapping a task opens Tasko. If the server address is missing, the widget says to set it in the app. The system also refreshes it about every 30 minutes, and the app refreshes it after you change data.
+Add the resizable **Today** widget and switch between Tasks and Habits. Tap a task to toggle completion or a habit to update its check-in count. The add button opens the corresponding editor. When the server is unavailable, the widget can show saved items with an offline notice.
 
 ## iPhone (PWA)
 

@@ -1,6 +1,10 @@
 package app.tasko.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -13,7 +17,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
@@ -55,18 +58,26 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
 internal object TaskoMotion {
+    const val CheckHold = 420L
+    const val Streak = 760
+    const val Ring = 480
     const val Feedback = 110
     const val Change = 200
     const val Enter = 280
     const val Exit = 180
     val Ease = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
-    fun <T> surface() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f)
-    fun <T> control() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 880f)
+    fun <T> press() = spring<T>(dampingRatio = .90f, stiffness = 1200f)
+    fun <T> release() = spring<T>(dampingRatio = .65f, stiffness = 650f)
+    fun <T> settle() = spring<T>(dampingRatio = .85f, stiffness = 450f)
+    fun <T> surface() = spring<T>(dampingRatio = .82f, stiffness = 380f)
+    fun <T> control() = press<T>()
+    fun <T> celebrate(speed: Int = 1) = spring<T>(dampingRatio = .55f, stiffness = 550f / (speed * speed))
+    fun <T> navigation() = spring<T>(dampingRatio = .95f, stiffness = 420f)
 
-    fun pageEnter(direction: Int) = slideInHorizontally(surface()) { direction * it / 16 } +
+    fun pageEnter(direction: Int) = slideInHorizontally(navigation()) { direction * it / 16 } +
         fadeIn(tween(Change, easing = Ease))
-    fun pageExit(direction: Int) = slideOutHorizontally(control()) { -direction * it / 24 } +
+    fun pageExit(direction: Int) = slideOutHorizontally(navigation()) { -direction * it / 24 } +
         fadeOut(tween(Feedback, easing = Ease))
     fun pageChange(forward: Boolean) = if (forward) pageEnter(1) togetherWith pageExit(1)
         else pageEnter(-1) togetherWith pageExit(-1)
@@ -127,7 +138,7 @@ internal fun CaptureReveal(open: Boolean, content: @Composable () -> Unit) {
 internal fun DisclosureArrow(open: Boolean, colors: TaskoColors, modifier: Modifier = Modifier) {
     val reduce = prefersReducedMotion()
     val rotation by animateFloatAsState(if (open) 90f else 0f, if (reduce) snap() else TaskoMotion.control(), label = "disclosure arrow")
-    Text("›", color = colors.faint, fontFamily = Plex, fontSize = 18.sp, modifier = modifier.rotate(rotation))
+    Text("›", color = colors.faint, fontFamily = TaskoFont, fontSize = 18.sp, modifier = modifier.rotate(rotation))
 }
 
 @Composable
@@ -157,10 +168,34 @@ internal fun AnimatedMenu(open: Boolean, alignEnd: Boolean = false, onDismiss: (
 @Composable
 internal fun AnimatedPage(open: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
     val reduce = prefersReducedMotion()
-    BackHandler(enabled = open, onBack = onClose)
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var edge by remember { mutableStateOf(1f) }
+    LaunchedEffect(open) { if (open) progress.snapTo(0f) }
+    PredictiveBackHandler(enabled = open) { events ->
+        try {
+            events.collect { event ->
+                if (!reduce) {
+                    edge = if (event.swipeEdge == androidx.activity.BackEventCompat.EDGE_RIGHT) -1f else 1f
+                    progress.snapTo(event.progress.coerceIn(0f, 1f))
+                }
+            }
+            onClose()
+        } catch (cancelled: CancellationException) {
+            scope.launch { progress.animateTo(0f, TaskoMotion.settle()) }
+            throw cancelled
+        }
+    }
     AnimatedVisibility(
         visible = open,
-        modifier = Modifier.fillMaxSize().ignoreInputWhileClosing(open),
+        modifier = Modifier.fillMaxSize().ignoreInputWhileClosing(open).graphicsLayer {
+            val fraction = if (reduce) 0f else progress.value
+            translationX = edge * size.width * .10f * fraction
+            scaleX = 1f - .055f * fraction
+            scaleY = scaleX
+            if (fraction > 0f) shape = RoundedCornerShape(24.dp * fraction)
+            clip = fraction > 0f
+        },
         enter = if (reduce) fadeIn(snap()) else TaskoMotion.pageEnter(1),
         exit = if (reduce) fadeOut(snap()) else TaskoMotion.pageExit(-1),
     ) { content() }
@@ -198,13 +233,23 @@ internal fun <T : Any> AnimatedSheet(
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.12f),
         containerColor = colors.surface,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = RoundedCornerShape(topStart = TaskoSize.sheetCorner, topEnd = TaskoSize.sheetCorner),
         dragHandle = {
             Box(Modifier.fillMaxWidth().background(colors.surface), contentAlignment = Alignment.Center) {
                 BottomSheetDefaults.DragHandle(color = colors.ink.copy(alpha = 0.28f), width = 36.dp, height = 4.dp)
             }
         },
     ) {
+        // The modal owns a separate window and cannot inherit the activity's icon contrast.
+        val sheetView = androidx.compose.ui.platform.LocalView.current
+        SideEffect {
+            val window = (sheetView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                ?: return@SideEffect
+            androidx.core.view.WindowCompat.getInsetsController(window, sheetView).apply {
+                isAppearanceLightStatusBars = colors.ink.red < .5f
+                isAppearanceLightNavigationBars = colors.ink.red < .5f
+            }
+        }
         val focus = LocalFocusManager.current
         LaunchedEffect(item != null) {
             if (item == null) focus.clearFocus(force = true)

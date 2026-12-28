@@ -1,35 +1,31 @@
 package app.tasko.ui
 
 import android.os.Build
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -37,9 +33,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
 private val lastPulse = java.util.WeakHashMap<View, Long>()
@@ -208,13 +202,10 @@ internal data class SwipeConfig(
 
 internal val LocalSwipes = staticCompositionLocalOf { SwipeConfig() }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SwipeCard(
     done: Boolean,
     canComplete: Boolean,
-    tone: Color,
-    onTone: Color,
     colors: TaskoColors,
     nested: Boolean,
     gesturesEnabled: Boolean = true,
@@ -228,88 +219,110 @@ internal fun SwipeCard(
     val config = LocalSwipes.current
     val startAction = config.start
     val endAction = config.end
-    val complete by rememberUpdatedState(onComplete)
-    val open by rememberUpdatedState(onOpen)
-    val wont by rememberUpdatedState(onWontDo ?: {})
-    val allowComplete by rememberUpdatedState(canComplete)
-    val canAside = onWontDo != null
     val view = LocalView.current
-    val state = rememberSwipeToDismissBoxState(positionalThreshold = { width -> width * 0.5f })
-    LaunchedEffect(state) {
-        var crossed = false
-        snapshotFlow { state.progress to state.dismissDirection }
-            .collect { (progress, dir) ->
-                if (dir != SwipeToDismissBoxValue.Settled && progress >= 0.5f && !crossed) {
-                    crossed = true
-                    view.pulse(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                }
-                if (dir == SwipeToDismissBoxValue.Settled) crossed = false
-            }
-    }
-    fun allowed(action: String): Boolean = when (action) {
-        "off" -> false
-        "done" -> allowComplete
-        "wontdo" -> canAside
-        "open" -> true
-        else -> false
-    }
-    fun act(action: String) {
+    val reduce = prefersReducedMotion()
+    val scope = rememberCoroutineScope()
+    val startEnabled = gesturesEnabled && actionEnabled(startAction, canComplete, onWontDo != null)
+    val endEnabled = gesturesEnabled && actionEnabled(endAction, canComplete, onWontDo != null)
+    val perform by rememberUpdatedState<(String) -> Unit> { action ->
         when (action) {
-            "done" -> if (allowComplete) complete()
-            "wontdo" -> if (canAside) wont()
-            "open" -> open()
+            "done" -> if (canComplete) onComplete()
+            "open" -> onOpen()
+            "wontdo" -> onWontDo?.invoke()
         }
     }
-    var acted by remember { mutableStateOf(false) }
-    LaunchedEffect(state.currentValue) {
-        when (state.currentValue) {
-            SwipeToDismissBoxValue.StartToEnd -> {
-                if (!acted && allowed(startAction) && state.progress >= 0.5f) {
-                    acted = true
+    var displacement by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf<Job?>(null) }
+    var armed by remember { mutableStateOf(false) }
+    var direction by remember { mutableStateOf(0) }
+    val shape = rowShape ?: RoundedCornerShape(if (nested) 0.dp else TaskoSize.rowCorner)
+    val drag = Modifier.pointerInput(startEnabled, endEnabled, startAction, endAction, reduce) {
+        if (!startEnabled && !endEnabled) return@pointerInput
+        try {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val travel = SwipeTravel(size.width.toFloat(), density)
+                val slop = viewConfiguration.touchSlop
+                var locked = false
+                var distance = 0f
+                var cancelled = true
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.isConsumed || event.changes.size != 1) break
+                    if (!change.pressed) {
+                        cancelled = false
+                        break
+                    }
+                    val movement = change.position - down.position
+                    if (!locked) {
+                        if (abs(movement.y) > slop && abs(movement.y) >= abs(movement.x)) break
+                        if (abs(movement.x) <= slop) continue
+                        if (if (movement.x > 0) !startEnabled else !endEnabled) break
+                        settling?.cancel()
+                        locked = true
+                    }
+                    change.consume()
+                    distance = when {
+                        !startEnabled -> movement.x.coerceAtMost(0f)
+                        !endEnabled -> movement.x.coerceAtLeast(0f)
+                        else -> movement.x
+                    }
+                    direction = distance.compareTo(0f)
+                    displacement = travel.offset(distance)
+                    val ready = travel.armed(distance)
+                    if (ready && !armed) view.pulse(HapticFeedbackConstants.CLOCK_TICK)
+                    armed = ready
+                }
+                if (!locked) return@awaitEachGesture
+                val result = travel.release(distance, cancelled)
+                armed = false
+                if (result != 0) {
                     view.pulse(HapticFeedbackConstants.CONFIRM)
-                    act(startAction)
+                    perform(if (result > 0) startAction else endAction)
                 }
-                state.reset()
-            }
-            SwipeToDismissBoxValue.EndToStart -> {
-                if (!acted && allowed(endAction) && state.progress >= 0.5f) {
-                    acted = true
-                    view.pulse()
-                    act(endAction)
+                settling = scope.launch {
+                    if (!reduce) animate(displacement, 0f, animationSpec = TaskoMotion.settle()) { value, _ ->
+                        displacement = value
+                    }
+                    displacement = 0f
+                    direction = 0
                 }
-                state.reset()
             }
-            SwipeToDismissBoxValue.Settled -> {
-                acted = false
-            }
-            else -> Unit
+        } finally {
+            settling?.cancel()
+            displacement = 0f
+            direction = 0
+            armed = false
         }
     }
-    fun label(action: String): String = when (action) {
-        "wontdo" -> asideLabel
-        "open" -> "Open"
-        "done" -> if (done) "Undo" else "Done"
-        else -> ""
-    }
-    val resting = state.targetValue == SwipeToDismissBoxValue.Settled && state.currentValue == SwipeToDismissBoxValue.Settled
-    val shape = rowShape ?: RoundedCornerShape(if (nested) 0.dp else 18.dp)
-    SwipeToDismissBox(
-        state = state,
-        enableDismissFromStartToEnd = gesturesEnabled && allowed(startAction),
-        enableDismissFromEndToStart = gesturesEnabled && allowed(endAction),
-        gesturesEnabled = gesturesEnabled,
-        backgroundContent = {
-            Row(
-                Modifier.fillMaxSize().clip(shape).background(if (resting) Color.Transparent else colors.sunken).padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!resting && startAction != "off") Text(label(startAction), color = tone, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                if (!resting && endAction != "off") Text(label(endAction), color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+    Box(Modifier.fillMaxWidth().clip(shape).then(drag)) {
+        if (direction != 0) {
+            val action = if (direction > 0) startAction else endAction
+            val label = when (action) {
+                "wontdo" -> asideLabel
+                "open" -> "Open"
+                else -> if (done) "Undo" else "Done"
             }
-        },
-        modifier = if (nested) Modifier else Modifier.clip(shape),
-    ) {
-        content()
+            val tint = when (action) {
+                "wontdo" -> colors.danger
+                "done" -> if (done) colors.accent else colors.complete
+                else -> colors.accent
+            }
+            Box(Modifier.matchParentSize().background(if (armed) tint else colors.sunken)
+                .padding(horizontal = 14.dp).clearAndSetSemantics {},
+                contentAlignment = if (direction > 0) androidx.compose.ui.AbsoluteAlignment.CenterLeft
+                    else androidx.compose.ui.AbsoluteAlignment.CenterRight) {
+                Text(label, color = if (armed) onPaint(tint) else colors.ink, style = TaskoTypography.labelLarge)
+            }
+        }
+        Box(Modifier.fillMaxWidth().graphicsLayer { translationX = displacement }) { content() }
     }
+}
+
+private fun actionEnabled(action: String, complete: Boolean, aside: Boolean) = when (action) {
+    "done" -> complete
+    "wontdo" -> aside
+    "open" -> true
+    else -> false
 }

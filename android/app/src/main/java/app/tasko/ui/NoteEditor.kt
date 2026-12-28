@@ -82,7 +82,7 @@ internal fun NoteEditor(
             Modifier.fillMaxWidth().padding(top = 12.dp).paper(colors).clickable { open = true; wantFocus = true }.padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Add a note", color = colors.faint, fontFamily = Plex, fontSize = 16.sp)
+            Text("Add a note", color = colors.faint, fontFamily = TaskoFont, fontSize = 16.sp)
         }
         return
     }
@@ -93,14 +93,14 @@ internal fun NoteEditor(
             BasicTextField(
                 text,
                 onChange,
-                textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp),
+                textStyle = TextStyle(color = colors.ink, fontFamily = TaskoFont, fontSize = 16.sp, lineHeight = 22.sp),
                 cursorBrush = SolidColor(tone),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 minLines = 3,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focusChanged(it.isFocused) }.padding(horizontal = 14.dp, vertical = 10.dp),
                 decorationBox = { inner ->
                     Box {
-                        if (text.isEmpty()) Text("Add a note", color = colors.faint, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp)
+                        if (text.isEmpty()) Text("Add a note", color = colors.faint, fontFamily = TaskoFont, fontSize = 16.sp, lineHeight = 22.sp)
                         inner()
                     }
                 },
@@ -141,13 +141,13 @@ private fun RichNote(
     BasicRichTextEditor(
         state = state,
         modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { onFocus(it.isFocused) }.padding(horizontal = 14.dp, vertical = 10.dp),
-        textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp),
+        textStyle = TextStyle(color = colors.ink, fontFamily = TaskoFont, fontSize = 16.sp, lineHeight = 22.sp),
         minLines = 3,
         cursorBrush = SolidColor(tone),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         decorationBox = { inner ->
             Box {
-                if (state.annotatedString.text.isEmpty()) Text("Add a note", color = colors.faint, fontFamily = Plex, fontSize = 16.sp, lineHeight = 22.sp)
+                if (state.annotatedString.text.isEmpty()) Text("Add a note", color = colors.faint, fontFamily = TaskoFont, fontSize = 16.sp, lineHeight = 22.sp)
                 inner()
             }
         },

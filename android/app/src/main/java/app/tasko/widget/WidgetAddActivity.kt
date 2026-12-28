@@ -44,7 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import app.tasko.ui.DarkColors
 import app.tasko.ui.Display
 import app.tasko.ui.LightColors
-import app.tasko.ui.Plex
+import app.tasko.ui.TaskoFont
 import app.tasko.ui.usesDarkTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -101,15 +101,15 @@ class WidgetAddActivity : ComponentActivity() {
                     val time = remindLabel(parsed.remindAt, parsed.remindEarly)
                     if (parsed.heardDate || time != null) {
                         Text(listOfNotNull(if (habit) null else parsed.dueOn ?: Api.deviceToday(), time).joinToString(" · "),
-                            color = colors.accent, fontFamily = Plex, fontSize = 13.sp,
+                            color = colors.accent, fontFamily = TaskoFont, fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 8.dp))
                     }
-                    if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                    if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = TaskoFont, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                     Spacer(Modifier.height(16.dp))
                     Text(
                         if (saving) "Saving…" else if (habit) "Add habit" else "Add task",
                         color = if (parsed.title.isBlank() || saving) colors.muted else onTone,
-                        fontFamily = Plex,
+                        fontFamily = TaskoFont,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (parsed.title.isBlank() || saving) colors.sunken else tone).clickable(enabled = parsed.title.isNotBlank() && !saving) { save() }.padding(vertical = 14.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,

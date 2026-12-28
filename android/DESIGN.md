@@ -1,11 +1,15 @@
-# Tasko Android
+# Tasko for Android
 
-The shared [Tasko design system](../DESIGN.md) defines the visual direction. The native implementation uses Compose and Android-appropriate safe areas, accessibility semantics, haptics and animation preferences.
+Today should be easy to scan at breakfast and satisfying to clear at night. Borrow the quiet hierarchy of Things 3 and the quick scheduling of TickTick. Give Tasko its own rhythm through a drawn check, a spring release and a single tactile confirmation.
 
-The daily board has a neutral header with date, search and settings. Its calendar and 15dp segmented flat progress track with project- or group-colored fills and an adjacent completion count precede the left-aligned project or group filter and right-aligned Anytime and grouping toggles. A floating dock sits at the bottom over a fading edge, with Tasks, Projects, and Habits as icons, a label on the active destination, and a separate 56dp circular capture button. Its long-press project or group placement is preserved. Projects is its own screen, not a date-board mode: a compact list and a milestone-first project detail.
+This is the Android visual reference. It supersedes the shelf experiments, REDESIGN.md and the Android styling in the shared design brief. [Product behaviour](../PRODUCT.md) remains authoritative.
 
-Task and habit cards use charcoal surfaces in Dark and neutral panels in Light. DM Sans is bundled in the native app and used in the widget. Tapping a task summary opens the edit sheet, which shows its editable subtasks directly below the task title. Capture opens with a title and subtask editor, followed by horizontally reachable icon controls. Keep the week breakdown in habit details.
+## Reading order
 
-Quick add parses natural-language scheduling and displays the inferred date/time. Preserve queued offline changes and stable record identities, including milestone writes. Keep settings, projects, habit groups, progress, collaboration, dialogs and account surfaces on the shared type and color roles. System, Light and Dark appearance options retain their existing behavior.
+1. [Foundations](docs/design/FOUNDATIONS.md) and [components](docs/design/COMPONENTS.md) define the vocabulary.
+2. [Motion](docs/design/MOTION.md) and [interactions](docs/design/INTERACTIONS.md) describe how it feels.
+3. [Screens](docs/design/SCREENS.md) describes where each pattern belongs.
+4. [Accessibility](docs/design/ACCESSIBILITY.md) and [quality](docs/design/QUALITY.md) describe how to check it.
+5. [Roadmap](docs/design/ROADMAP.md) separates shipped work from open checks.
 
-Capture sheets use a single native slide transition and one keyboard-inset owner. Their handle and content share the same surface color, and dismissal uses swipe, outside tap or system Back.
+Use contrast and space to establish hierarchy. Keep repeated rows quiet. Save the most expressive movement for a decision the person made. An update from another device should quietly settle into place.

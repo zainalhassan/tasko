@@ -1,5 +1,13 @@
 package app.tasko.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.*
+
 import android.app.Activity
 import android.app.Application
 import app.tasko.MainActivity
@@ -223,6 +231,7 @@ fun TaskoApp() {
 private fun ServerScreen(model: TaskoModel, colors: TaskoColors) {
     val context = LocalContext.current
     var value by remember { mutableStateOf(Prefs.baseUrl(context)) }
+    var connecting by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     Column(
@@ -231,21 +240,26 @@ private fun ServerScreen(model: TaskoModel, colors: TaskoColors) {
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Tasko", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 28.sp)
+        Text("Connect to Tasko", color = colors.ink, style = TaskoTypography.headlineLarge, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(12.dp))
-        Text("Enter the server address on your network.", color = colors.muted, fontFamily = Plex, fontSize = 16.sp)
+        Text("Enter the server address on your network.", color = colors.muted, fontFamily = TaskoFont, fontSize = 16.sp)
         Spacer(Modifier.height(20.dp))
         Field(value, { value = it }, "http://192.168.1.10:8787", colors, KeyboardType.Uri)
         if (message.isNotBlank()) {
             Spacer(Modifier.height(12.dp))
-            Text(message, color = colors.danger, fontFamily = Plex)
+            Text(message, color = colors.danger, fontFamily = TaskoFont)
         }
         Spacer(Modifier.height(16.dp))
-        PrimaryButton("Continue", colors) {
-            scope.launch { message = model.saveServer(value).orEmpty() }
+        PrimaryButton(if (connecting) "Connecting…" else "Connect", colors, enabled = !connecting && value.isNotBlank()) {
+            connecting = true
+            scope.launch {
+                message = model.saveServer(value).orEmpty()
+                connecting = false
+            }
         }
     }
 }
@@ -257,7 +271,7 @@ private fun Onboarding(
     onNamed: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    var step by remember { mutableStateOf(0) }
+    var step by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var name by remember { mutableStateOf("") }
     var making by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
@@ -271,71 +285,87 @@ private fun Onboarding(
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Column(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(24.dp),
-    ) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        Spacer(Modifier.height(20.dp))
-        Text("TASKO", color = colors.accent, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
-        Spacer(Modifier.height(10.dp))
-        when (step) {
-            0 -> {
-                Text("Plan the day. Finish it.", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp)
-                Spacer(Modifier.height(12.dp))
-                Text("Tasks and habits, with the day in front of you.", color = colors.muted, fontFamily = Plex, fontSize = 17.sp)
+    val reduce = prefersReducedMotion()
+    var registered by remember { mutableStateOf(false) }
+    fun previous() {
+        if (busy || registered) return
+        message = ""
+        if (making && step == 2) making = false else step = (step - 1).coerceAtLeast(0)
+    }
+    BackHandler(enabled = step > 0 && !registered) { previous() }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (step > 0 && !registered) TextButton(onClick = ::previous, enabled = !busy) { Text("‹  Back") }
+            else Text("Tasko", color = colors.accent, style = TaskoTypography.titleMedium)
+            Spacer(Modifier.weight(1f))
+            Text("${step + 1} of 4", color = colors.muted, style = TaskoTypography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            repeat(4) { index ->
+                Box(Modifier.weight(1f).height(4.dp).background(if (index <= step) colors.accent else colors.line, CircleShape))
             }
-            1 -> {
-                Text("What should we call you?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp)
-                Spacer(Modifier.height(12.dp))
-                Text("This is how your day says hello.", color = colors.muted, fontFamily = Plex, fontSize = 17.sp)
-                Spacer(Modifier.height(22.dp))
-                Field(name, { name = it }, "Your name", colors)
-            }
-            2 -> {
-                Text(if (making) "Create an account" else "An account, or just you?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    if (making) "Collaboration needs this account. Skip if you want Tasko only on this phone." else "Skip and Tasko stays on this phone. An account is what collaboration needs.",
-                    color = colors.muted,
-                    fontFamily = Plex,
-                    fontSize = 17.sp,
-                )
-                if (making) {
-                    Spacer(Modifier.height(22.dp))
-                    Field(username, { username = it }, "Username", colors)
-                    Spacer(Modifier.height(10.dp))
-                    Field(email, { email = it }, "Email", colors, KeyboardType.Email)
-                    Spacer(Modifier.height(10.dp))
-                    Field(password, { password = it }, "Password", colors, secret = true)
-                    Spacer(Modifier.height(10.dp))
-                    Field(confirm, { confirm = it }, "Repeat password", colors, secret = true)
-                    Spacer(Modifier.height(10.dp))
-                    Field(displayName, { displayName = it }, "Display name, optional", colors)
-                    Spacer(Modifier.height(14.dp))
-                    AvatarPick(colors, avatar, displayName.ifBlank { username }) { avatar = it }
+        }
+        AnimatedContent(step, modifier = Modifier.weight(1f), transitionSpec = {
+            if (reduce) EnterTransition.None togetherWith ExitTransition.None else TaskoMotion.pageChange(targetState > initialState)
+        }, label = "Setup step") { page ->
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 28.dp)) {
+                when (page) {
+                    0 -> WelcomeCheck(colors)
+                    1 -> {
+                        Text("What’s your name?", color = colors.ink, style = TaskoTypography.headlineLarge, modifier = Modifier.semantics { heading() })
+                        Spacer(Modifier.height(12.dp))
+                        Text("You can change this name in Settings.", color = colors.muted, fontFamily = TaskoFont, fontSize = 17.sp)
+                        Spacer(Modifier.height(22.dp))
+                        Field(name, { name = it }, "Your name", colors)
+                    }
+                    2 -> {
+                        Text(if (making) "Create an account" else "Work together?", color = colors.ink, style = TaskoTypography.headlineLarge, modifier = Modifier.semantics { heading() })
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            if (making) "Use this account to share projects and habits." else "Create an account to share projects and habits. You can also set one up later in Settings.",
+                            color = colors.muted,
+                            fontFamily = TaskoFont,
+                            fontSize = 17.sp,
+                        )
+                        if (making) {
+                            Spacer(Modifier.height(22.dp))
+                            Field(username, { username = it }, "Username", colors)
+                            Spacer(Modifier.height(10.dp))
+                            Field(email, { email = it }, "Email", colors, KeyboardType.Email)
+                            Spacer(Modifier.height(10.dp))
+                            Field(password, { password = it }, "Password", colors, secret = true)
+                            Spacer(Modifier.height(10.dp))
+                            Field(confirm, { confirm = it }, "Repeat password", colors, secret = true)
+                            Spacer(Modifier.height(10.dp))
+                            Field(displayName, { displayName = it }, "Display name, optional", colors)
+                            Spacer(Modifier.height(14.dp))
+                            AvatarPick(colors, avatar, displayName.ifBlank { username }) { avatar = it }
+                        }
+                    }
+                    else -> {
+                        Text("Choose your projects", color = colors.ink, style = TaskoTypography.headlineLarge, modifier = Modifier.semantics { heading() })
+                        Spacer(Modifier.height(12.dp))
+                        Text("Start with these projects or leave both unchecked to use just your Inbox.", color = colors.muted, fontFamily = TaskoFont, fontSize = 17.sp)
+                        Spacer(Modifier.height(16.dp))
+                        SpacePick("Work", "Deadlines and follow-ups", work, colors) { work = !work }
+                        SpacePick("Personal", "Errands and plans", personal, colors) { personal = !personal }
+                    }
                 }
             }
-            else -> {
-                Text("Where should things live?", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 37.sp)
-                Spacer(Modifier.height(12.dp))
-                Text("Inbox holds anything you have not filed. Add projects or habit groups if you want them.", color = colors.muted, fontFamily = Plex, fontSize = 17.sp)
-                Spacer(Modifier.height(16.dp))
-                SpacePick("Work", "The job", work, colors) { work = !work }
-                SpacePick("Personal", "The rest of life", personal, colors) { personal = !personal }
-            }
-        }
         }
         if (step == 2) {
-            Text(
-                "Skip",
-                color = colors.muted,
-                fontFamily = Plex,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.fillMaxWidth().clickable { message = ""; step = 3 }.padding(vertical = 8.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+            TextButton(onClick = {
+                message = ""
+                making = false
+                password = ""
+                confirm = ""
+                step = 3
+            }, enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Continue without an account") }
         }
-        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex)
+        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = TaskoFont,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         Spacer(Modifier.height(12.dp))
         val canContinue = when (step) {
             1 -> name.isNotBlank()
@@ -348,12 +378,11 @@ private fun Onboarding(
                 busy && step > 2 -> "Starting…"
                 busy -> "Creating…"
                 step == 2 -> "Create account"
-                step > 2 -> "Start"
+                step > 2 -> "Open Today"
                 else -> "Continue"
             },
-            colors,
+            colors, enabled = canContinue,
         ) {
-            if (!canContinue) return@PrimaryButton
             when (step) {
                 0 -> step = 1
                 1 -> step = 2
@@ -372,6 +401,9 @@ private fun Onboarding(
                         Prefs.setAccountToken(context, it.token)
                         Prefs.setName(context, it.name)
                         name = it.name
+                        registered = true
+                        password = ""
+                        confirm = ""
                         message = ""
                         step = 3
                     }.onFailure { message = it.message ?: "Can't reach Tasko." }
@@ -393,6 +425,26 @@ private fun Onboarding(
 }
 
 @Composable
+internal fun WelcomeCheck(colors: TaskoColors) {
+    var done by remember { mutableStateOf(false) }
+    Text("Welcome to Tasko", color = colors.ink, style = TaskoTypography.headlineLarge, modifier = Modifier.semantics { heading() })
+    Spacer(Modifier.height(12.dp))
+    Text("Plan your day and build lasting habits.", color = colors.muted, style = TaskoTypography.bodyLarge)
+    Spacer(Modifier.height(32.dp))
+    Text("Tap the circle to finish a task", color = colors.muted, style = TaskoTypography.bodySmall)
+    Row(Modifier.padding(top = 8.dp).fillMaxWidth().paper(colors).padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        CheckBox(done, colors.complete, onPaint(colors.complete), "Try completing a task") { done = !done }
+        Text("Take a moment to plan", color = if (done) colors.muted else colors.ink,
+            style = TaskoTypography.titleMedium, textDecoration = if (done) TextDecoration.LineThrough else null)
+    }
+    Reveal(done) {
+        Text("Nicely done. Tap again to undo.", color = colors.complete, style = TaskoTypography.bodyMedium,
+            modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
+    }
+}
+
+@Composable
 private fun SpacePick(title: String, blurb: String, selected: Boolean, colors: TaskoColors, onClick: () -> Unit) {
     Row(
         modifier = Modifier
@@ -401,17 +453,18 @@ private fun SpacePick(title: String, blurb: String, selected: Boolean, colors: T
             .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(18.dp))
             .border(1.dp, if (selected) colors.accent else colors.line, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .toggleable(selected, role = Role.Checkbox) { onClick() }
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
-            Text(blurb, color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+            Text(title, color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold)
+            Text(blurb, color = colors.muted, fontFamily = TaskoFont, fontSize = 13.sp)
         }
         Box(
-            Modifier.size(22.dp).clip(CircleShape).background(if (selected) colors.accent else Color.Transparent).border(1.5.dp, if (selected) colors.accent else colors.line, CircleShape),
-        )
+            Modifier.size(24.dp).clip(CircleShape).background(if (selected) colors.accent else Color.Transparent).border(1.5.dp, if (selected) colors.accent else colors.muted, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { if (selected) Text("✓", color = colors.onAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
     }
 }
 
@@ -456,25 +509,25 @@ private fun Home(
                 modifier = Modifier.size(42.dp).clip(CircleShape).background(colors.accent.copy(alpha = 0.18f)).border(1.dp, colors.accent.copy(alpha = 0.5f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(displayName.trim().take(1).uppercase(), color = colors.accent, fontFamily = Plex, fontWeight = FontWeight.Bold)
+                Text(displayName.trim().take(1).uppercase(), color = colors.accent, fontFamily = TaskoFont, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(12.dp))
             Text(
                 displayName,
                 color = colors.ink,
-                fontFamily = Plex,
+                fontFamily = TaskoFont,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 16.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).clickable { model.openAccount() }.padding(vertical = 14.dp),
             )
-            Text("▾", color = colors.muted, fontFamily = Plex, modifier = Modifier.clickable { model.openAccount() })
+            Text("▾", color = colors.muted, fontFamily = TaskoFont, modifier = Modifier.clickable { model.openAccount() })
             Spacer(Modifier.width(8.dp))
             Text(
                 "Tasks",
                 color = if (state.screen == "tasks") colors.task else colors.muted,
-                fontFamily = Plex,
+                fontFamily = TaskoFont,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
                 modifier = Modifier.clickable { model.setScreen("tasks") }.padding(8.dp),
@@ -482,7 +535,7 @@ private fun Home(
             Text(
                 "Habits",
                 color = if (state.screen == "habits") colors.habit else colors.muted,
-                fontFamily = Plex,
+                fontFamily = TaskoFont,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
                 modifier = Modifier.clickable { model.setScreen("habits") }.padding(8.dp),
@@ -490,7 +543,7 @@ private fun Home(
             Text(
                 "Today",
                 color = if (state.screen == "tasks" && state.lens == "today") colors.today else colors.muted,
-                fontFamily = Plex,
+                fontFamily = TaskoFont,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
                 modifier = Modifier.clickable { model.setLens(if (state.lens == "today") "open" else "today") }.padding(8.dp),
@@ -498,7 +551,7 @@ private fun Home(
             Text(
                 if (overdue.isEmpty()) "○" else overdue.size.toString(),
                 color = if (state.lens == "overdue" || overdue.isNotEmpty()) colors.high else colors.ink,
-                fontFamily = Plex,
+                fontFamily = TaskoFont,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable { model.setLens(if (state.lens == "overdue") "open" else "overdue") }.padding(8.dp),
             )
@@ -550,7 +603,7 @@ private fun Home(
                 modifier = Modifier.size(64.dp).clip(CircleShape).background(if (state.screen == "habits") colors.habit else colors.task).clickable { model.openNew() },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("+", color = if (state.screen == "habits") colors.onAccent else colors.onTask, fontSize = 30.sp, fontFamily = Plex)
+                Text("+", color = if (state.screen == "habits") colors.onAccent else colors.onTask, fontSize = 30.sp, fontFamily = TaskoFont)
             }
         }
     }
@@ -581,7 +634,7 @@ private fun AccountSheet(
     val context = LocalContext.current
     var draft by remember { mutableStateOf(displayName) }
     Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text(displayName, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        Text(displayName, color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.Bold, fontSize = 22.sp)
         SectionLabel("Your name", colors)
         Field(draft, { draft = it }, "Your name", colors)
         Spacer(Modifier.height(8.dp))
@@ -593,10 +646,10 @@ private fun AccountSheet(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("Tasks", color = if (model.state.screen == "tasks" && model.state.lens == "open") colors.task else colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { model.setLens("open"); model.closeSheet() }.padding(vertical = 14.dp))
-        Text("Habits", color = if (model.state.screen == "habits") colors.habit else colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { model.setScreen("habits"); model.closeSheet() }.padding(vertical = 14.dp))
-        Text("Completed", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { model.setLens("done"); model.closeSheet() }.padding(vertical = 14.dp))
-        Text("Spaces and categories", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { model.openManage() }.padding(vertical = 14.dp))
+        Text("Tasks", color = if (model.state.screen == "tasks" && model.state.lens == "open") colors.task else colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { model.setLens("open"); model.closeSheet() }.padding(vertical = 14.dp))
+        Text("Habits", color = if (model.state.screen == "habits") colors.habit else colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { model.setScreen("habits"); model.closeSheet() }.padding(vertical = 14.dp))
+        Text("Completed", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { model.setLens("done"); model.closeSheet() }.padding(vertical = 14.dp))
+        Text("Spaces and categories", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { model.openManage() }.padding(vertical = 14.dp))
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -629,13 +682,13 @@ private fun DayCard(title: String, percent: Int, fraction: String, colors: Tasko
         }
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Text(date, color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.clip(CircleShape).background(colors.ink.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 6.dp))
+                Text(title, color = colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(date, color = colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.clip(CircleShape).background(colors.ink.copy(alpha = 0.08f)).padding(horizontal = 10.dp, vertical = 6.dp))
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("$percent%", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 60.sp, modifier = Modifier.weight(1f))
-                Text(fraction, color = colors.accent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("$percent%", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.Bold, fontSize = 60.sp, modifier = Modifier.weight(1f))
+                Text(fraction, color = colors.accent, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             }
             Spacer(Modifier.height(14.dp))
             Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(colors.line)) {
@@ -651,10 +704,10 @@ private fun SpaceTab(name: String, count: Int, selected: Boolean, colors: TaskoC
         modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, color = if (selected) colors.ink else colors.muted, fontFamily = Plex, fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold, fontSize = 18.sp)
+        Text(name, color = if (selected) colors.ink else colors.muted, fontFamily = TaskoFont, fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold, fontSize = 18.sp)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.clip(CircleShape).background(colors.line).padding(horizontal = 6.dp, vertical = 2.dp)) {
-            Text(count.toString(), color = if (selected) colors.ink else colors.muted, fontFamily = Plex, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(count.toString(), color = if (selected) colors.ink else colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
     }
 }
@@ -690,7 +743,7 @@ private fun TaskRow(task: TaskItem, colors: TaskoColors, showProject: Boolean, o
             Text(
                 task.title,
                 color = if (task.done) colors.muted else colors.ink,
-                fontFamily = Plex,
+                fontFamily = TaskoFont,
                 fontWeight = if (task.done) FontWeight.Normal else FontWeight.SemiBold,
                 textDecoration = if (task.done) TextDecoration.LineThrough else null,
             )
@@ -708,14 +761,14 @@ private fun HabitRow(habit: HabitItem, colors: TaskoColors, onToggle: () -> Unit
             Text(
                 habit.title,
                 color = if (habit.doneToday) colors.muted else colors.ink,
-                fontFamily = Plex,
+                fontFamily = TaskoFont,
                 fontWeight = if (habit.doneToday) FontWeight.Normal else FontWeight.SemiBold,
                 textDecoration = if (habit.doneToday) TextDecoration.LineThrough else null,
             )
             Text(
                 "${habit.streak} ${if (habit.streak == 1) "day" else "days"} · ${habit.total} total",
                 color = colors.habit,
-                fontFamily = Plex,
+                fontFamily = TaskoFont,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -728,15 +781,15 @@ private fun HabitRow(habit: HabitItem, colors: TaskoColors, onToggle: () -> Unit
 @Composable
 private fun Meta(color: String?, category: String?, project: String?, due: String?, colors: TaskoColors) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 2.dp)) {
-        if (due != null) Text(due, color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+        if (due != null) Text(due, color = colors.muted, fontFamily = TaskoFont, fontSize = 14.sp)
         if (color != null && category != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Dot(color)
                 Spacer(Modifier.width(6.dp))
-                Text(category, color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+                Text(category, color = colors.muted, fontFamily = TaskoFont, fontSize = 14.sp)
             }
         }
-        if (project != null) Text(project, color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+        if (project != null) Text(project, color = colors.muted, fontFamily = TaskoFont, fontSize = 14.sp)
     }
 }
 
@@ -766,7 +819,7 @@ private fun Choice(label: String, selected: Boolean, colors: TaskoColors, dot: S
             Dot(if (selected) "#F4FFFA" else dot)
             Spacer(Modifier.width(8.dp))
         }
-        Text(label, color = if (selected) colors.onAccent else colors.ink, fontFamily = Plex, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        Text(label, color = if (selected) colors.onAccent else colors.ink, fontFamily = TaskoFont, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 
@@ -779,9 +832,9 @@ internal fun Dot(hex: String) {
 @Composable
 private fun Empty(sentence: String, action: String, colors: TaskoColors, onClick: () -> Unit) {
     Column(Modifier.padding(horizontal = 20.dp, vertical = 48.dp)) {
-        Text(sentence, color = colors.ink, fontFamily = Plex, fontSize = 20.sp)
+        Text(sentence, color = colors.ink, fontFamily = TaskoFont, fontSize = 20.sp)
         Spacer(Modifier.height(16.dp))
-        PrimaryButton(action, colors, onClick)
+        PrimaryButton(action, colors, onClick = onClick)
     }
 }
 
@@ -810,14 +863,14 @@ internal fun AvatarPick(colors: TaskoColors, photo: String?, letter: String, onC
             if (bitmap != null) {
                 Image(bitmap.asImageBitmap(), contentDescription = "Profile photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             } else {
-                Text(letter.trim().take(1).uppercase().ifBlank { "+" }, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
+                Text(letter.trim().take(1).uppercase().ifBlank { "+" }, color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
             }
         }
         Column(Modifier.padding(start = 14.dp)) {
-            Text("Profile photo", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
-            Text("Optional", color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
+            Text("Profile photo", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold)
+            Text("Optional", color = colors.muted, fontFamily = TaskoFont, fontSize = 13.sp)
             if (photo != null) {
-                Text("Remove", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { onChange(null) }.padding(top = 4.dp))
+                Text("Remove", color = colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { onChange(null) }.padding(top = 4.dp))
             }
         }
     }
@@ -856,14 +909,14 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
     }
     val profile = signedIn
     if (token.isNotBlank() && profile != null) {
-        Text("Signed in as ${profile.displayName ?: profile.username}.", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
-        Text("@${profile.username} · ${profile.email}", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-        Text("Sharing a list is not available yet. Your account is ready for it.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+        Text("Signed in as ${profile.displayName ?: profile.username}.", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold)
+        Text("@${profile.username} · ${profile.email}", color = colors.muted, fontFamily = TaskoFont, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        Text("Sharing a list is not available yet. Your account is ready for it.", color = colors.muted, fontFamily = TaskoFont, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
         AvatarPick(colors, avatar, profile.displayName ?: profile.username) { avatar = it; avatarChanged = true }
         Spacer(Modifier.height(10.dp))
         Field(displayName, { displayName = it }, "Display name, optional", colors)
-        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp))
-        Text(if (busy) "Saving…" else "Save profile", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = TaskoFont, modifier = Modifier.padding(top = 8.dp))
+        Text(if (busy) "Saving…" else "Save profile", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
             if (busy) return@clickable
             scope.launch {
                 busy = true
@@ -883,7 +936,7 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
                 }.onFailure { message = it.message ?: "Can't reach Tasko." }
             }
         }.padding(top = 12.dp))
-        Text("Sign out", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+        Text("Sign out", color = colors.danger, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
             scope.launch {
                 runCatching {
                     withContext(Dispatchers.IO) { Api.signOut(Prefs.baseUrl(context), token) }
@@ -895,12 +948,12 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
             }
         }.padding(top = 8.dp))
     } else if (token.isBlank()) {
-        Text("Without an account, Tasko stays on this phone. Collaboration needs an account.", color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+        Text("Without an account, Tasko stays on this phone. Collaboration needs an account.", color = colors.muted, fontFamily = TaskoFont, fontSize = 14.sp)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("create" to "Create", "signin" to "Sign in").forEach { (value, label) ->
                 val on = mode == value
-                Text(label, color = if (on) colors.onAccent else colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(if (on) colors.ink else Color.Transparent).border(1.dp, if (on) colors.ink else colors.line, CircleShape).clickable { mode = value; message = "" }.padding(horizontal = 14.dp, vertical = 8.dp))
+                Text(label, color = if (on) colors.onAccent else colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(CircleShape).background(if (on) colors.ink else Color.Transparent).border(1.dp, if (on) colors.ink else colors.line, CircleShape).clickable { mode = value; message = "" }.padding(horizontal = 14.dp, vertical = 8.dp))
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -919,8 +972,8 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
             Spacer(Modifier.height(14.dp))
             AvatarPick(colors, avatar, displayName.ifBlank { username }) { avatar = it }
         }
-        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp))
-        Text(if (busy) "Saving…" else if (mode == "create") "Create account" else "Sign in", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = TaskoFont, modifier = Modifier.padding(top = 8.dp))
+        Text(if (busy) "Saving…" else if (mode == "create") "Create account" else "Sign in", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
             if (busy) return@clickable
             if (mode == "create") {
                 accountProblem(username, email, password, confirm)?.let { message = it; return@clickable }
@@ -950,8 +1003,8 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
             }
         }.padding(top = 12.dp))
     } else {
-        Text("Couldn't load this account.", color = colors.muted, fontFamily = Plex)
-        Text("Sign out", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+        Text("Couldn't load this account.", color = colors.muted, fontFamily = TaskoFont)
+        Text("Sign out", color = colors.danger, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
             Prefs.clearAccount(context)
             token = ""
         }.padding(top = 8.dp))
@@ -959,16 +1012,16 @@ internal fun AccountPanel(colors: TaskoColors, name: String, onNamed: (String) -
 }
 
 @Composable
-internal fun PrimaryButton(text: String, colors: TaskoColors, onClick: () -> Unit) {
+internal fun PrimaryButton(text: String, colors: TaskoColors, enabled: Boolean = true, onClick: () -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     Box(
-        modifier = Modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(colors.primaryBrush()).clickable(onClick = {
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).background(if (enabled) colors.accent else colors.sunken).clickable(enabled = enabled, role = Role.Button, onClick = {
             view.pulse(android.view.HapticFeedbackConstants.CONFIRM)
             onClick()
         }),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = PrimaryGradientInk, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
+        Text(text, color = if (enabled) colors.onAccent else colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
     }
 }
 
@@ -978,14 +1031,14 @@ internal fun Field(value: String, onChange: (String) -> Unit, placeholder: Strin
         value = value,
         onValueChange = onChange,
         singleLine = true,
-        textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 18.sp),
+        textStyle = TextStyle(color = colors.ink, fontFamily = TaskoFont, fontSize = 18.sp),
         cursorBrush = SolidColor(colors.accent),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else keyboard, imeAction = ImeAction.Done),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(20.dp)).background(colors.sunken).padding(horizontal = 14.dp),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder }.heightIn(min = 56.dp).clip(RoundedCornerShape(20.dp)).background(colors.sunken).padding(horizontal = 14.dp),
         decorationBox = { inner ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, color = colors.muted, fontFamily = Plex, fontSize = 18.sp)
+            Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(placeholder, color = colors.muted, fontFamily = TaskoFont, fontSize = 18.sp)
                 inner()
             }
         },
@@ -1004,7 +1057,7 @@ private fun TaskEditor(model: TaskoModel, task: TaskItem?, projects: List<Projec
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text(if (task == null) "New task" else "Edit task", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
+        Text(if (task == null) "New task" else "Edit task", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
         Spacer(Modifier.height(16.dp))
         Field(title, { title = it }, "What do you want to do?", colors)
         SectionLabel("Group", colors)
@@ -1015,7 +1068,7 @@ private fun TaskEditor(model: TaskoModel, task: TaskItem?, projects: List<Projec
         CategoryPicker(categories, categoryId, newCategory, categoryName, color, colors, { newCategory = false; categoryId = it }, { newCategory = true }, { categoryName = it }, { color = it })
         SectionLabel("Due", colors)
         DueField(dueOn, colors) { dueOn = it }
-        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(vertical = 8.dp))
+        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = TaskoFont, modifier = Modifier.padding(vertical = 8.dp))
         Spacer(Modifier.height(12.dp))
         PrimaryButton(if (task == null) "Add" else "Save", colors) {
             scope.launch {
@@ -1032,7 +1085,7 @@ private fun TaskEditor(model: TaskoModel, task: TaskItem?, projects: List<Projec
         }
         if (task != null) {
             TextButton(onClick = { scope.launch { if (model.deleteTask(task.id) == null) model.closeSheet() } }) {
-                Text("Delete", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
+                Text("Delete", color = colors.danger, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -1050,7 +1103,7 @@ private fun HabitEditor(model: TaskoModel, habit: HabitItem?, projects: List<Pro
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text(if (habit == null) "New habit" else "Edit habit", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
+        Text(if (habit == null) "New habit" else "Edit habit", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 22.sp)
         Spacer(Modifier.height(16.dp))
         Field(title, { title = it }, "What do you want to do?", colors)
         SectionLabel("Project", colors)
@@ -1059,7 +1112,7 @@ private fun HabitEditor(model: TaskoModel, habit: HabitItem?, projects: List<Pro
             Choice(project.name, projectId == project.id, colors, project.color) { projectId = project.id }
         }
         CategoryPicker(categories, categoryId, newCategory, categoryName, color, colors, { newCategory = false; categoryId = it }, { newCategory = true }, { categoryName = it }, { color = it })
-        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(vertical = 8.dp))
+        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = TaskoFont, modifier = Modifier.padding(vertical = 8.dp))
         Spacer(Modifier.height(12.dp))
         PrimaryButton(if (habit == null) "Add" else "Save", colors) {
             scope.launch {
@@ -1075,7 +1128,7 @@ private fun HabitEditor(model: TaskoModel, habit: HabitItem?, projects: List<Pro
         }
         if (habit != null) {
             TextButton(onClick = { scope.launch { if (model.deleteHabit(habit.id) == null) model.closeSheet() } }) {
-                Text("Delete", color = colors.danger, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
+                Text("Delete", color = colors.danger, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -1147,7 +1200,7 @@ private fun DueField(dueOn: String?, colors: TaskoColors, onChange: (String?) ->
     Text(
         if (dueOn == null) "Add a date" else dueLabel(dueOn),
         color = colors.accent,
-        fontFamily = Plex,
+        fontFamily = TaskoFont,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.clickable { open = true }.padding(vertical = 12.dp),
     )
@@ -1168,7 +1221,7 @@ private fun DueField(dueOn: String?, colors: TaskoColors, onChange: (String?) ->
 
 @Composable
 internal fun SectionLabel(text: String, colors: TaskoColors) {
-    Text(text, color = colors.muted, fontFamily = Plex, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text(text, color = colors.muted, fontFamily = TaskoFont, fontSize = 14.sp, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
 }
 
 private fun dueLabel(dueOn: String): String {

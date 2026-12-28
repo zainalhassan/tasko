@@ -229,6 +229,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun ensureSpaces(names: List<String>): String? {
+        if (names.isEmpty()) return null
         return try {
             withContext(Dispatchers.IO) {
                 val base = base()
@@ -277,7 +278,8 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
             val needle = q.lowercase()
             fun hit(title: String, notes: String?) = title.lowercase().contains(needle) || notes?.lowercase()?.contains(needle) == true
             SearchHit(
-                tasks = (state.rosterOpen + state.rosterDone + state.rosterWontDo + state.rosterDeferred + state.tasks.flatMap { it.subtasks })
+                tasks = (state.rosterOpen + state.rosterDone + state.rosterWontDo + state.rosterDeferred)
+                    .flatMap { listOf(it) + it.subtasks }
                     .distinctBy { it.id }
                     .filter { hit(it.title, it.notes) },
                 habits = (state.rosterHabits + state.rosterArchived)
@@ -294,11 +296,11 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
-    suspend fun itemActivity(taskId: String? = null, habitId: String? = null): List<ActivityEvent> = try {
+    suspend fun itemActivity(taskId: String? = null, habitId: String? = null): List<ActivityEvent>? = try {
         withContext(Dispatchers.IO) { Api.itemActivity(base(), taskId, habitId) }
     } catch (error: Exception) {
         if (error is CancellationException) throw error
-        emptyList()
+        null
     }
 
     suspend fun postActivityNote(body: String, taskId: String? = null, habitId: String? = null): Pair<ActivityEvent?, String?> {
@@ -1392,7 +1394,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     private fun syncReminders() {
         try {
-            ReminderScheduler.publish(getApplication(), state.rosterOpen, state.rosterHabits)
+            ReminderScheduler.publishFromUi(getApplication(), state.rosterOpen, state.rosterHabits)
         } catch (_: Exception) {
         }
     }

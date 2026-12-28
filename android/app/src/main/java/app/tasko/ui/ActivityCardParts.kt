@@ -74,7 +74,7 @@ internal fun InlineTaskDetails(task: TaskItem, colors: TaskoColors, tone: Color,
     LaunchedEffect(task.subtasks) { rows = task.subtasks }
     val view = LocalView.current
     Column(Modifier.fillMaxWidth().padding(start = 13.dp, end = 13.dp, bottom = 10.dp)) {
-        if (!task.notes.isNullOrBlank()) Text(task.notes, color = colors.muted, fontFamily = Plex, fontSize = 12.sp, lineHeight = 18.sp)
+        if (!task.notes.isNullOrBlank()) Text(task.notes, color = colors.muted, fontFamily = TaskoFont, fontSize = 12.sp, lineHeight = 18.sp)
         if (task.subtasks.isNotEmpty()) {
             val count = task.subtasks.count { it.checked }
             androidx.compose.material3.LinearProgressIndicator(progress = { count.toFloat() / task.subtasks.size }, color = tone, trackColor = tone.copy(alpha = 0.18f), modifier = Modifier.fillMaxWidth().height(3.dp).semantics { contentDescription = "$count of ${task.subtasks.size} subtasks complete" })
@@ -103,7 +103,7 @@ internal fun InlineTaskDetails(task: TaskItem, colors: TaskoColors, tone: Color,
                             pending = step.id
                             scope.launch { try { message = model?.toggleTask(step.id) } finally { pending = null } }
                         }
-                        Text(step.title, color = androidx.compose.ui.graphics.lerp(tone, colors.ink, 0.45f), fontFamily = Plex, fontSize = 13.sp,
+                        Text(step.title, color = androidx.compose.ui.graphics.lerp(tone, colors.ink, 0.45f), fontFamily = TaskoFont, fontSize = 13.sp,
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 .clickable(enabled = model != null && pending == null, role = Role.Button, onClickLabel = "Edit ${step.title}") {
                                     if (typingHost != null) typingHost(InlineTypingSession(task.title, "Subtask name", "Save", step.title, {}, { title ->
@@ -148,10 +148,10 @@ internal fun InlineTaskDetails(task: TaskItem, colors: TaskoColors, tone: Color,
                 true
             } else { message = "Couldn't add this subtask. Try again."; false }
         }
-        if (message != null) Text(message!!, color = colors.danger, fontFamily = Plex, fontSize = 11.sp)
+        if (message != null) Text(message!!, color = colors.danger, fontFamily = TaskoFont, fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onOpen) { Text("Task details", color = colors.accent, fontFamily = Plex, fontSize = 11.sp) }
-            TextButton(onClick = onClose) { Text("Close", color = colors.muted, fontFamily = Plex, fontSize = 11.sp) }
+            TextButton(onClick = onOpen) { Text("Task details", color = colors.accent, fontFamily = TaskoFont, fontSize = 11.sp) }
+            TextButton(onClick = onClose) { Text("Close", color = colors.muted, fontFamily = TaskoFont, fontSize = 11.sp) }
         }
     }
 }
@@ -178,7 +178,7 @@ private fun SubtaskSwipeDelete(colors: TaskoColors, enabled: Boolean, modifier: 
         backgroundContent = {
             if (state.targetValue != SwipeToDismissBoxValue.Settled || state.dismissDirection != SwipeToDismissBoxValue.Settled) {
                 Box(Modifier.fillMaxSize().background(colors.danger.copy(alpha = 0.15f)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterEnd) {
-                    Text("Delete", color = colors.danger, fontFamily = Plex, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Delete", color = colors.danger, fontFamily = TaskoFont, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }) {
@@ -211,8 +211,8 @@ private fun SubtaskEntry(value: String, onChange: (String) -> Unit, label: Strin
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(if (action == "Save") "Edit subtask" else if (value.isNotBlank()) "Continue subtask" else "Add subtask", color = ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                if (value.isNotBlank()) Text(value, color = colors.muted, fontFamily = Plex, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(if (action == "Save") "Edit subtask" else if (value.isNotBlank()) "Continue subtask" else "Add subtask", color = ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                if (value.isNotBlank()) Text(value, color = colors.muted, fontFamily = TaskoFont, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
                 val stroke = 1.7.dp.toPx()
@@ -238,13 +238,13 @@ private fun SubtaskEntry(value: String, onChange: (String) -> Unit, label: Strin
     Row(Modifier.fillMaxWidth().bringIntoViewRequester(requester).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(value, { if (it.length <= 200) onChange(it) }, singleLine = true,
             modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label },
-            textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 14.sp),
+            textStyle = TextStyle(color = colors.ink, fontFamily = TaskoFont, fontSize = 14.sp),
             cursorBrush = SolidColor(tone),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { save() }),
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(8.dp)).padding(12.dp)) {
-                    if (value.isEmpty()) Text(label, color = colors.muted, fontFamily = Plex, fontSize = 14.sp)
+                    if (value.isEmpty()) Text(label, color = colors.muted, fontFamily = TaskoFont, fontSize = 14.sp)
                     inner()
                 }
             })
@@ -266,10 +266,10 @@ internal fun InlineHabitDetails(habit: HabitItem, colors: TaskoColors, onOpen: (
     val today = LocalDate.parse(Api.deviceToday())
     val start = today.minusDays((today.dayOfWeek.value - 1).toLong())
     Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp)) {
-        Text("Your check-ins", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
-        if (habit.doneWhen == "everyone" && habit.checked && !habit.doneToday) Text("You've checked in. Waiting for the rest of the group.", color = colors.muted, fontFamily = Plex, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
+        Text("Your check-ins", color = colors.muted, fontFamily = TaskoFont, fontSize = 11.sp)
+        if (habit.doneWhen == "everyone" && habit.checked && !habit.doneToday) Text("You've checked in. Waiting for the rest of the group.", color = colors.muted, fontFamily = TaskoFont, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
         if (error) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("History unavailable offline.", color = colors.muted, fontFamily = Plex, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text("History unavailable offline.", color = colors.muted, fontFamily = TaskoFont, fontSize = 11.sp, modifier = Modifier.weight(1f))
             TextButton(onClick = { retry++ }) { Text("Retry", color = colors.accent) }
         } else if (days == null) Text("Loading your history…", color = colors.muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
         else Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -285,10 +285,10 @@ internal fun InlineHabitDetails(habit: HabitItem, colors: TaskoColors, onOpen: (
                 }
             }
         }
-        Text("${habit.streak} day streak · best ${habit.best}", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
+        Text("${habit.streak} day streak · best ${habit.best}", color = colors.muted, fontFamily = TaskoFont, fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onOpen) { Text("History & details", color = colors.accent, fontFamily = Plex, fontSize = 11.sp) }
-            TextButton(onClick = onClose) { Text("Close", color = colors.muted, fontFamily = Plex, fontSize = 11.sp) }
+            TextButton(onClick = onOpen) { Text("History & details", color = colors.accent, fontFamily = TaskoFont, fontSize = 11.sp) }
+            TextButton(onClick = onClose) { Text("Close", color = colors.muted, fontFamily = TaskoFont, fontSize = 11.sp) }
         }
     }
 }
@@ -299,13 +299,16 @@ internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: B
     val tabHeight = if (largeText) 58.dp else 48.dp
     val shape = CircleShape
     val items = listOf("projects" to "Projects", "tasks" to "Tasks", "habits" to "Habits")
-    Box(Modifier.fillMaxWidth().clip(shape).background(colors.sunken).padding(4.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(colors.sunken).padding(4.dp)) {
+        val unit = maxWidth / 3.35f
+        val index = items.indexOfFirst { it.first == screen }.coerceAtLeast(0)
+        val left by animateDpAsState(unit * index, if (reduce) snap() else TaskoMotion.surface(), label = "Dock selection")
+        Box(Modifier.offset(x = left).width(unit * 1.35f).height(tabHeight).background(colors.surface, CircleShape))
         Row(Modifier.fillMaxWidth()) {
             items.forEach { (id, label) ->
                 val active = screen == id
                 Row(
                     Modifier.weight(if (active) 1.35f else 1f).height(tabHeight).clip(CircleShape)
-                        .background(if (active) colors.surface else colors.sunken)
                         .semantics { selected = active }
                         .clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -319,7 +322,7 @@ internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: B
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val ink by animateColorAsState(
-                        if (active) colors.ink else colors.muted,
+                        if (active) colors.accent else colors.muted,
                         tween(if (reduce) 0 else TaskoMotion.Change, easing = TaskoMotion.Ease), label = "mode text",
                     )
                     Icon(
@@ -330,9 +333,9 @@ internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: B
                         },
                         label, tint = ink, modifier = Modifier.size(18.dp),
                     )
-                    if (active) {
+                    if (active && !largeText) {
                         Spacer(Modifier.width(7.dp))
-                        Text(label, color = ink, fontFamily = Plex, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp)
+                        Text(label, color = ink, fontFamily = TaskoFont, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp)
                     }
                 }
             }

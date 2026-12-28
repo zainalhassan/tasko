@@ -75,7 +75,7 @@ internal fun InlineTypingHost(colors: TaskoColors, resetKey: String, content: @C
                 Column(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
                     .fillMaxWidth().background(colors.surface).padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(entry.parentTitle, color = colors.muted, fontFamily = Plex, fontSize = 12.sp,
+                        Text(entry.parentTitle, color = colors.muted, fontFamily = TaskoFont, fontSize = 12.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         IconButton(onClick = { close() }, modifier = Modifier.size(48.dp)) {
                             Icon(CloseMark, "Close subtask input", tint = colors.muted, modifier = Modifier.size(18.dp))
@@ -86,13 +86,13 @@ internal fun InlineTypingHost(colors: TaskoColors, resetKey: String, content: @C
                             if (next.length <= 200) { entry.text = next; entry.onChange(next) }
                         }, singleLine = true,
                             modifier = Modifier.weight(1f).focusRequester(requester).padding(vertical = 10.dp),
-                            textStyle = TextStyle(color = colors.ink, fontFamily = Plex, fontSize = 16.sp),
+                            textStyle = TextStyle(color = colors.ink, fontFamily = TaskoFont, fontSize = 16.sp),
                             cursorBrush = SolidColor(colors.task),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { save() }),
-                            decorationBox = { inner -> Box { if (entry.text.isEmpty()) Text(entry.label, color = colors.muted, fontFamily = Plex, fontSize = 16.sp); inner() } })
+                            decorationBox = { inner -> Box { if (entry.text.isEmpty()) Text(entry.label, color = colors.muted, fontFamily = TaskoFont, fontSize = 16.sp); inner() } })
                         TextButton(enabled = entry.text.isNotBlank(), onClick = { save() }) {
-                            Text(entry.action, color = if (entry.text.isBlank()) colors.muted else colors.task, fontFamily = Plex, fontWeight = FontWeight.SemiBold)
+                            Text(entry.action, color = if (entry.text.isBlank()) colors.muted else colors.task, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

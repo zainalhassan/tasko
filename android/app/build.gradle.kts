@@ -11,11 +11,18 @@ android {
         applicationId = "app.tasko"
         minSdk = 26
         targetSdk = 35
-        versionCode = 41
-        versionName = "2.10.0"
+        versionCode = 42
+        versionName = "2.11.0"
     }
     buildTypes {
+        debug {
+            if (providers.gradleProperty("galleryPreview").isPresent) applicationIdSuffix = ".preview"
+        }
         release {
+            if (providers.gradleProperty("benchmarkPreview").isPresent) {
+                applicationIdSuffix = ".preview"
+                signingConfig = signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = false
         }
     }
@@ -37,6 +44,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")

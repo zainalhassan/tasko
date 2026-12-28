@@ -86,7 +86,7 @@ internal fun HabitIconPicker(selectedId: String?, accent: Color, colors: TaskoCo
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(icon.mark, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-                        Text(icon.label, color = tint, fontFamily = Plex, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(icon.label, color = tint, fontFamily = TaskoFont, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 repeat(4 - icons.size) { Box(Modifier.weight(1f)) }

@@ -1,5 +1,6 @@
 package app.tasko.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -31,13 +32,27 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
     var selectedNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(period, retry) { loading = true; selectedNote = null; data = model.stats(period); loading = false }
     val payload = data
-    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().edgeBack(onBack = onBack)) {
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             ScreenHeading("Your progress", null, colors, "Back", onBack, horizontalPadding = 0.dp)
-            Row(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(28.dp)).padding(4.dp)) {
-                listOf("week" to "This week", "month" to "30 days", "all" to "All time").forEach { (id, label) ->
-                    TextButton(onClick = { period = id }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).background(if (period == id) colors.ink else Color.Transparent, RoundedCornerShape(24.dp)).semantics { selected = period == id }) {
-                        Text(label, color = if (period == id) colors.bg else colors.muted, fontFamily = Plex, fontSize = 12.sp)
+            val periods = listOf("week" to "This week", "month" to "30 days", "all" to "All time")
+            val target = periods.indexOfFirst { it.first == period }.toFloat()
+            val position by animateFloatAsState(target, TaskoMotion.settle(), label = "Progress period")
+            val offset = if (prefersReducedMotion()) target else position
+            Box(Modifier.fillMaxWidth().background(colors.sunken, RoundedCornerShape(28.dp)).padding(4.dp)) {
+                BoxWithConstraints(Modifier.matchParentSize()) {
+                    val width = maxWidth / periods.size
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(1f / periods.size)
+                        .offset(x = width * offset)
+                        .background(colors.card, RoundedCornerShape(24.dp)))
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    periods.forEach { (id, label) ->
+                        TextButton(onClick = { period = id }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            .semantics { selected = period == id }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(label, color = if (period == id) colors.accent else colors.muted,
+                                fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        }
                     }
                 }
             }
@@ -47,10 +62,10 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                     repeat(2) { Box(Modifier.fillMaxWidth().height(170.dp).background(colors.sunken, RoundedCornerShape(12.dp))) }
                 }
                 payload == null -> Column(Modifier.paper(colors).padding(18.dp)) {
-                    Text("Couldn't load your progress. Your tasks and habits are safe.", color = colors.muted, fontFamily = Plex)
+                    Text("Couldn't load your progress. Your tasks and habits are safe.", color = colors.muted, fontFamily = TaskoFont)
                     TextButton(onClick = { retry++ }) { Text("Retry") }
                 }
-                period == "all" && payload.period != "all" -> Text("All-time progress needs the updated Tasko server. Recent history is available under This week and 30 days.", color = colors.muted, fontFamily = Plex)
+                period == "all" && payload.period != "all" -> Text("All-time progress needs the updated Tasko server. Recent history is available under This week and 30 days.", color = colors.muted, fontFamily = TaskoFont)
                 else -> {
                     val today = LocalDate.parse(payload.today)
                     val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
@@ -65,11 +80,11 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                         val date = since.plusDays(index.toLong())
                         ProgressBucket(date.toString(), if (period == "week") date.dayOfWeek.name.take(1) else if (index % 5 == 0 || index == 29) date.dayOfMonth.toString() else "", taskCounts[date.toString()] ?: 0, habitCounts[date.toString()] ?: 0, date > today)
                     }
-                    if (payload.period.isBlank()) Text("Update your server for the latest personal progress calculations.", color = colors.muted, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
+                    if (payload.period.isBlank()) Text("Update your server for the latest personal progress calculations.", color = colors.muted, fontFamily = TaskoFont, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
                     ProgressPanel(colors) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (period == "week") "Your week" else if (period == "month") "Last 30 days" else "Your activity", color = colors.ink, fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text("${tasks + habits} actions", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
+                            Text(if (period == "week") "Your week" else if (period == "month") "Last 30 days" else "Your activity", color = colors.ink, style = TaskoTypography.titleMedium, modifier = Modifier.weight(1f))
+                            Text("${tasks + habits} actions", color = colors.muted, style = TaskoTypography.bodySmall)
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             ProgressTotal("Tasks", tasks, "checked off", colors, Modifier.weight(1f))
@@ -86,7 +101,7 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                                         if (bucket.habits > 0) Box(Modifier.widthIn(max = 27.dp).fillMaxWidth().height((bucket.habits * 100f / max).dp).background(colors.habit, RoundedCornerShape(3.dp)))
                                         if (bucket.tasks + bucket.habits == 0) Box(Modifier.fillMaxWidth().height(2.dp).background(colors.line))
                                     }
-                                    Text(bucket.label, color = if (bucket.future) colors.faint else colors.muted, fontFamily = Plex, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                                    Text(bucket.label, color = if (bucket.future) colors.faint else colors.muted, style = TaskoTypography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                                 }
                             }
                         }
@@ -94,7 +109,7 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                             ProgressKey("Tasks checked off", colors.accent, colors)
                             ProgressKey("Habit check-ins", colors.accent.copy(alpha = 0.4f), colors)
                         }
-                        Text(selectedNote ?: if (tasks + habits == 0) "Every check-in is a start. Your activity will appear here." else if (period == "all") "Chart shows up to the last 12 months; totals include all available history." else "Select a day to explore your activity.", color = colors.muted, fontFamily = Plex, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                        Text(selectedNote ?: if (tasks + habits == 0) "Every check-in is a start. Your activity will appear here." else if (period == "all") "Chart shows up to the last 12 months; totals include all available history." else "Select a day to explore your activity.", color = colors.muted, style = TaskoTypography.bodySmall, modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
                     }
                     Spacer(Modifier.height(16.dp))
                     val best = payload.habits.filter { it.streak > 0 && !it.archived }.sortedWith(compareBy<app.tasko.data.HabitStats> { it.best + 1 - it.streak }.thenByDescending { it.streak }).firstOrNull()
@@ -106,8 +121,8 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(habitIcon("sun").mark, null, tint = goldInk, modifier = Modifier.size(25.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(if (best == null) "Your next streak starts here" else if (remaining == 1) "One check-in from a new best" else "$remaining check-ins from a new best", color = goldInk, fontFamily = Plex, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                                Text(best?.title ?: "Check in on your next scheduled habit to begin.", color = goldInk, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                                Text(if (best == null) "Your next streak starts here" else if (remaining == 1) "One check-in from a new best" else "$remaining check-ins from a new best", color = goldInk, fontFamily = TaskoFont, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Text(best?.title ?: "Check in on your next scheduled habit to begin.", color = goldInk, fontFamily = TaskoFont, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
                             }
                         }
                         if (best != null) {
@@ -117,19 +132,19 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                                     val checked = index < (best.streak.toFloat() / (best.best + 1) * slots).toInt()
                                     Box(Modifier.weight(1f).height(30.dp).background(if (checked) goldLine else Color.Transparent, RoundedCornerShape(5.dp)).border(1.dp, goldLine, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
                                         if (checked) Icon(TasksMark, null, tint = goldInk, modifier = Modifier.size(14.dp))
-                                        else if (index == slots - 1) Text("${best.best + 1}", color = goldInk, fontFamily = Plex, fontSize = 11.sp)
+                                        else if (index == slots - 1) Text("${best.best + 1}", color = goldInk, style = TaskoTypography.bodySmall)
                                     }
                                 }
                             }
-                            Text("${best.streak} consecutive check-ins · Personal best: ${best.best}", color = goldInk, fontFamily = Plex, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp))
+                            Text("${best.streak} consecutive check-ins · Personal best: ${best.best}", color = goldInk, style = TaskoTypography.bodySmall, modifier = Modifier.padding(top = 12.dp))
                         }
                         TextButton(onClick = { if (best != null) onHabit(best.id) else onNavigate("habits") }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (best == null) "Go to Habits" else "Open habit", color = goldInk) }
                     }
                     Spacer(Modifier.height(16.dp))
                     ProgressPanel(colors) {
                         Row(Modifier.fillMaxWidth()) {
-                            Text("Habit activity", color = colors.ink, fontFamily = Plex, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text("Last 12 weeks", color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
+                            Text("Habit activity", color = colors.ink, style = TaskoTypography.titleMedium, modifier = Modifier.weight(1f))
+                            Text("Last 12 weeks", color = colors.muted, style = TaskoTypography.bodySmall)
                         }
                         val start = monday.minusWeeks(11)
                         val maxHeat = habitCounts.values.maxOrNull()?.coerceAtLeast(1) ?: 1
@@ -144,10 +159,10 @@ internal fun ProgressScreen(model: TaskoModel, colors: TaskoColors, onBack: () -
                                 }
                             }
                         }
-                        Text("Your own check-ins. Unscheduled days aren't treated as missed goals.", color = colors.muted, fontFamily = Plex, fontSize = 11.sp, modifier = Modifier.padding(top = 13.dp))
+                        Text("Your own check-ins. Unscheduled days aren't treated as missed goals.", color = colors.muted, style = TaskoTypography.bodySmall, modifier = Modifier.padding(top = 13.dp))
                     }
-                    Text("Keep the rhythm", color = colors.ink, fontFamily = Plex, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 24.dp))
-                    Text("Return to today's routines whenever you're ready. Shared group completion stays separate from your personal check-ins.", color = colors.muted, fontFamily = Plex, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("Keep the rhythm", color = colors.ink, fontFamily = TaskoFont, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 24.dp))
+                    Text("Return to today's routines whenever you're ready. Shared group completion stays separate from your personal check-ins.", color = colors.muted, fontFamily = TaskoFont, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
                     TextButton(onClick = { onNavigate("habits") }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open habits", color = colors.accent) }
                 }
             }
@@ -168,16 +183,16 @@ private fun ProgressTotal(label: String, count: Int, caption: String, colors: Ta
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Icon(if (label == "Tasks") TasksMark else HabitsMark, null, tint = colors.muted, modifier = Modifier.size(15.dp))
-            Text(label, color = colors.muted, fontFamily = Plex, fontSize = 12.sp)
+            Text(label, color = colors.muted, fontFamily = TaskoFont, fontSize = 12.sp)
         }
-        Text(count.toString(), color = colors.ink, fontFamily = Plex, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
-        Text(caption, color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
+        Text(count.toString(), color = colors.ink, fontFamily = TaskoFont, fontSize = 32.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+        Text(caption, color = colors.muted, style = TaskoTypography.bodySmall)
     }
 }
 @Composable
 private fun ProgressKey(label: String, fill: Color, colors: TaskoColors) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.size(6.dp).background(fill, RoundedCornerShape(2.dp)))
-        Text(label, color = colors.muted, fontFamily = Plex, fontSize = 11.sp)
+        Text(label, color = colors.muted, style = TaskoTypography.bodySmall)
     }
 }
