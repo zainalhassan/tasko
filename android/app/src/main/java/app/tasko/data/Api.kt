@@ -179,8 +179,8 @@ object Api {
         return List(days.length()) { days.getString(it) }
     }
 
-    fun createProject(base: String, name: String, kind: String): Project =
-        project(JSONObject(request(base, "POST", "/api/projects", JSONObject().put("name", name).put("kind", kind))))
+    fun createProject(base: String, name: String, kind: String, color: String? = null, icon: String? = null): Project =
+        project(JSONObject(request(base, "POST", "/api/projects", JSONObject().put("name", name).put("kind", kind).put("color", color).put("icon", icon))))
 
     fun updateProject(base: String, id: String, name: String?, color: String?, icon: String? = null, updateIcon: Boolean = false) {
         val body = JSONObject()

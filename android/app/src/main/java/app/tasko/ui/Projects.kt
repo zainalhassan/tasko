@@ -1,17 +1,18 @@
 package app.tasko.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.draw.clip
+import app.tasko.data.Milestone
+import kotlin.math.roundToInt
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,12 +32,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.tasko.data.Milestone
+import app.tasko.data.categoryColors
 import app.tasko.data.Project
 import app.tasko.data.TaskItem
 import kotlinx.coroutines.launch
@@ -46,196 +45,205 @@ internal fun ProjectsHome(
     model: TaskoModel,
     colors: TaskoColors,
     selectedId: String?,
+    milestones: List<Milestone>,
+    milestoneId: String?,
+    onMilestone: (String?) -> Unit,
     onSelect: (String?) -> Unit,
     onOpenTask: (TaskItem) -> Unit,
     onToggle: (TaskItem) -> Unit,
-    onAdd: (String, String?) -> Unit,
+    onAddProject: () -> Unit,
 ) {
     val projects = model.state.projects.filter { it.kind != "habit" }.sortedBy { it.position }
     val selected = projects.find { it.id == selectedId }
     val tasks = (model.state.rosterOpen + model.state.rosterDone + model.state.rosterWontDo + model.state.rosterDeferred)
         .distinctBy { it.id }
-    if (selected != null) {
-        ProjectDetail(model, selected, colors, tasks.filter { it.project?.id == selected.id }, onBack = { onSelect(null) }, onOpenTask, onToggle, onAdd)
-        return
+    val byProject = tasks.groupBy { it.project?.id }
+    LaunchedEffect(selectedId, selected) {
+        if (selectedId != null && selected == null) onSelect(null)
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Projects", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, modifier = Modifier.weight(1f))
-            AddProjectButton(model, colors, "task")
-        }
-        if (projects.isEmpty()) Text("No projects yet", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(vertical = 16.dp))
-        projects.forEach { project ->
-            val items = tasks.filter { it.project?.id == project.id }
-            val done = items.count { it.wontDo || it.checked }
-            val track = model.state.milestones.filter { it.projectId == project.id }.sortedBy { it.position }
-            val behind = track.count { it.behind }
-            val current = track.find { it.current }
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(13.dp)).background(colors.surface)
-                    .clickable(role = Role.Button) { onSelect(project.id) }.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(groupIcon(project.icon).mark, null, tint = parseHex(project.color), modifier = Modifier.size(28.dp))
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Text(
-                        buildString {
-                            append(if (items.isEmpty()) "No tasks yet" else "$done of ${items.size} done")
-                            if (current != null) append(" · ${current.name}")
-                            if (behind > 0) append(" · $behind behind")
-                            if (!project.mine) append(" · Shared with you")
-                        },
-                        color = colors.muted, fontFamily = Plex, fontSize = 12.sp,
-                    )
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (track.isEmpty()) Spacer(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(99.dp)).background(colors.sunken))
-                        track.forEach { item ->
-                            Spacer(
-                                Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(99.dp)).background(
-                                    when {
-                                        item.behind -> colors.danger
-                                        item.complete || item.current -> parseHex(project.color)
-                                        else -> colors.sunken
-                                    },
-                                ),
-                            )
+    var editor by rememberSaveable(selectedId) { mutableStateOf<String?>(null) }
+    var target by rememberSaveable(selectedId) { mutableStateOf<String?>(null) }
+    val milestone = milestones.find { it.id == target }
+    var message by remember(selectedId) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val scroll = key(selectedId) { rememberScrollState() }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 8.dp)) {
+        if (selected == null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Your projects", modifier = Modifier.weight(1f), color = colors.ink, fontFamily = Display, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = onAddProject) { Text("Add project", color = colors.accent) }
+            }
+            Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(14.dp)) {
+                if (projects.isEmpty()) Text("No projects yet", color = colors.muted)
+                projects.forEach { project ->
+                    Column(Modifier.fillMaxWidth().clickable { onSelect(project.id) }.padding(vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(groupIcon(project.icon).mark, null, tint = parseHex(project.color), modifier = Modifier.size(22.dp))
+                            Text(project.name, Modifier.padding(start = 10.dp), color = colors.ink, fontWeight = FontWeight.SemiBold)
                         }
+                        if (!project.mine) Text("Shared with you", color = colors.muted, fontSize = 13.sp)
+                        ProjectProgress(byProject[project.id].orEmpty(), colors)
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(96.dp))
-    }
-}
-
-@Composable
-private fun ProjectDetail(
-    model: TaskoModel,
-    project: Project,
-    colors: TaskoColors,
-    tasks: List<TaskItem>,
-    onBack: () -> Unit,
-    onOpenTask: (TaskItem) -> Unit,
-    onToggle: (TaskItem) -> Unit,
-    onAdd: (String, String?) -> Unit,
-) {
-    val milestones = model.state.milestones.filter { it.projectId == project.id }.sortedBy { it.position }
-    val done = tasks.count { it.wontDo || it.checked }
-    val behind = milestones.count { it.behind }
-    val current = milestones.find { it.current }
-    val owner = project.mine
-    var creating by rememberSaveable(project.id) { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("Projects", color = colors.muted, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onBack).padding(vertical = 12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(groupIcon(project.icon).mark, null, tint = parseHex(project.color), modifier = Modifier.size(28.dp))
-            Column(Modifier.padding(start = 12.dp)) {
-                Text(project.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 24.sp)
-                Text(
-                    buildString {
-                        append(if (tasks.isEmpty()) "No tasks yet" else "$done of ${tasks.size} done")
-                        if (behind > 0) append(" · $behind behind")
-                        if (current != null) append(" · Now: ${current.name}")
-                    },
-                    color = colors.muted, fontFamily = Plex, fontSize = 13.sp,
-                )
+        } else {
+            val all = byProject[selected.id].orEmpty()
+            val groups = all.groupBy { it.milestone?.id }
+            val active = milestones.find { it.id == milestoneId }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(selected.name, Modifier.weight(1f), color = colors.ink,
+                    fontFamily = Display, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                if (selected.mine) Actions(selected.name, "project", colors, { editor = "project" }, { editor = "removeProject" })
             }
-        }
-        Spacer(Modifier.height(16.dp))
-        if (owner) TextButton(onClick = { creating = true }) { Text("Add milestone", color = colors.accent) }
-        milestones.forEachIndexed { index, milestone ->
-            androidx.compose.runtime.key(milestone.id) {
-                MilestoneBlock(model, project, milestone, index, milestones.lastIndex, tasks.filter { it.milestone?.id == milestone.id }, colors, owner, onOpenTask, onToggle, onAdd) { message = it }
+            ProjectProgress(all, colors)
+            SectionTitle("Milestones", "Add milestone", colors, selected.mine) { target = null; editor = "new" }
+            val list = key(selected.id) { rememberLazyListState() }
+            LaunchedEffect(milestoneId, milestones.map { it.id }) {
+                val index = milestones.indexOfFirst { it.id == milestoneId }
+                if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
             }
-        }
-        Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(13.dp)).background(colors.surface).padding(14.dp)) {
-            Text("Project tasks", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            Text("On this project, not on a milestone.", color = colors.muted, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-            tasks.filter { it.milestone == null }.forEach { task ->
-                TaskCard(task, colors, showGroup = false, late = false, onToggle = { onToggle(task) }, onOpen = { onOpenTask(task) })
-            }
-            Text("Add task to ${project.name}", color = colors.accent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.heightIn(min = 48.dp).clickable { onAdd(project.id, null) }.padding(vertical = 12.dp))
-        }
-        if (message.isNotBlank()) Text(message, color = colors.danger, fontFamily = Plex, modifier = Modifier.padding(top = 8.dp))
-        Spacer(Modifier.height(96.dp))
-    }
-    NamedItemSheet(creating && owner, "New milestone", "Milestone name", colors, withDate = true,
-        onClose = { creating = false }, onSave = { title, date -> model.addMilestone(project.id, title, date) })
-
-}
-
-@Composable
-private fun MilestoneBlock(
-    model: TaskoModel,
-    project: Project,
-    milestone: Milestone,
-    index: Int,
-    last: Int,
-    tasks: List<TaskItem>,
-    colors: TaskoColors,
-    owner: Boolean,
-    onOpenTask: (TaskItem) -> Unit,
-    onToggle: (TaskItem) -> Unit,
-    onAdd: (String, String?) -> Unit,
-    onMessage: (String) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var editing by rememberSaveable(milestone.id) { mutableStateOf(false) }
-    var deleting by rememberSaveable(milestone.id) { mutableStateOf(false) }
-    val state = when {
-        milestone.complete -> "Done"
-        milestone.behind -> "Behind"
-        milestone.current -> "Current"
-        else -> "Upcoming"
-    }
-    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(13.dp)).background(colors.surface).padding(14.dp)) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(milestone.name, color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            Text(
-                "$state${milestone.dueOn?.let { " · $it" } ?: ""}${if (milestone.total > 0) " · ${milestone.done} of ${milestone.total}" else " · No tasks yet"}",
-                color = if (milestone.behind) colors.danger else colors.muted, fontFamily = Plex, fontSize = 12.sp,
-            )
-            if (owner) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Move up", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = index > 0) {
-                        val ids = model.state.milestones.filter { it.projectId == project.id }.sortedBy { it.position }.map { it.id }.toMutableList()
-                        ids.add(index - 1, ids.removeAt(index))
-                        scope.launch { onMessage(model.orderMilestones(project.id, ids).orEmpty()) }
-                    }.padding(12.dp))
-                    Text("Move down", color = colors.ink, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = index < last) {
-                        val ids = model.state.milestones.filter { it.projectId == project.id }.sortedBy { it.position }.map { it.id }.toMutableList()
-                        ids.add(index + 1, ids.removeAt(index))
-                        scope.launch { onMessage(model.orderMilestones(project.id, ids).orEmpty()) }
-                    }.padding(12.dp))
-                    Text("Edit", color = colors.accent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.heightIn(min = 48.dp).clickable { editing = true }.padding(12.dp))
+            Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(6.dp)) {
+                LazyColumn(Modifier.heightIn(max = 220.dp), state = list) {
+                    items(milestones, key = { it.id }) { item ->
+                        val status = when {
+                            item.behind -> "Behind"
+                            item.complete -> "Done"
+                            item.current -> "Current"
+                            else -> null
+                        }
+                        FocusRow(item.name, groups[item.id].orEmpty(), item == active, colors,
+                            listOfNotNull(status, item.dueOn).joinToString(" · "), { onMilestone(item.id) }) {
+                            if (selected.mine) Actions(item.name, "milestone", colors,
+                                { target = item.id; editor = "edit" }, { target = item.id; editor = "remove" })
+                        }
+                    }
+                }
+                FocusRow("Unassigned", groups[null].orEmpty(), active == null, colors, "", { onMilestone(null) }) {
+                    if (selected.mine && milestones.isNotEmpty()) Spacer(Modifier.width(48.dp))
                 }
             }
-        }
-        tasks.forEach { task ->
-            TaskCard(task, colors, showGroup = false, late = false, onToggle = { onToggle(task) }, onOpen = { onOpenTask(task) })
-        }
-        Text("Add task to ${milestone.name}", color = colors.accent, fontFamily = Plex, fontWeight = FontWeight.SemiBold, modifier = Modifier.heightIn(min = 48.dp).clickable { onAdd(project.id, milestone.id) }.padding(vertical = 12.dp))
-    }
-    NamedItemSheet(editing && owner, "Edit milestone", "Milestone name", colors,
-        initialName = milestone.name, initialDate = milestone.dueOn, withDate = true,
-        onClose = { editing = false }, onDelete = { deleting = true },
-        onSave = { title, date -> model.updateMilestone(milestone.id, title, date) })
-    if (deleting && owner) AlertDialog(
-        onDismissRequest = { deleting = false },
-        title = { Text("Delete milestone?") },
-        text = { Text(milestone.name) },
-        confirmButton = { TextButton(onClick = {
-            deleting = false
-            scope.launch {
-                val error = model.deleteMilestone(milestone.id)
-                editing = false
-                if (error != null) onMessage(error)
+            Text(active?.name ?: "Unassigned tasks", color = colors.ink, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 20.dp, bottom = 10.dp))
+            val visible = groups[milestoneId].orEmpty()
+            val (finished, pending) = visible.partition { it.isFinished() }
+            if (pending.isNotEmpty() || visible.isEmpty()) {
+                Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(12.dp)) {
+                    if (visible.isEmpty()) Text("No tasks yet", color = colors.muted)
+                    pending.forEach { task -> key(task.id) {
+                        TaskCard(task, colors, showGroup = false, late = false, nested = true,
+                            onToggle = { onToggle(task) }, onOpen = { onOpenTask(task) })
+                    } }
+                }
             }
-        }) { Text("Delete", color = colors.danger) } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
-    )
+            if (finished.isNotEmpty()) key(selected.id, milestoneId) {
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                BoardAccordion("Completed", finished.size, expanded, colors, TasksMark, colors.task,
+                    onToggle = { expanded = !expanded }) {
+                    finished.forEach { task -> key(task.id) {
+                        TaskCard(task, colors, showGroup = false, late = false, animateEntry = false,
+                            onToggle = { onToggle(task) }, onOpen = { onOpenTask(task) })
+                    } }
+                }
+            }
+            if (message.isNotBlank()) Text(message, color = colors.danger)
+        }
+        Spacer(Modifier.height(112.dp))
+    }
+    if (selected == null || !selected.mine) return
+    ProjectEditorSheet(model, colors, selected.kind, selected, editor == "project") { editor = null }
+    NamedItemSheet(editor == "new" || (editor == "edit" && milestone != null),
+        if (milestone == null) "New milestone" else "Edit milestone", "Milestone name", colors,
+        initialName = milestone?.name.orEmpty(), initialDate = milestone?.dueOn, withDate = true,
+        onClose = { editor = null },
+        properties = {
+            if (milestone != null && milestones.size > 1) {
+                if (message.isNotBlank()) Text(message, color = colors.danger)
+                val index = milestones.indexOf(milestone)
+                Row {
+                    listOf(-1 to "Move up", 1 to "Move down").forEach { (offset, label) ->
+                        TextButton(enabled = index + offset in milestones.indices, onClick = {
+                            val ids = milestones.map { it.id }.toMutableList()
+                            ids.add(index + offset, ids.removeAt(index))
+                            scope.launch { message = model.orderMilestones(selected.id, ids).orEmpty() }
+                        }) { Text(label) }
+                    }
+                }
+            }
+        },
+        onSave = { title, date -> if (milestone == null) model.addMilestone(selected.id, title, date)
+            else model.updateMilestone(milestone.id, title, date) })
+    val projectDelete = editor == "removeProject"
+    if (projectDelete || (editor == "remove" && milestone != null)) {
+        val close = { editor = null }
+        AlertDialog(onDismissRequest = close,
+            title = { Text(if (projectDelete) "Delete project?" else "Delete milestone?") },
+            text = { Text(if (projectDelete) "Delete “${selected.name}” and its milestones? Tasks will be kept."
+                else "Tasks in “${milestone?.name}” will become unassigned.") },
+            confirmButton = { TextButton(onClick = {
+                close()
+                scope.launch {
+                    message = if (projectDelete) model.deleteProject(selected.id).orEmpty()
+                        else model.deleteMilestone(requireNotNull(milestone).id).orEmpty()
+                    if (projectDelete && message.isEmpty()) onSelect(null)
+                }
+            }) { Text("Delete", color = colors.danger) } },
+            dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+    }
+}
+
+private fun TaskItem.isFinished() = if (doneWhen == "each") checked else done
+
+private fun List<TaskItem>.completed() = count { it.wontDo || it.isFinished() }
+
+@Composable
+private fun ProjectProgress(tasks: List<TaskItem>, colors: TaskoColors) {
+    val done = tasks.completed()
+    val fraction = done.toFloat() / tasks.size.coerceAtLeast(1)
+    Row(Modifier.padding(vertical = 6.dp)) {
+        Text("$done of ${tasks.size} tasks completed", Modifier.weight(1f), color = colors.muted, fontSize = 14.sp)
+        Text("${(fraction * 100).roundToInt()}%", color = colors.ink, fontWeight = FontWeight.Medium)
+    }
+    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().height(6.dp),
+        color = colors.accent, trackColor = colors.sunken, drawStopIndicator = {})
+}
+
+@Composable
+private fun SectionTitle(title: String, action: String, colors: TaskoColors, enabled: Boolean, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), color = colors.ink, fontWeight = FontWeight.SemiBold)
+        if (enabled) TextButton(onClick = click) { Text(action, color = colors.accent) }
+    }
+}
+
+@Composable
+private fun FocusRow(name: String, tasks: List<TaskItem>, active: Boolean, colors: TaskoColors,
+                     status: String, click: () -> Unit, actions: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(if (active) colors.accent.copy(alpha = .14f) else colors.card),
+        verticalAlignment = Alignment.CenterVertically) {
+        val tint = if (active) colors.accent else colors.ink
+        Row(Modifier.weight(1f).selectable(active, onClick = click).heightIn(min = 48.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(name, color = tint, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                if (status.isNotBlank()) Text(status, color = colors.muted, fontSize = 12.sp, lineHeight = 16.sp)
+            }
+            Text("${tasks.completed()}/${tasks.size}", color = tint, fontSize = 14.sp)
+        }
+        actions()
+    }
+}
+
+@Composable
+private fun Actions(name: String, kind: String, colors: TaskoColors, edit: () -> Unit, delete: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) { Icon(MoreMark, "Actions for $name", tint = colors.muted) }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Edit $kind") }, onClick = { expanded = false; edit() })
+            DropdownMenuItem(text = { Text("Delete $kind", color = colors.danger) }, onClick = { expanded = false; delete() })
+        }
+    }
 }
 
 @Composable
@@ -243,8 +251,46 @@ internal fun AddProjectButton(model: TaskoModel, colors: TaskoColors, kind: Stri
     val noun = if (kind == "habit") "habit group" else "project"
     var open by rememberSaveable(kind) { mutableStateOf(false) }
     TextButton(onClick = { open = true }) { Text("Add $noun", color = colors.accent) }
-    NamedItemSheet(open, "New $noun", if (kind == "habit") "Group name" else "Project name", colors,
-        onClose = { open = false }, onSave = { name, _ -> model.addProject(name, kind) })
+    ProjectEditorSheet(model, colors, kind, null, open) { open = false }
+}
+
+@Composable
+internal fun ProjectEditorSheet(model: TaskoModel, colors: TaskoColors, kind: String, project: Project?, open: Boolean, onClose: () -> Unit) {
+    val noun = if (kind == "habit") "habit group" else "project"
+    var color by rememberSaveable(open, project?.id) { mutableStateOf(project?.color) }
+    var icon by rememberSaveable(open, project?.id) { mutableStateOf(project?.icon) }
+    NamedItemSheet(open, if (project == null) "New $noun" else "Edit $noun",
+        if (kind == "habit") "Group name" else "Project name", colors, initialName = project?.name.orEmpty(),
+        onClose = onClose, properties = {
+            ProjectAppearance(colors, color, icon, { color = it }, { icon = it })
+        }, onSave = { name, _ ->
+            if (project == null) model.addProject(name, kind, color, icon)
+            else model.restyleProject(project.id, name, color ?: project.color, icon)
+        })
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProjectAppearance(colors: TaskoColors, color: String?, icon: String?, onColor: (String) -> Unit, onIcon: (String?) -> Unit) {
+    var panel by rememberSaveable { mutableStateOf<String?>(null) }
+    val tint = color?.let(::parseHex) ?: colors.accent
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PropertyChip(groupIcon(icon).mark, groupIcon(icon).label, icon != null, tint, colors) {
+            panel = if (panel == "icon") null else "icon"
+        }
+        PropertyChip(GroupMark, "Colour", color != null, tint, colors) {
+            panel = if (panel == "colour") null else "colour"
+        }
+    }
+    if (panel != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (panel == "icon") groupIconChoices.forEach { choice ->
+            FilterChip(selected = icon == choice.id, onClick = { onIcon(choice.id); panel = null },
+                label = { Text(choice.label) }, leadingIcon = { Icon(choice.mark, null, modifier = Modifier.size(18.dp)) })
+        } else categoryColors.zip(listOf("Terracotta", "Blue", "Green", "Rose", "Purple", "Gold", "Teal", "Stone")).forEach { (hex, label) ->
+            FilterChip(selected = hex.equals(color, true), onClick = { onColor(hex); panel = null },
+                label = { Text(label) }, leadingIcon = { Spacer(Modifier.size(14.dp).background(parseHex(hex), RoundedCornerShape(4.dp))) })
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -252,7 +298,7 @@ internal fun AddProjectButton(model: TaskoModel, colors: TaskoColors, kind: Stri
 private fun NamedItemSheet(
     open: Boolean, title: String, nameLabel: String, colors: TaskoColors,
     initialName: String = "", initialDate: String? = null, withDate: Boolean = false,
-    onClose: () -> Unit, onDelete: (() -> Unit)? = null, onSave: suspend (String, String?) -> String?,
+    onClose: () -> Unit, properties: @Composable () -> Unit = {}, onSave: suspend (String, String?) -> String?,
 ) {
     var saving by remember { mutableStateOf(false) }
     val dismiss = { if (!saving) onClose() }
@@ -262,8 +308,10 @@ private fun NamedItemSheet(
         var picking by rememberSaveable { mutableStateOf(false) }
         var error by rememberSaveable { mutableStateOf("") }
         val scope = rememberCoroutineScope()
-        CaptureHeader(heading, colors, dismiss, null, if (name.isBlank() || saving) null else ({
-            if (!saving) {
+        val focus = remember { FocusRequester() }
+        FocusSheetInput(focus, open && initialName.isEmpty())
+        val save: () -> Unit = {
+            if (!saving && name.isNotBlank()) {
                 saving = true
                 scope.launch {
                     try {
@@ -272,18 +320,25 @@ private fun NamedItemSheet(
                     } finally { saving = false }
                 }
             }
-        }))
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(value = name, onValueChange = { name = it.take(if (withDate) 80 else 60) },
-                label = { Text(nameLabel) }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
-            if (withDate) Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(enabled = !saving, onClick = { picking = true }) { Text("Due date · ${date ?: "None"}") }
-                if (date != null) TextButton(enabled = !saving, onClick = { date = null }) { Text("Clear") }
+        }
+        Column(Modifier.fillMaxSize().background(colors.bg).navigationBarsPadding().imePadding()) {
+            CaptureHeader(heading, colors, dismiss, null, save.takeIf { name.isNotBlank() && !saving })
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SentenceField(name, null, colors, colors.accent, nameLabel, focus) {
+                    if (!saving) name = it.replace("\n", " ").take(if (withDate) 80 else 60)
+                }
+                if (withDate) Row(verticalAlignment = Alignment.CenterVertically) {
+                    PropertyChip(CalendarMark, date ?: "No due date", date != null, colors.accent, colors) { picking = true }
+                    if (date != null) TextButton(onClick = { date = null }) { Text("Clear date") }
+                }
+                properties()
+                if (error.isNotBlank()) Text(error, color = colors.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
-            if (error.isNotBlank()) Text(error, color = colors.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (onDelete != null) TextButton(enabled = !saving, onClick = onDelete) { Text("Delete milestone", color = colors.danger) }
+            Button(onClick = save, enabled = name.isNotBlank() && !saving,
+                modifier = Modifier.fillMaxWidth().padding(20.dp).heightIn(min = 54.dp)) {
+                Text(if (saving) "Saving…" else if (initialName.isNotEmpty()) "Save changes" else heading.replaceFirst("New ", "Add "))
+            }
         }
         if (picking) {
             val picker = rememberDatePickerState(initialSelectedDateMillis = date?.let {

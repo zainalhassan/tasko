@@ -260,7 +260,17 @@ internal fun DayHome(
     var placeOverride by remember { mutableStateOf(false) }
     var placeId by remember { mutableStateOf<String?>(null) }
     var placeMilestoneId by remember { mutableStateOf<String?>(null) }
-    var openProjectId by remember { mutableStateOf<String?>(null) }
+    var openProjectId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val focusPrefs = remember(context) { context.getSharedPreferences("project_focus", 0) }
+    var chosen by remember(openProjectId) { mutableStateOf(openProjectId?.let { focusPrefs.getString(it, null) }) }
+    val projectMilestones = remember(state.milestones, openProjectId) {
+        state.milestones.filter { it.projectId == openProjectId }.sortedBy { it.position }
+    }
+    val openMilestoneId = when (chosen) {
+        "" -> null // Explicitly unassigned
+        else -> (projectMilestones.find { it.id == chosen } ?: projectMilestones.find { it.current }
+            ?: projectMilestones.find { !it.complete } ?: projectMilestones.firstOrNull())?.id
+    }
     var addBarHeight by remember { mutableStateOf(0.dp) }
     val dockDensity = LocalDensity.current
     val aimZones = remember { mutableStateMapOf<String, Rect>() }
@@ -271,6 +281,8 @@ internal fun DayHome(
     var habitGroup by remember { mutableStateOf("all") }
     val habitsMode = state.screen == "habits"
     val projectsMode = state.screen == "projects"
+    val projectOverview = projectsMode && openProjectId == null
+    var creatingProject by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val reduceMotion = prefersReducedMotion()
     val tone = if (habitsMode) colors.habit else colors.task
     val onTone = if (habitsMode) colors.onAccent else colors.onTask
@@ -401,6 +413,18 @@ internal fun DayHome(
         projectsMode -> "Projects"
         else -> null
     }
+    fun addFromBoard(destination: String? = if (projectsMode) openProjectId else null) {
+        menu = false
+        if (projectOverview && destination == null) {
+            creatingProject = true
+            return
+        }
+        placeOverride = destination != null
+        placeId = destination
+        placeMilestoneId = openMilestoneId.takeIf { projectsMode && destination == openProjectId }
+        model.openNew()
+    }
+
     fun chooseBoard(screen: String) {
         menu = false
         overflow = false
@@ -457,7 +481,13 @@ internal fun DayHome(
                 .background(colors.bg).padding(bottom = 4.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.Top) {
-                DayCanvasHeading(focus, day, title, headerColors, reduceMotion, Modifier.weight(1f)) {
+                if (projectsMode && openProjectId != null) {
+                    Box(Modifier.weight(1f)) {
+                        TextButton(onClick = { openProjectId = null }) {
+                            Text("‹  Projects", color = colors.accent, fontSize = 18.sp)
+                        }
+                    }
+                } else DayCanvasHeading(focus, day, title, headerColors, reduceMotion, Modifier.weight(1f)) {
                     menu = false
                     overflow = false
                     monthOpen = false
@@ -561,17 +591,15 @@ internal fun DayHome(
             } else if (projectsMode) {
                 if (state.offline) BoardStatus("Offline. Changes sync when you reconnect.", colors, model::load)
                 ProjectsHome(
-                    model, colors, openProjectId,
+                    model, colors, openProjectId, projectMilestones, openMilestoneId,
                     onSelect = { openProjectId = it },
+                    onMilestone = { id ->
+                        chosen = id.orEmpty()
+                        openProjectId?.let { focusPrefs.edit().putString(it, chosen).apply() }
+                    },
                     onOpenTask = { model.openTask(it.id) },
                     onToggle = { toggle(it) },
-                    onAdd = { projectId, milestoneId ->
-                        menu = false
-                        placeOverride = true
-                        placeId = projectId
-                        placeMilestoneId = milestoneId
-                        model.openNew()
-                    },
+                    onAddProject = { addFromBoard() },
                 )
             } else {
                 if (state.offline) BoardStatus("Offline. Changes sync when you reconnect.", colors, model::load)
@@ -861,16 +889,15 @@ internal fun DayHome(
                         { chooseBoard("tasks") }, { chooseBoard("projects") }, { chooseBoard("habits") })
                 }
                 Spacer(Modifier.width(20.dp))
-                AddBar(habitsMode, aiming, colors, aimZones,
+                val addLabel = when {
+                    projectOverview -> "Add project"
+                    habitsMode -> "Add habit"
+                    else -> "Add task"
+                }
+                AddBar(addLabel, aiming, colors, aimZones,
                     onAim = { aiming = it }, onPoint = { aimPoint.value = it },
-                    onAdd = {
-                        menu = false
-                        placeOverride = projectsMode && openProjectId != null
-                        placeId = if (projectsMode) openProjectId else null
-                        placeMilestoneId = null
-                        model.openNew()
-                    },
-                    onPlace = { id -> menu = false; placeOverride = true; placeId = id; placeMilestoneId = null; model.openNew() },
+                    onAdd = { addFromBoard() },
+                    onPlace = { addFromBoard(it) },
                     modifier = Modifier.size(56.dp))
             }
         }
@@ -962,8 +989,11 @@ internal fun DayHome(
     }
         }
     }
+    ProjectEditorSheet(model, colors, "task", null, creatingProject) { creatingProject = false }
     LaunchedEffect(state.sheet) { if (state.sheet == null) { placeOverride = false; placeMilestoneId = null } }
-    BackHandler(enabled = projectsMode && openProjectId != null && state.sheet == null && !settings) { openProjectId = null }
+    BackHandler(enabled = projectsMode && openProjectId != null && state.sheet == null && !settings) {
+        openProjectId = null
+    }
     val editor = state.sheet?.takeIf { it == "compose" || it == "detail" }?.let { kind ->
         val task = (openTasks + doneTasks + state.rosterWontDo + state.rosterDeferred).find { it.id == state.editingTaskId }
         val habit = (habits + archived).find { it.id == state.editingHabitId }
@@ -2626,7 +2656,14 @@ private fun ComposerSheet(
             else -> "Anyone"
         }, PersonMark),
     ) else emptyList()
-    val captureOptions = options + sharedOptions
+    val orderedOptions = if (fresh && defaultMilestoneId != null) {
+        options.sortedBy { when (it.id) {
+            "milestone" -> 0
+            "group" -> 1
+            else -> 2
+        } }
+    } else options
+    val captureOptions = orderedOptions + sharedOptions
 
     fun openChoice(id: String) {
         panel = id
@@ -3440,7 +3477,7 @@ private fun PreviewChip(icon: ImageVector, label: String, colors: TaskoColors, t
 }
 
 @Composable
-private fun PropertyChip(icon: ImageVector, label: String, active: Boolean, tint: Color, colors: TaskoColors, onClick: () -> Unit) {
+internal fun PropertyChip(icon: ImageVector, label: String, active: Boolean, tint: Color, colors: TaskoColors, onClick: () -> Unit) {
     val view = LocalView.current
     val shape = RoundedCornerShape(16.dp)
     Row(
@@ -3459,10 +3496,10 @@ private fun PropertyChip(icon: ImageVector, label: String, active: Boolean, tint
 }
 
 @Composable
-private fun SentenceField(text: String, draft: Draft, colors: TaskoColors, accent: Color, placeholder: String, focus: FocusRequester? = null, modifier: Modifier = Modifier, compact: Boolean = false, onChange: (String) -> Unit) {
+internal fun SentenceField(text: String, draft: Draft?, colors: TaskoColors, accent: Color, placeholder: String, focus: FocusRequester? = null, modifier: Modifier = Modifier, compact: Boolean = false, onChange: (String) -> Unit) {
     val highlights = VisualTransformation { input ->
         val styled = AnnotatedString.Builder(input)
-        if (input.text == text) draft.marks.forEach { mark ->
+        if (input.text == text) draft?.marks?.forEach { mark ->
             if (mark.start in 0 until input.length && mark.end > mark.start) {
                 styled.addStyle(SpanStyle(color = accent, background = accent.copy(alpha = 0.12f)), mark.start, mark.end.coerceAtMost(input.length))
             }
@@ -3592,8 +3629,8 @@ private fun SettingsPage(
                     SettingsCard("Workspace", colors) {
                         PreferenceRow("Projects", null, colors) { destination = "Projects" }
                         PreferenceRow("Habit groups", null, colors) { destination = "Habit groups" }
-                        PreferenceRow("Completed tasks", null, colors, onCompleted)
-                        PreferenceRow("Archived habits", null, colors, onArchived)
+                        PreferenceRow("Completed tasks", null, colors, onClick = onCompleted)
+                        PreferenceRow("Archived habits", null, colors, onClick = onArchived)
                         PreferenceRow("Statistics", null, colors) { destination = "Statistics" }
                     }
                     SettingsCard("Connection", colors) {
@@ -3694,7 +3731,7 @@ private fun SettingsPage(
 
 @Composable
 private fun AddBar(
-    habitsMode: Boolean,
+    label: String,
     aiming: Boolean,
     colors: TaskoColors,
     zones: Map<String, Rect>,
@@ -3720,13 +3757,12 @@ private fun AddBar(
     val addOnTone = PrimaryGradientInk
     var coordinates by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     val latestCoordinates = rememberUpdatedState(coordinates)
-    val label = if (habitsMode) "Add habit" else "Add task"
     Box(modifier.size(56.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier
             .semantics { role = Role.Button; contentDescription = label; onClick(label = label) { latestAdd.value(); true } }
             .onGloballyPositioned { coordinates = it }
-            .pointerInput(habitsMode) {
+            .pointerInput(label) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     pressed = true
@@ -4564,7 +4600,7 @@ internal fun ScreenHeading(
 }
 
 @Composable
-private fun BoardAccordion(
+internal fun BoardAccordion(
     label: String,
     count: Int,
     expanded: Boolean,
@@ -4888,10 +4924,14 @@ internal fun SectionLabel(title: String, colors: TaskoColors, modifier: Modifier
 }
 
 @Composable
-private fun PreferenceRow(title: String, summary: String?, colors: TaskoColors, onClick: () -> Unit) {
+internal fun PreferenceRow(title: String, summary: String?, colors: TaskoColors, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
         .heightIn(min = 52.dp).padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = colors.ink, fontFamily = Plex, fontSize = 16.sp)
             if (!summary.isNullOrBlank()) Text(summary, color = colors.muted, fontFamily = Plex, fontSize = 13.sp)
@@ -4901,7 +4941,7 @@ private fun PreferenceRow(title: String, summary: String?, colors: TaskoColors, 
 }
 
 @Composable
-private fun SettingsCard(title: String, colors: TaskoColors, content: @Composable () -> Unit) {
+internal fun SettingsCard(title: String, colors: TaskoColors, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, color = colors.muted, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 3.dp).semantics { heading() })

@@ -80,12 +80,9 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GroupDetails(model: TaskoModel, project: Project, colors: TaskoColors, signedIn: Boolean, ordering: Boolean, canUp: Boolean, canDown: Boolean, onMove: (Int) -> Unit, onDelete: () -> Unit) {
-    var name by remember(project.name) { mutableStateOf(project.name) }
-    var color by remember(project.color) { mutableStateOf(project.color) }
-    var icon by remember(project.icon) { mutableStateOf(project.icon) }
+    var editing by remember(project.id) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var picker by remember { mutableStateOf<String?>(null) }
     var username by remember { mutableStateOf("") }
     var people by remember { mutableStateOf<List<Partner>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
@@ -104,49 +101,8 @@ private fun GroupDetails(model: TaskoModel, project: Project, colors: TaskoColor
     }
     Column(Modifier.padding(top = 12.dp)) {
         if (project.mine) {
-            Text("Name", color = colors.muted, fontFamily = Plex, modifier = Modifier.padding(bottom = 6.dp))
-            Field(name, { name = it.take(60) }, if (project.kind == "habit") "Group name" else "Project name", colors)
-            TextButton(onClick = { picker = if (picker == "icon") null else "icon" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = if (picker == "icon") "Expanded" else "Collapsed" }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(groupIcon(icon).mark, null, tint = parseHex(color), modifier = Modifier.size(20.dp))
-                    Text("Icon · ${groupIcon(icon).label}", color = colors.ink, fontFamily = Plex, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    DisclosureArrow(picker == "icon", colors)
-                }
-            }
-            Reveal(picker == "icon") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                groupIconChoices.forEach { choice ->
-                    OutlinedButton(enabled = !busy, onClick = { icon = choice.id }, modifier = Modifier.semantics { selected = icon == choice.id }.heightIn(min = 48.dp), contentPadding = PaddingValues(8.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (icon == choice.id) parseHex(color) else colors.line)) {
-                        Icon(choice.mark, null, tint = if (icon == choice.id) parseHex(color) else colors.muted, modifier = Modifier.size(18.dp))
-                        Text(choice.label, color = colors.ink, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp))
-                    }
-                }
-            }
-            }
-            TextButton(onClick = { picker = if (picker == "colour") null else "colour" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = if (picker == "colour") "Expanded" else "Collapsed" }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(16.dp).background(parseHex(color), RoundedCornerShape(4.dp)))
-                    Text("Colour", color = colors.ink, fontFamily = Plex, modifier = Modifier.weight(1f).padding(start = 12.dp))
-                    DisclosureArrow(picker == "colour", colors)
-                }
-            }
-            Reveal(picker == "colour") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                categoryColors.zip(listOf("Terracotta", "Blue", "Green", "Rose", "Purple", "Gold", "Teal", "Stone")).forEach { (swatch, label) ->
-                    OutlinedButton(enabled = !busy, onClick = { color = swatch }, modifier = Modifier.semantics { selected = color.equals(swatch, true) }.heightIn(min = 48.dp), contentPadding = PaddingValues(8.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (color.equals(swatch, true)) colors.ink else colors.line)) {
-                        Box(Modifier.size(12.dp).background(parseHex(swatch), RoundedCornerShape(4.dp)))
-                        Text(label, color = colors.ink, fontFamily = Plex, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp))
-                    }
-                }
-            }
-            }
-            Button(enabled = !busy && name.isNotBlank() && (name.trim() != project.name || color != project.color || icon != project.icon), onClick = {
-                scope.launch {
-                    busy = true
-                    message = model.restyleProject(project.id, name.trim(), color, icon) ?: "Changes saved"
-                    busy = false
-                }
-            }, modifier = Modifier.padding(top = 10.dp).heightIn(min = 48.dp)) { Text(if (busy) "Saving…" else "Save changes", fontFamily = Plex) }
+            TextButton(onClick = { editing = true }) { Text(if (project.kind == "habit") "Edit group" else "Edit project") }
+            ProjectEditorSheet(model, colors, project.kind, project, editing) { editing = false }
             SectionLabel("Order", colors)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = canUp && !ordering && !busy, onClick = { onMove(-1) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Move ${project.name} up" }) { Text("↑ Move up") }

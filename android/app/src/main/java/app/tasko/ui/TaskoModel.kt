@@ -657,9 +657,9 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun addProject(name: String, kind: String): String? {
+    suspend fun addProject(name: String, kind: String, color: String? = null, icon: String? = null): String? {
         return try {
-            val created = withContext(Dispatchers.IO) { Api.createProject(base(), name, kind) }
+            val created = withContext(Dispatchers.IO) { Api.createProject(base(), name, kind, color, icon) }
             dropInFlight()
             state = state.copy(projects = state.projects.filter { it.id != created.id } + created)
             refresh()
