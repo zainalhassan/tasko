@@ -10,6 +10,17 @@ class InteractionRulesTest {
     private fun task(id: String, due: String? = day) =
         TaskItem(id, id, due, done = false, project = null, category = null)
 
+    @Test fun groupedCompletionOnlyMovesWhenItsPositionChanges() {
+        val a = task("a")
+        val b = task("b").copy(position = 1)
+        val c = task("c").copy(position = 2, done = true)
+        assertTrue(changesGroupPosition(a, listOf(a, b, c)))
+        assertFalse(changesGroupPosition(b, listOf(a, b, c)))
+        assertTrue(changesGroupPosition(b, listOf(b, a.copy(done = true), c)))
+        assertFalse(changesGroupPosition(a, listOf(a, b.copy(wontDo = true))))
+        assertFalse(changesGroupPosition(a, listOf(a, b.copy(project = app.tasko.data.Project("p", "Other")))))
+    }
+
     @Test fun thresholdRespectsDensityAndNarrowRows() {
         assertEquals(224f, travel.threshold, .001f)
         assertEquals(80f, SwipeTravel(200f, 2f).threshold, .001f)

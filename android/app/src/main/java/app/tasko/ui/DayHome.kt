@@ -373,7 +373,6 @@ internal fun DayHome(
             }
         }
     }
-    val wontDo: (TaskItem) -> Unit = { setAside(it) }
     LaunchedEffect(searchOpen, searchQuery) {
         if (!searchOpen) return@LaunchedEffect
         val text = searchQuery.trim()
@@ -649,6 +648,7 @@ internal fun DayHome(
                     },
                     onOpenTask = { model.openTask(it.id) },
                     onToggle = { toggle(it) },
+                    onWontDo = ::setAside,
                     onAddProject = { addFromBoard() },
                 )
             } else {
@@ -680,15 +680,25 @@ internal fun DayHome(
                 val selected = if (mode) habitGroup else taskGroup
                 // Keep the same lazy key through the check stroke. Only presentation is delayed.
                 val finishing = remember(board, selected) { FinishingRows() }
-                val due = remember(openTasks, doneTasks, shown, selected) { (openTasks.filter { it.dueOn == shown } + doneTasks.filter { it.dueOn == shown }).filter { matches(it.project, selected) }.distinctBy { it.id }.sortedWith(compareBy<TaskItem> { it.done }.thenBy { it.position }.thenBy { it.title.lowercase() }) }
-                val anyTime = if (!mode && !showCompleted && !showArchive && showAnytime) (openTasks + doneTasks.filter { it.id in finishing }).filter { it.dueOn == null && matches(it.project, selected) }.distinctBy { it.id }.sortedWith(compareBy<TaskItem> { it.position }.thenBy { it.title.lowercase() }) else emptyList()
+                val leavingAside = state.rosterWontDo.filter { finishing.leavingAside(it.id) }
+                val due = remember(openTasks, doneTasks, leavingAside, shown, selected) {
+                    (openTasks + doneTasks + leavingAside)
+                        .filter { it.dueOn == shown && matches(it.project, selected) }
+                        .distinctBy { it.id }
+                        .sortedWith(compareBy<TaskItem> { it.done }.thenBy { it.position }.thenBy { it.title.lowercase() })
+                }
+                val anyTime = if (!mode && !showCompleted && !showArchive && showAnytime) {
+                    (openTasks + doneTasks.filter { it.id in finishing } + leavingAside)
+                        .filter { it.dueOn == null && matches(it.project, selected) }
+                        .distinctBy { it.id }.sortedWith(compareBy<TaskItem> { it.position }.thenBy { it.title.lowercase() })
+                } else emptyList()
                 val done = doneTasks.filter { matches(it.project, selected) }.sortedBy { it.title.lowercase() }
                 val habitRows = remember(archived, habits, showArchive, selected, shown) { (if (showArchive) archived else habits).filter { matches(it.project, selected) && (showArchive || occursOn(it.repeat, shown)) }.sortedWith(compareBy<HabitItem> { it.position }.thenBy { it.title.lowercase() }) }
                 val pastDue = if (!mode && !showCompleted && !showArchive && shown == day) overdue else emptyList()
                 val setAsideRows = if (!mode && !showCompleted && !showArchive) {
-                    state.rosterWontDo.filter { it.dueOn == shown && matches(it.project, selected) }
+                    state.rosterWontDo.filter { it.dueOn == shown && matches(it.project, selected) && !finishing.leavingAside(it.id) }
                 } else emptyList()
-                val dueOpen = due.filterNot { it.done }
+                val dueOpen = due.filterNot { it.done || it.wontDo }
                 val dayFinished = if (groupTasks) emptyList() else due.filter { it.done && it.id !in finishing }
                 val nothing = when {
                     mode -> habitRows.isEmpty()
@@ -728,12 +738,18 @@ internal fun DayHome(
                     if (dragOrder.isNotEmpty()) model.reorderTasks(dragOrder)
                     dragOrder = emptyList()
                 }
+                fun wontDo(task: TaskItem) {
+                    finishing.update(task.id, !reduceMotion, scope, aside = true)
+                    setAside(task)
+                }
                 val onTaskToggle: (TaskItem) -> Unit = { task ->
                     val firstIndex = listState.firstVisibleItemIndex
                     val firstKey = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstIndex }?.key
                     // Keep the viewport in place when the first visible task moves to the other end.
                     if (firstKey == task.id) listState.requestScrollToItem(firstIndex, listState.firstVisibleItemScrollOffset)
-                    finishing.update(task.id, !task.checked && !reduceMotion, scope)
+                    val moves = !showCompleted && !task.checked && task.withCheck(true).done &&
+                        (!groupedTasks || task.dueOn == null || changesGroupPosition(task, due))
+                    finishing.update(task.id, moves && !reduceMotion, scope)
                     toggle(task)
                 }
                 LazyColumn(
@@ -845,8 +861,10 @@ internal fun DayHome(
                                 val grouped = groupedTasks
                                 val rows = if (allowReorder) orderedOpen(band.items) + band.items.filter { it.done && it.id !in finishing } else band.items
                                 if (grouped) item(key = "task-group-$label-${band.id}") {
-                                    GroupShell(band.name, band.color, rows.size, colors, settle(reduceMotion), band.icon, rows.count { it.checked }) {
-                                        GroupedTaskRows(rows, colors, allowReorder,
+                                    val lastAside = rows.singleOrNull()?.takeIf { it.wontDo }
+                                    val groupMotion = lastAside?.let { finishing.row(it) } ?: settle(reduceMotion)
+                                    GroupShell(band.name, band.color, rows.size, colors, groupMotion, band.icon, rows.count { it.checked }) {
+                                        GroupedTaskRows(rows, colors, allowReorder, finishing,
                                             onReorder = { model.reorderTasks(it) },
                                             onToggle = onTaskToggle,
                                             onWontDo = { wontDo(it) },
@@ -855,7 +873,7 @@ internal fun DayHome(
                                 }
                                 if (!grouped) items(rows, key = { it.id }) { task ->
                                     BoardTask(
-                                        task, colors, taskDrag, allowReorder && !task.done && rows.count { !it.done } > 1,
+                                        task, colors, taskDrag, finishing.row(task), allowReorder && !task.done && rows.count { !it.done } > 1,
                                         grouped = grouped, firstInGroup = task.id == rows.first().id, lastInGroup = task.id == rows.last().id,
                                         groupCaption = selected == "all" && !grouped,
                                         reduceMotion = reduceMotion, onDragStopped = onDragStopped, onToggle = { onTaskToggle(task) },
@@ -887,27 +905,21 @@ internal fun DayHome(
                                 BoardAccordion("Completed", dayFinished.size, completedExpanded, colors, TasksMark, colors.task, {
                                     completedExpanded = !completedExpanded
                                     Prefs.setCompletedExpanded(context, completedExpanded)
-                                }) {
+                                }, headerMotion = finishing.header(dayFinished)) {
                                     dayFinished.forEach { task ->
                                         key(task.id) {
                                             TaskCard(task, colors, showGroup = selected == "all", late = false,
-                                                onToggle = { onTaskToggle(task) }, animateEntry = false,
+                                                onToggle = { onTaskToggle(task) }, modifier = finishing.row(task), animateEntry = false,
                                                 onOpen = { model.openTask(task.id) })
                                         }
                                     }
                                 }
                             }
                             if (setAsideRows.isNotEmpty()) item(key = "wontdo-accordion") {
-                                BoardAccordion("Won’t do", setAsideRows.size, wontExpanded, colors, CloseMark, colors.muted, {
+                                WontDoSection(setAsideRows, wontExpanded, colors, finishing, onToggle = {
                                     wontExpanded = !wontExpanded
                                     Prefs.setWontExpanded(context, wontExpanded)
-                                }) {
-                                    setAsideRows.forEach { task ->
-                                        key(task.id) {
-                                            WontDoRow(task, colors) { scope.launch { model.setTaskWontDo(task.id, false) } }
-                                        }
-                                    }
-                                }
+                                }, onRestore = { task -> scope.launch { model.setTaskWontDo(task.id, false) } })
                             }
                         }
                     }
@@ -1393,16 +1405,22 @@ private fun RowScope.WeekDay(
 ) {
     val day = remember(date) { LocalDate.parse(date) }
     val shape = RoundedCornerShape(16.dp)
-    val fill by animateColorAsState(if (selected) accent else Color.Transparent,
-        tween(if (reduce) 0 else TaskoMotion.Feedback), label = "Selected date")
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed && !reduce) .94f else 1f,
+        if (reduce) snap() else if (pressed) TaskoMotion.press() else TaskoMotion.release(),
+        label = "Date press",
+    )
     val letter = if (selected) onAccent else colors.muted
     val number = if (selected) onAccent else if (today) colors.today else colors.ink
     Column(
         Modifier.weight(1f).fillMaxHeight().semantics {
             contentDescription = marks.label(date)
             this.selected = selected
-        }.clip(shape).background(fill)
-            .clickable(role = Role.Button, onClick = onPick),
+        }.clickable(interactions, null, role = Role.Button, onClick = onPick)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(if (selected) accent else if (pressed) colors.sunken else Color.Transparent, shape),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -1493,6 +1511,21 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WontDoSection(
+    tasks: List<TaskItem>, expanded: Boolean, colors: TaskoColors, finishing: FinishingRows,
+    onToggle: () -> Unit, onRestore: (TaskItem) -> Unit,
+) {
+    BoardAccordion("Won’t do", tasks.size, expanded, colors, CloseMark, colors.muted,
+        onToggle = onToggle, headerMotion = finishing.header(tasks)) {
+        tasks.forEach { task ->
+            key(task.id) {
+                Box(finishing.row(task)) { WontDoRow(task, colors) { onRestore(task) } }
             }
         }
     }
@@ -2016,7 +2049,7 @@ private fun ComposerSheet(
     val options = listOf(
         CaptureOption(if (kind == "habit") "repeat" else "when", if (kind == "habit") "Repeat" else "Due date",
             if (kind == "habit") repeatValue else whenValue, CalendarMark),
-        CaptureOption("group", if (kind == "habit") "Group" else "Project", groupName, groupIcon(allowed.find { it.id == projectId }?.icon).mark),
+        CaptureOption("group", if (kind == "habit") "Group" else "Project", groupName, if (projectId == null) InboxTray else groupIcon(allowed.find { it.id == projectId }?.icon).mark),
     ) + (if (kind == "task" && projectId != null) listOf(
         CaptureOption("milestone", "Milestone", milestoneName ?: "Project only", MilestoneMark)
     ) else emptyList()) + listOf(
@@ -2168,7 +2201,7 @@ private fun ComposerSheet(
             Reveal(panel == "group") {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                     .background(colors.sunken).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChoiceTile("Inbox", if (kind == "habit") "No group" else "No project", projectId == null, colors, Modifier.fillMaxWidth(), actionIcon = GroupMark) {
+                    ChoiceTile("Inbox", if (kind == "habit") "No group" else "No project", projectId == null, colors, Modifier.fillMaxWidth(), actionIcon = InboxTray) {
                         heldGroup = true
                         holdGroup = null
                         heldMilestone = true
@@ -3327,7 +3360,7 @@ private fun AimRow(
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProjectIconTile(icon, color?.let(::parseHex) ?: colors.muted, colors)
+        ProjectIconTile(icon, color?.let(::parseHex) ?: colors.muted, colors, inbox = id == "inbox")
         Spacer(Modifier.width(7.dp))
         Text(name, color = textColor, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (selected) Text("+", color = accent, fontFamily = TaskoFont, fontSize = 18.sp, modifier = Modifier.padding(start = 4.dp))
@@ -3552,11 +3585,9 @@ internal fun HeaderProgress(bands: List<MeterBand>, projects: List<Project>, col
             FlowRow(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 bands.forEach { band ->
                     val tint = band.color?.let(::parseHex) ?: tone
-                    val icon = if (band.id == "inbox") GroupMark else projects.find { it.id == band.id }?.let { groupIcon(it.icon).mark } ?: GroupMark
+                    val icon = projects.find { it.id == band.id }?.icon
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                            Icon(icon, null, tint = tint, modifier = Modifier.size(15.dp))
-                        }
+                        ProjectIconTile(icon, tint, colors, 28.dp, inbox = band.id == "inbox")
                         Text("${band.name}  ${band.done}/${band.total}", color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp)
                     }
@@ -3622,7 +3653,8 @@ private fun BoardToolbar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(GroupMark, null, tint = colors.muted, modifier = Modifier.size(15.dp))
+                        val project = projects.find { it.id == group }
+                        ProjectIconTile(project?.icon, project.controlColor(colors.muted), colors, 19.dp, inbox = group == "inbox")
                         Text(groupName, color = colors.ink, style = TaskoTypography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         DisclosureArrow(menu, colors)
                     }
@@ -3697,14 +3729,16 @@ private fun GroupShell(name: String, color: String?, count: Int, colors: TaskoCo
 }
 
 @Composable
-private fun GroupHeading(name: String, color: String?, count: Int, colors: TaskoColors, modifier: Modifier = Modifier, icon: String? = null, checked: Int = 0) {
+internal fun GroupHeading(
+    name: String, color: String?, count: Int, colors: TaskoColors, modifier: Modifier = Modifier,
+    icon: String? = null, checked: Int = 0, face: ProjectFace = ProjectFace.Outline,
+) {
     val dot = color?.let(::parseHex) ?: colors.faint
     Row(
         modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (color != null) ProjectIconTile(icon, dot, colors)
-        else Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        ProjectIconTile(icon, dot, colors, face = face, inbox = color == null)
         Spacer(Modifier.width(9.dp))
         Text(name, color = colors.ink, style = TaskoTypography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Text("$checked of $count", color = if (checked == count) colors.complete else colors.muted, style = TaskoTypography.bodySmall)
@@ -3716,6 +3750,7 @@ private fun LazyItemScope.BoardTask(
     task: TaskItem,
     colors: TaskoColors,
     dragState: ReorderableLazyListState,
+    transfer: Modifier,
     canDrag: Boolean,
     grouped: Boolean = false,
     firstInGroup: Boolean = false,
@@ -3737,7 +3772,7 @@ private fun LazyItemScope.BoardTask(
         val frame = if (grouped) Modifier
             .padding(start = 4.dp, end = 4.dp, bottom = 6.dp)
         else Modifier.padding(bottom = 2.dp)
-        Column(frame.fillMaxWidth()) {
+        Column(transfer.then(frame).fillMaxWidth()) {
             TaskCard(
                 task, colors, showGroup = false, groupCaption = groupCaption, late = false, onToggle = onToggle,
                 gesture = Modifier.longPressDraggableHandle(
@@ -3792,6 +3827,7 @@ private fun GroupedTaskRows(
     tasks: List<TaskItem>,
     colors: TaskoColors,
     canDrag: Boolean,
+    finishing: FinishingRows,
     onReorder: (List<String>) -> Unit,
     onToggle: (TaskItem) -> Unit,
     onWontDo: (TaskItem) -> Unit,
@@ -3816,7 +3852,9 @@ private fun GroupedTaskRows(
             ReorderableItem {
                 TaskCard(task, colors, showGroup = false, late = false,
                     onToggle = { onToggle(task) },
-                    modifier = Modifier.zIndex(if (isDragging) 1f else 0f),
+                    modifier = Modifier.zIndex(if (isDragging) 1f else 0f).then(
+                        if (rows.size == 1 && task.wontDo) Modifier else finishing.row(task)
+                    ),
                     gesture = Modifier.longPressDraggableHandle(
                         enabled = canDrag && !task.done && rows.count { !it.done } > 1,
                         onDragStarted = { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) },
@@ -3926,6 +3964,7 @@ internal fun BoardAccordion(
     leadingIcon: ImageVector,
     tone: Color,
     onToggle: () -> Unit,
+    headerMotion: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val reduce = prefersReducedMotion()
@@ -3937,7 +3976,7 @@ internal fun BoardAccordion(
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).background(colors.surface)) {
         Row(
-            Modifier.fillMaxWidth().semantics {
+            headerMotion.fillMaxWidth().semantics {
                 heading()
                 stateDescription = if (expanded) "Expanded" else "Collapsed"
             }.clickable(role = Role.Button, onClick = onToggle).heightIn(min = 58.dp).padding(horizontal = 14.dp),
@@ -4126,15 +4165,12 @@ internal fun GroupMenu(
         options.forEach { (id, name) ->
             val count = countFor(id, habitsMode, archive, completed, focus, day, openTasks, doneTasks, habits, archived)
             val project = projects.find { it.id == id }
-            val view = LocalView.current
-            Row(Modifier.fillMaxWidth().clickable {
-                view.pulse()
-                onPick(id)
-            }.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (project != null) {
-                    Dot(project.color)
-                    Spacer(Modifier.width(8.dp))
-                } else Spacer(Modifier.width(16.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = TaskoSize.target)
+                .semantics { selected = group == id }
+                .clickable(role = Role.Button) { onPick(id) }
+                .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                ProjectIconTile(project?.icon, project.controlColor(colors.muted), colors, inbox = id == "inbox")
+                Spacer(Modifier.width(8.dp))
                 Text(name, color = if (group == id) accent else colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(count.toString(), color = colors.muted, fontFamily = TaskoFont, fontSize = 13.sp)
             }

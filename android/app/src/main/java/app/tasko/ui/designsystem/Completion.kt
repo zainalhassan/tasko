@@ -1,7 +1,7 @@
 package app.tasko.ui
 
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -65,7 +65,6 @@ internal fun CheckBox(
     val reduce = prefersReducedMotion()
     val speed = LocalCheckSpeed.current
     val view = LocalView.current
-    val bg by animateColorAsState(if (waiting) fill.copy(alpha = 0.25f) else if (done) fill else Color.Transparent, tween(if (reduce) 0 else TaskoMotion.Exit), label = "check")
     val background = MaterialTheme.colorScheme.surface
     val outline = needsOutline(fill, background)
     val visibleInk = if (outline) contrastInk(background) else fill
@@ -143,7 +142,10 @@ internal fun CheckBox(
             Modifier.size(23.dp).graphicsLayer {
                 scaleX = compression * rebound.value
                 scaleY = scaleX
-            }.background(bg, CircleShape).border(1.5.dp, fill, CircleShape)
+            }.drawBehind {
+                if (waiting) drawCircle(fill.copy(alpha = .25f))
+                else if (stroke > 0f) drawCircle(fill, radius = size.minDimension * .5f * (stroke / .55f).coerceAtMost(1f))
+            }.border(1.5.dp, fill, CircleShape)
                 .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
@@ -152,15 +154,17 @@ internal fun CheckBox(
             }
             if (waiting) {
                 Box(Modifier.size(10.dp, 2.dp).background(visibleInk, RoundedCornerShape(1.dp)))
-            } else if (stroke > 0f) {
+            } else {
                 Canvas(Modifier.size(15.dp)) {
+                    val trace = ((stroke - .28f) / .72f).coerceIn(0f, 1f)
+                    if (trace == 0f) return@Canvas
                     val start = Offset(size.width * .13f, size.height * .51f)
                     val corner = Offset(size.width * .40f, size.height * .77f)
                     val end = Offset(size.width * .89f, size.height * .23f)
                     val weight = 2.2.dp.toPx()
-                    drawLine(onFill, start, start + (corner - start) * (stroke / .34f).coerceAtMost(1f), weight, StrokeCap.Round)
-                    if (stroke > .34f) {
-                        drawLine(onFill, corner, corner + (end - corner) * ((stroke - .34f) / .66f), weight, StrokeCap.Round)
+                    drawLine(onFill, start, start + (corner - start) * (trace / .34f).coerceAtMost(1f), weight, StrokeCap.Round)
+                    if (trace > .34f) {
+                        drawLine(onFill, corner, corner + (end - corner) * ((trace - .34f) / .66f), weight, StrokeCap.Round)
                     }
                 }
             }
@@ -168,26 +172,6 @@ internal fun CheckBox(
     }
 }
 internal val LocalCheckSpeed = compositionLocalOf { 1 }
-
-/** Keep stable list keys until the completion stroke has had time to draw. */
-internal class FinishingRows {
-    private val active = mutableStateMapOf<String, Any>()
-
-    operator fun contains(id: String) = id in active
-
-    fun update(id: String, hold: Boolean, scope: kotlinx.coroutines.CoroutineScope) {
-        if (!hold) {
-            active.remove(id)
-            return
-        }
-        val activation = Any()
-        active[id] = activation
-        scope.launch {
-            kotlinx.coroutines.delay(TaskoMotion.CheckHold)
-            if (active[id] === activation) active.remove(id)
-        }
-    }
-}
 
 internal const val DayCompleteMessage = "All tasks due today are done!"
 

@@ -59,7 +59,7 @@ The fixture includes projects, subtasks, a priority, a completed task and a two-
 
 ## Compact cards
 
-Use `ProjectIconTile` for project and habit group identity. Its default 22dp face has a 7dp corner radius, top highlight, darker lower rim and 2dp shadow. The glyph adapts to the fill. Keep grouped rows flat. Show the tile at section level when the section already names the project.
+Use `ProjectIconTile` for project and habit group identity. At 22dp and below use an outline, with a tray for Inbox and a folder for projects without a custom symbol. At 28–32dp use a rounded field with 11% project tint on light surfaces and 18% on dark. The glyph adjusts toward black or white to reach 4.5:1 against its backing. Preserve the stored project colour for checkboxes and progress. The debug gallery compares these with a solid alternative. Keep grouped rows flat and show the icon once at section level.
 
 `TaskCardContent` aligns the checkbox and text in a row with a 52dp minimum. Metadata raises the minimum to 68dp. Keep the 48dp checkbox target even when its circle is only 23dp. Allow the card to grow for wrapping and large type. `CardTiming` puts the priority flag immediately before the reminder time. Omit either independently and leave the trailing area empty when neither applies. At large font sizes, the pair can move to a second line.
 

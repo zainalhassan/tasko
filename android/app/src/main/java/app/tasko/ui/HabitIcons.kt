@@ -95,8 +95,10 @@ internal fun HabitIconPicker(selectedId: String?, accent: Color, colors: TaskoCo
     }
 }
 
+internal val InboxTray = habitMark(null, "Inbox", "M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5").mark
+
 internal val groupIconChoices = listOf(
-    HabitIcon(null, "Folder", GroupMark),
+    habitMark(null, "Folder", "M3 5h7l2 2h9v12H3z"),
     habitMark("home", "Home", "M3 11l9-8l9 8M5 10v11h14V10M9 21v-7h6v7"),
     habitMark("work", "Work", "M3 7h18v14H3zM8 7V3h8v4M3 12c6 4 12 4 18 0M10 14h4"),
     habitMark("people", "People", "M9 11a4 4 0 1 0 0-8a4 4 0 1 0 0 8zM2 21v-2a7 7 0 0 1 14 0v2M17 4a4 4 0 0 1 0 8M19 15a6 6 0 0 1 3 6"),

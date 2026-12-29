@@ -34,4 +34,8 @@ For each pass, reset gfxinfo for the preview, toggle the Inbox check four times 
 
 ## Compact board fixture
 
-Add `--cards` to the preview command for a warm Studio briefcase and a green Home tile. Review the project timeline has both a flag and a reminder, bread has only a reminder, the train has only a flag and library books have neither. Open the Studio task and check that Design review follows Studio. Switch to Inbox, reopen the editor and verify the milestone is gone. Repeat in dark mode using `--dark`. The component gallery includes a pale project colour and a long task title.
+Add `--cards` to the preview command for a warm Studio briefcase and a green Home icon. Review the project timeline has both a flag and a reminder, bread has only a reminder, the train has only a flag and library books have neither. Open the Studio task and check that Design review follows Studio. Switch to Inbox, reopen the editor and verify the milestone is gone. Repeat in dark mode using `--dark`. The component gallery includes a pale project colour and a long task title.
+
+## Task transfers
+
+Add `--transfers --cards` to the isolated preview command. This disables grouping, opens both sections and sets the left swipe to Won’t do in the sample installation. Check bread and swipe the timeline task left. Verify Completed shows two and Won’t do shows one. Collapse both sections, repeat with two other rows and confirm the headers remain collapsed. Check and immediately uncheck the last row. Verify it stays open. Repeat with Android animations disabled before launch. Check default grouping separately, including the last item of a project.

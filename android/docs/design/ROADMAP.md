@@ -1,5 +1,15 @@
 # Android rollout
 
+## Android 2.13.0 · task transitions and project symbols
+
+Completed and Won’t do now share a [row transition](MOTION.md#moving-between-task-sections). Project details separate set-aside tasks from open tasks and offer Restore. In the [sample board](SCREENS.md#task-destinations) on Android 14, a check and a left swipe produced two completed tasks and one set-aside task. Repeating both with the sections closed updated the counts to three and two without expanding either. Rapidly checking and unchecking the last open task kept it in place. The dark theme with system animations disabled reached the same final state.
+
+The [icon comparison](SCREENS.md#project-symbols) uses real group headings. Compact views use outlines and Projects uses a softly tinted backing. The tray identifies Inbox in the board, filter, progress details and editor. Week dates and project rows respond to touch. Completion fills from the centre before the tick finishes drawing.
+
+**Checked on an Android 14 emulator.** The six offline tasks fit on Today in both themes. The Studio filter showed two tasks. The expanded progress totals matched the groups. A short card swipe left the count unchanged. A rapid check and uncheck returned the total to one of six. The gallery covered slow replay, reduced motion and 1.6× text. These checks used synthetic data. The Android release uses version code 44.
+
+**Still open.** Check physical feedback and frame timing on a phone. Verify TalkBack, 200% type on a narrow device and interrupted transitions. Further design candidates include continuous day dragging, an editor transition that preserves the row position, faster capture and milestone reordering. Keep these separate from the 2.12.0 release.
+
 ## Android 2.12.0 · compact cards and gestures
 
 **Implemented.** Project colours now carry through to checks and raised icon tiles. Task cards pair the flag with the reminder on the right and show the assigned milestone below the title. In the editor the milestone follows its project. See [phone examples](SCREENS.md#compact-cards-and-project-identity) and [gesture rules](INTERACTIONS.md#android-gesture-ownership).

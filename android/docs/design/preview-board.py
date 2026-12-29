@@ -24,6 +24,7 @@ if __name__ == '__main__':
     parser.add_argument('apk')
     parser.add_argument('--schedule', action='store_true', help='Include future dated tasks')
     parser.add_argument('--cards', action='store_true', help='Show project icons, a milestone and priority with time')
+    parser.add_argument('--transfers', action='store_true', help='Ungroup tasks, expand both sections and assign left swipe to Won’t do')
     parser.add_argument('--setup', action='store_true', help='Show the first-run wizard')
     parser.add_argument('--dark', action='store_true', help='Start in dark mode')
     args = parser.parse_args()
@@ -71,10 +72,15 @@ if __name__ == '__main__':
         ]
     adb('shell', 'run-as', PACKAGE, 'mkdir', '-p', 'shared_prefs', 'files')
     seed('files/tasko-board.json', json.dumps(board))
+    transfer_prefs = """<boolean name="group_tasks" value="false"/>
+        <boolean name="completed_expanded" value="true"/>
+        <boolean name="wont_expanded" value="true"/>
+        <string name="swipe_end">wontdo</string>""" if args.transfers else ""
     seed('shared_prefs/tasko.xml', f'''<map>
         <string name="base_url">http://127.0.0.1:1</string>
         <string name="name">{"" if args.setup else "Sample"}</string>
         <string name="theme">{"dark" if args.dark else "light"}</string>
+        {transfer_prefs}
         <boolean name="asked_notifications" value="true"/>
     </map>''')
     print(adb('shell', 'am', 'start', '-W', '-n', PACKAGE + '/app.tasko.MainActivity'))

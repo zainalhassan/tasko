@@ -26,3 +26,17 @@ Swipe distance is measured from the initial contact. The threshold is the smalle
 On supported Android versions, the system Back gesture moves the active browse page toward the opposite edge and scales it down by up to 5.5%. Cancelling returns it to full size. With reduced motion, keep the page still and close immediately on commit.
 
 The last local check for today earns a seal in the Undo message. Require the full roster to have no outstanding task due today or earlier after the change. Future dates and unscheduled tasks do not block it. A shared task still waiting on others does.
+
+## Check fill and press feedback
+
+Fill the circle from its centre during the first 55% of stroke progress. Begin drawing the tick at 28% so its leading edge stays on the fill. Use one reversible progress value for both, including in slow replay. A rapid second tap reverses the paint and cancels the rebound. Keep the model update immediate.
+
+Week dates compress to 94% on press and spring back on release or cancellation. Change the selection background and its text together. Larger project symbols use the same press source as their row. Reduced motion keeps scale at one.
+
+## Moving between task sections
+
+A local check keeps its original slot for 420ms to finish the stroke. A Won’t do swipe starts closing its slot on release. Both use the same 180ms exit and 280ms entrance. Fade and shrink the old slot while moving down by up to 12dp. Reveal the new slot from just above its resting position. Measure at the full width throughout so the title keeps its line breaks.
+
+A new section reveals its header with the first task. An existing section rolls its count. Respect its expanded preference and leave the viewport under the user’s control. In grouped mode, avoid a second animation for a check that stays in place. With motion disabled, apply the roster change in one step.
+
+Only the presentation tracks the handoff. The model updates immediately. A second toggle invalidates the previous transfer for that ID. Remote updates and shared checks waiting on another person do not start a transfer.

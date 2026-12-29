@@ -78,3 +78,25 @@ The same six offline sample tasks on the CPH2841 show four combinations of prior
 | Edit task | Projects |
 |---|---|
 | ![Studio followed by Design review](examples/compact-edit.png) | ![Raised tiles in Projects](examples/compact-projects.png) |
+
+## Project symbols
+
+The Android 14 gallery compares the same project headers in both themes. The outline leaves the largest readable glyph at 22dp. Tinted fields work well in the larger space on Projects. The solid field repeats the visual weight of a completed check, so it stays in the gallery.
+
+![Outline, tinted and solid project icons in both themes](examples/project-symbols.png)
+
+| Today | Dark theme |
+|---|---|
+| ![Today with aligned tray and project symbols](examples/outline-light.png) | ![Dark board with brighter project symbols](examples/outline-dark.png) |
+
+| Projects | Dark gallery at 1.6× with reduced motion |
+|---|---|
+| ![Larger icons with a soft tint](examples/tinted-projects.png) | ![Wrapped task title with flag and time on a separate line](examples/outline-large.png) |
+
+## Task destinations
+
+On the ungrouped daily board, completing the bread task and setting the project timeline aside produces these two sections. Restore returns a set-aside task to the open list. The same sections are available within a project milestone.
+
+| Light | Dark |
+|---|---|
+| ![Completed and Won’t do sections](examples/transfer-light.png) | ![Completed and Won’t do in dark mode](examples/transfer-dark.png) |

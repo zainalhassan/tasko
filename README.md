@@ -31,11 +31,13 @@ The app listens on port 8787. For UI work, run `npm run dev` and `npm run dev:cl
 
 ## Android
 
-[Tasko 2.12.0 for Android](https://github.com/zainalhassan/tasko/releases/tag/v2.12.0) uses Kotlin and Jetpack Compose. It works with the existing server and web app.
+[Tasko 2.13.0 for Android](https://github.com/zainalhassan/tasko/releases/tag/v2.13.0) uses Kotlin and Jetpack Compose. It works with the existing server and web app.
 
 Today groups tasks by project and shows progress for the day. Tap a circle to complete a task, or swipe until the action is ready and release. Drag back before lifting your finger to cancel. The last task due today earns a completion badge when no overdue tasks remain. Undo applies to the most recent check.
 
 Project colours carry through to checkboxes. The milestone appears below the task title and follows Project in the editor. Swipe the week strip or open board space to change days. Android Back leaves Tasko from any main tab.
+
+When a task moves into Completed or Won’t do, the gap closes and the task settles into its section. Collapsed sections stay closed and update their counts. Turn off animations in Android to skip the movement.
 
 Search opens a matching subtask in its parent editor. Upcoming shows the next 30 days. Timeline keeps task names visible as you scroll across dates. Habit history keeps today’s count available offline and offers Retry when earlier check-ins cannot load.
 

@@ -100,7 +100,7 @@ internal fun FocusSheetInput(requester: androidx.compose.ui.focus.FocusRequester
     }
 }
 
-private fun Modifier.ignoreInputWhileClosing(open: Boolean): Modifier {
+internal fun Modifier.ignoreInputWhileClosing(open: Boolean): Modifier {
     if (open) return this
     return clearAndSetSemantics { invisibleToUser() }.pointerInput(Unit) {
         awaitPointerEventScope {

@@ -13,4 +13,4 @@
 
 Use project colours on identifiers, completion controls and progress segments. Pair status colours with words or symbols. Use neutral text on tinted surfaces.
 
-Use DM Sans. Large titles are 32sp bold, page titles 26sp bold, section headings 18sp semibold, tasks 16sp regular, controls 15sp semibold, supporting copy 14sp and metadata 12sp. Let lines wrap. Use a 4dp grid, 20dp gutters and 24–32dp between major sections. Use smaller corners within groups and reserve elevation for overlays, dragged content and the small raised project tile. Keep the row itself flat.
+Use DM Sans. Large titles are 32sp bold, page titles 26sp bold, section headings 18sp semibold, tasks 16sp regular, controls 15sp semibold, supporting copy 14sp and metadata 12sp. Let lines wrap. Use a 4dp grid, 20dp gutters and 24–32dp between major sections. Use smaller corners within groups and reserve elevation for overlays and dragged content. Keep the row itself flat.

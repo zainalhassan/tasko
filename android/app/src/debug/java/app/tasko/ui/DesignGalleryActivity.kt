@@ -2,6 +2,7 @@ package app.tasko.ui
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +25,7 @@ import kotlinx.coroutines.delay
 class DesignGalleryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent { Gallery(this) }
     }
 }
@@ -116,7 +118,15 @@ private fun Gallery(activity: ComponentActivity) {
                         CheckBox(sample, colors.complete, onPaint(colors.complete), "Sample", input = input) { sample = !sample }
                         TextButton({ replay++ }) { Text("Replay") }
                     }
-                    Column(inset) { WelcomeCheck(colors) }
+                    Column(inset) {
+                        Text("Project icons", style = TaskoTypography.titleMedium)
+                        ProjectFace.entries.forEach { face ->
+                            Text(face.name, style = TaskoTypography.bodySmall, color = colors.muted)
+                            GroupHeading("Studio", "#BA542B", 2, colors, icon = "work", face = face)
+                            GroupHeading("Home", "#16815C", 3, colors, icon = "home", checked = 1, face = face)
+                        }
+                        WelcomeCheck(colors)
+                    }
                     Text("Tap a title to edit. Swipe a row to try its actions. Changes stay in this preview.",
                         inset, color = colors.muted, style = TaskoTypography.bodyMedium)
                 }

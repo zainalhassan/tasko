@@ -1,6 +1,7 @@
 package app.tasko.ui
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.ui.graphics.Color
@@ -57,6 +58,7 @@ internal fun ProjectsHome(
     onSelect: (String?) -> Unit,
     onOpenTask: (TaskItem) -> Unit,
     onToggle: (TaskItem) -> Unit,
+    onWontDo: (TaskItem) -> Unit,
     onAddProject: () -> Unit,
 ) {
     val projects = model.state.projects.filter { it.kind != "habit" }.sortedBy { it.position }
@@ -87,15 +89,17 @@ internal fun ProjectsHome(
                 Column(Modifier.fillMaxWidth().paper(colors, radius = TaskoSize.rowCorner)) {
                     projects.forEachIndexed { index, project ->
                         key(project.id) {
-                            val tint = parseHex(project.color)
+                            val tint = project.controlColor(colors.task)
+                            val source = remember { MutableInteractionSource() }
+                            val pressed by source.collectIsPressedAsState()
                             Row(
                                 Modifier.fillMaxWidth().rowRule(index < projects.lastIndex, colors)
-                                    .clickable(role = Role.Button) { onSelect(project.id) }
+                                    .clickable(source, androidx.compose.foundation.LocalIndication.current, role = Role.Button) { onSelect(project.id) }
                                     .padding(horizontal = 14.dp, vertical = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                ProjectIconTile(project.icon, tint, colors, 32.dp)
+                                ProjectIconTile(project.icon, tint, colors, 32.dp, pressed)
                                 Column(Modifier.weight(1f)) {
                                     Text(project.name, color = colors.ink, style = TaskoTypography.titleMedium)
                                     if (!project.mine) Text("Shared with you", color = colors.muted, style = TaskoTypography.bodySmall)
@@ -150,17 +154,25 @@ internal fun ProjectsHome(
             val visible = groups[milestoneId].orEmpty()
             val finishing = remember(selected.id, milestoneId) { FinishingRows() }
             fun check(task: TaskItem) {
-                finishing.update(task.id, !task.checked && !reduce, scope)
+                finishing.update(task.id, !task.checked && task.withCheck(true).isFinished() && !reduce, scope)
                 onToggle(task)
             }
-            val (finished, pending) = visible.partition { it.isFinished() && it.id !in finishing }
+            val (aside, remaining) = visible.partition { it.wontDo && !finishing.leavingAside(it.id) }
+            val (finished, open) = remaining.partition { it.isFinished() && it.id !in finishing }
+            // The model moves a changed task between rosters immediately. Keep its
+            // original display order while its slot closes.
+            val pending = open.sortedWith(compareBy<TaskItem> { it.position }.thenBy { it.id })
+            val openIds = remember(model.state.rosterOpen) { model.state.rosterOpen.mapTo(mutableSetOf()) { it.id } }
             if (pending.isNotEmpty() || visible.isEmpty()) {
-                Column(Modifier.fillMaxWidth().paper(colors, radius = TaskoSize.rowCorner)
-                    .animateContentSize(if (reduce) snap() else TaskoMotion.settle())) {
+                Column(Modifier.fillMaxWidth().paper(colors, radius = TaskoSize.rowCorner)) {
                     if (visible.isEmpty()) Text("No tasks yet", color = colors.muted, modifier = Modifier.padding(16.dp))
                     pending.forEachIndexed { index, task -> key(task.id) {
-                        TaskCard(task, colors, showGroup = false, late = false, nested = true,
+                        TaskCard(task, colors, showGroup = false, late = false, nested = true, modifier = finishing.row(task),
                             rowShape = RoundedCornerShape(0.dp), rowSeparator = index < pending.lastIndex,
+                            onWontDo = if (task.id !in openIds) null else { {
+                                finishing.update(task.id, !reduce, scope, aside = true)
+                                onWontDo(task)
+                            } },
                             onToggle = { check(task) }, onOpen = { onOpenTask(task) })
                     } }
                 }
@@ -168,12 +180,17 @@ internal fun ProjectsHome(
             if (finished.isNotEmpty()) key(selected.id, milestoneId) {
                 var expanded by rememberSaveable { mutableStateOf(false) }
                 BoardAccordion("Completed", finished.size, expanded, colors, TasksMark, colors.task,
-                    onToggle = { expanded = !expanded }) {
+                    onToggle = { expanded = !expanded }, headerMotion = finishing.header(finished)) {
                     finished.forEach { task -> key(task.id) {
                         TaskCard(task, colors, showGroup = false, late = false, animateEntry = false,
-                            onToggle = { onToggle(task) }, onOpen = { onOpenTask(task) })
+                            modifier = finishing.row(task), onToggle = { check(task) }, onOpen = { onOpenTask(task) })
                     } }
                 }
+            }
+            if (aside.isNotEmpty()) key(selected.id, milestoneId) {
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                WontDoSection(aside, expanded, colors, finishing, onToggle = { expanded = !expanded },
+                    onRestore = { task -> scope.launch { model.setTaskWontDo(task.id, false) } })
             }
             if (message.isNotBlank()) Text(message, color = colors.danger)
         }

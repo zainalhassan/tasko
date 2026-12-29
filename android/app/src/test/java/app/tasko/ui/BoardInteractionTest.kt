@@ -27,6 +27,16 @@ class BoardInteractionTest {
         assertEquals(0, dayStep(20f, -1200f, 56f, 8f))
     }
 
+    @Test fun smallProjectSymbolsStayVisible() {
+        val orange = Color(0xFFBA542B)
+        assertEquals(orange, projectInk(orange, Color.White))
+        for (surface in listOf(Color.White, Color(0xFF1A1C21), Color(0xFFE9EAEC))) {
+            for (fill in listOf(Color.White, Color.Black, Color.Yellow, Color.Blue, orange, surface)) {
+                assertFalse(needsOutline(projectInk(fill, surface), surface, 4.5f))
+            }
+        }
+    }
+
     @Test fun readableProjectColours() {
         val p = Project("p", "Studio", color = "#FFAE13")
         assertEquals(Color(0xFFFFAE13), p.controlColor(Color.Blue))

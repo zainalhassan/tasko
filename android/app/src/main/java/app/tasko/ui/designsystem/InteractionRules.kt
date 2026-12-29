@@ -42,3 +42,15 @@ internal fun dayStep(distance: Float, speed: Float, threshold: Float, slop: Floa
     abs(distance) >= threshold || speed * sign(distance) >= 900f -> -sign(distance).toInt()
     else -> 0
 }
+
+// Grouped boards sort open rows first, then checked rows, retaining position in each set.
+internal fun changesGroupPosition(task: app.tasko.data.TaskItem, due: List<app.tasko.data.TaskItem>): Boolean {
+    val group = due.filter { it.project?.id == task.project?.id && !it.wontDo }
+    val before = group.indexOfFirst { it.id == task.id }
+    if (before < 0) return false
+    val after = group.count { other ->
+        other.id != task.id && (!other.done || other.position < task.position ||
+            (other.position == task.position && other.title.lowercase() < task.title.lowercase()))
+    }
+    return before != after
+}
