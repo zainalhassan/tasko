@@ -419,9 +419,9 @@ internal fun SearchPanel(
                 if (results.tasks.isNotEmpty()) {
                     item { SectionMark("Tasks", colors.muted) }
                     items(results.tasks, key = { "hit-${it.id}" }) { task ->
-                        val meta = listOfNotNull(task.project?.name, task.dueOn?.let { dayName(it, Api.deviceToday()) },
+                        val meta = listOfNotNull(task.project?.name, task.milestone?.name, task.dueOn?.let { dayName(it, Api.deviceToday()) },
                             when { task.done -> "Done"; task.wontDo -> "Won’t do"; else -> null })
-                        SearchResultRow(task.title, meta, colors, colors.task) { onTask(task) }
+                        SearchResultRow(task.title, meta, colors, task.project.controlColor(colors.task)) { onTask(task) }
                     }
                 }
                 if (results.habits.isNotEmpty()) {

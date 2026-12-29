@@ -43,7 +43,7 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
             busy = false
         }
     }
-    Column(Modifier.fillMaxSize().background(colors.bg).edgeBack(onBack = onBack).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
         ScreenHeading(if (projectsOnly) "Projects" else "Habit groups", null, colors, "Back", onBack, horizontalPadding = 0.dp)
         if (only == null) Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("task" to "Projects", "habit" to "Habits").forEach { (id, label) ->
@@ -56,7 +56,7 @@ internal fun GroupsPage(model: TaskoModel, colors: TaskoColors, notice: String =
             key(project.id) {
                 Column(Modifier.padding(top = 10.dp).fillMaxWidth().paper(colors).padding(12.dp)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = if (open == project.id) "Expanded" else "Collapsed" }.clickable(role = Role.Button) { open = if (open == project.id) null else project.id }, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(groupIcon(project.icon).mark, null, tint = parseHex(project.color), modifier = Modifier.size(28.dp))
+                        ProjectIconTile(project.icon, project.controlColor(colors.task), colors, 28.dp)
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                             Text(project.name, color = colors.ink, style = TaskoTypography.titleMedium)
                             Text(if (project.mine) "Appearance and sharing" else "Shared with you · Owner manages this $noun", color = colors.muted, style = TaskoTypography.bodySmall)

@@ -48,10 +48,10 @@ internal fun InlineTypingHost(colors: TaskoColors, resetKey: String, content: @C
         session = null
     }
     LaunchedEffect(resetKey) { if (session != null) close() }
-    BackHandler(enabled = session != null) { close() }
     CompositionLocalProvider(LocalInlineTyping provides { session = it }) {
         Box(Modifier.fillMaxSize()) {
             content()
+            BackHandler(enabled = session != null) { close() }
             session?.let { entry ->
                 val requester = remember(entry) { FocusRequester() }
                 val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0

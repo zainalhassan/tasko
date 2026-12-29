@@ -1,6 +1,11 @@
 package app.tasko.ui
 
 import android.os.Build
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
@@ -77,9 +82,9 @@ internal fun Modifier.calendarPull(
             val slop = viewConfiguration.touchSlop
             while (true) {
                 val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if (event.changes.size != 1 || change.isConsumed) return@awaitEachGesture
                 if (!change.pressed) break
-                if (!locked && change.isConsumed) return@awaitEachGesture
                 tracker.addPointerInputChange(change)
                 val delta = change.positionChange()
                 totalX += delta.x
@@ -114,12 +119,12 @@ internal fun Modifier.flick(enabled: Boolean = true, onFlick: (Int) -> Unit): Mo
     val latest = rememberUpdatedState(onFlick)
     val view = LocalView.current
     val density = LocalDensity.current
-    val edge = with(density) { 36.dp.toPx() }
+    val edge = rememberGestureBounds()
     val distance = with(density) { 56.dp.toPx() }
-    return pointerInput(Unit) {
+    return then(edge.modifier).pointerInput(edge) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            if (down.position.x < edge || down.position.x > size.width - edge) return@awaitEachGesture
+            if (edge.reserved(down.position.x)) return@awaitEachGesture
             val tracker = VelocityTracker()
             tracker.addPointerInputChange(down)
             var totalX = 0f
@@ -128,9 +133,9 @@ internal fun Modifier.flick(enabled: Boolean = true, onFlick: (Int) -> Unit): Mo
             val slop = viewConfiguration.touchSlop
             while (true) {
                 val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if (event.changes.size != 1 || change.isConsumed) return@awaitEachGesture
                 if (!change.pressed) break
-                if (!locked && change.isConsumed) return@awaitEachGesture
                 tracker.addPointerInputChange(change)
                 val delta = change.positionChange()
                 totalX += delta.x
@@ -143,11 +148,7 @@ internal fun Modifier.flick(enabled: Boolean = true, onFlick: (Int) -> Unit): Mo
             }
             if (!locked) return@awaitEachGesture
             val velocity = tracker.calculateVelocity().x
-            val shift = when {
-                totalX <= -distance || (velocity <= -900f && totalX < -slop) -> 1
-                totalX >= distance || (velocity >= 900f && totalX > slop) -> -1
-                else -> 0
-            }
+            val shift = dayStep(totalX, velocity, distance, slop)
             if (shift != 0) {
                 view.pulse()
                 latest.value(shift)
@@ -156,42 +157,22 @@ internal fun Modifier.flick(enabled: Boolean = true, onFlick: (Int) -> Unit): Mo
     }
 }
 
+// Input coordinates are local to a row, but the system owns the window edges.
+private class GestureBounds(val view: View, val left: Int, val right: Int) {
+    private var origin = 0f
+    val modifier = Modifier.onGloballyPositioned { origin = it.positionInWindow().x }
+    fun reserved(x: Float) = systemEdge(origin + x, view.rootView.width, left, right)
+}
+
 @Composable
-internal fun Modifier.edgeBack(enabled: Boolean = true, onBack: () -> Unit): Modifier {
-    if (!enabled) return this
-    val latest = rememberUpdatedState(onBack)
+private fun rememberGestureBounds(): GestureBounds {
     val view = LocalView.current
     val density = LocalDensity.current
-    val edge = with(density) { 32.dp.toPx() }
-    val trigger = with(density) { 72.dp.toPx() }
-    return pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            if (down.position.x > edge) return@awaitEachGesture
-            var dragged = 0f
-            var across = 0f
-            var locked = false
-            val slop = viewConfiguration.touchSlop
-            while (true) {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
-                if (!locked && change.isConsumed) return@awaitEachGesture
-                val delta = change.positionChange()
-                dragged += delta.x
-                across += delta.y
-                if (!locked) {
-                    if (abs(across) > slop && abs(across) > dragged) return@awaitEachGesture
-                    if (dragged > slop) locked = true
-                }
-                if (locked) change.consume()
-            }
-            if (locked && dragged > trigger) {
-                view.pulse()
-                latest.value()
-            }
-        }
-    }
+    val direction = LocalLayoutDirection.current
+    val insets = WindowInsets.systemGestures
+    val left = insets.getLeft(density, direction)
+    val right = insets.getRight(density, direction)
+    return remember(view, left, right) { GestureBounds(view, left, right) }
 }
 
 internal data class SwipeConfig(
@@ -236,11 +217,13 @@ internal fun SwipeCard(
     var armed by remember { mutableStateOf(false) }
     var direction by remember { mutableStateOf(0) }
     val shape = rowShape ?: RoundedCornerShape(if (nested) 0.dp else TaskoSize.rowCorner)
-    val drag = Modifier.pointerInput(startEnabled, endEnabled, startAction, endAction, reduce) {
-        if (!startEnabled && !endEnabled) return@pointerInput
+    val bounds = rememberGestureBounds()
+    val drag = bounds.modifier.pointerInput(startEnabled, endEnabled, startAction, endAction, reduce, bounds, gesturesEnabled) {
+        if (!gesturesEnabled) return@pointerInput
         try {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                if (bounds.reserved(down.position.x)) return@awaitEachGesture
                 val travel = SwipeTravel(size.width.toFloat(), density)
                 val slop = viewConfiguration.touchSlop
                 var locked = false
@@ -250,15 +233,16 @@ internal fun SwipeCard(
                     val event = awaitPointerEvent()
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (change.isConsumed || event.changes.size != 1) break
-                    if (!change.pressed) {
-                        cancelled = false
-                        break
-                    }
+                    if (!change.pressed && !locked) break
                     val movement = change.position - down.position
                     if (!locked) {
                         if (abs(movement.y) > slop && abs(movement.y) >= abs(movement.x)) break
                         if (abs(movement.x) <= slop) continue
-                        if (if (movement.x > 0) !startEnabled else !endEnabled) break
+                        // A disabled action still owns this horizontal gesture. Never page the board.
+                        if (if (movement.x > 0) !startEnabled else !endEnabled) {
+                            change.consume()
+                            return@awaitEachGesture
+                        }
                         settling?.cancel()
                         locked = true
                     }
@@ -267,6 +251,10 @@ internal fun SwipeCard(
                         !startEnabled -> movement.x.coerceAtMost(0f)
                         !endEnabled -> movement.x.coerceAtLeast(0f)
                         else -> movement.x
+                    }
+                    if (!change.pressed) {
+                        cancelled = false
+                        break
                     }
                     direction = distance.compareTo(0f)
                     displacement = travel.offset(distance)
@@ -313,7 +301,12 @@ internal fun SwipeCard(
                 .padding(horizontal = 14.dp).clearAndSetSemantics {},
                 contentAlignment = if (direction > 0) androidx.compose.ui.AbsoluteAlignment.CenterLeft
                     else androidx.compose.ui.AbsoluteAlignment.CenterRight) {
-                Text(label, color = if (armed) onPaint(tint) else colors.ink, style = TaskoTypography.labelLarge)
+                Text(label, color = if (armed) onPaint(tint) else colors.ink, style = TaskoTypography.labelLarge,
+                    modifier = Modifier.graphicsLayer {
+                        val fraction = (abs(displacement) / 80.dp.toPx()).coerceIn(0f, 1f)
+                        alpha = fraction
+                        if (!reduce) translationX = -direction * (1f - fraction) * 16.dp.toPx()
+                    })
             }
         }
         Box(Modifier.fillMaxWidth().graphicsLayer { translationX = displacement }) { content() }

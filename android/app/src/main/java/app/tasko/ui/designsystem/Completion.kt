@@ -17,7 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,7 +66,9 @@ internal fun CheckBox(
     val speed = LocalCheckSpeed.current
     val view = LocalView.current
     val bg by animateColorAsState(if (waiting) fill.copy(alpha = 0.25f) else if (done) fill else Color.Transparent, tween(if (reduce) 0 else TaskoMotion.Exit), label = "check")
-    val line by animateColorAsState(if (done) fill else lerp(fill, onFill, 0.13f).copy(alpha = 0.85f), tween(if (reduce) 0 else TaskoMotion.Exit), label = "check-line")
+    val background = MaterialTheme.colorScheme.surface
+    val outline = needsOutline(fill, background)
+    val visibleInk = if (outline) contrastInk(background) else fill
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val compression by pressScale(pressed, reduce)
@@ -108,6 +110,7 @@ internal fun CheckBox(
             },
         contentAlignment = Alignment.Center,
     ) {
+        if (outline) Box(Modifier.size(25.dp).border(1.dp, visibleInk.copy(alpha = .66f), CircleShape))
         if (segments.isNotEmpty()) {
             Canvas(Modifier.size(32.dp)) {
                 val stroke = 2.dp.toPx()
@@ -117,7 +120,7 @@ internal fun CheckBox(
                 val gap = if (segments.size == 1) 0f else minOf(8f, segment / 3)
                 segments.forEachIndexed { index, checked ->
                     drawArc(
-                        color = if (checked) fill else fill.copy(alpha = 0.25f),
+                        color = if (checked) fill else visibleInk.copy(alpha = 0.25f),
                         startAngle = -90f + index * segment + gap / 2,
                         sweepAngle = segment - gap,
                         useCenter = false,
@@ -140,7 +143,7 @@ internal fun CheckBox(
             Modifier.size(23.dp).graphicsLayer {
                 scaleX = compression * rebound.value
                 scaleY = scaleX
-            }.background(bg, CircleShape).border(1.5.dp, line, CircleShape)
+            }.background(bg, CircleShape).border(1.5.dp, fill, CircleShape)
                 .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
@@ -148,7 +151,7 @@ internal fun CheckBox(
                 Canvas(Modifier.matchParentSize()) { drawArc(fill, -90f, 360f * fraction, useCenter = true) }
             }
             if (waiting) {
-                Box(Modifier.size(10.dp, 2.dp).background(fill, RoundedCornerShape(1.dp)))
+                Box(Modifier.size(10.dp, 2.dp).background(visibleInk, RoundedCornerShape(1.dp)))
             } else if (stroke > 0f) {
                 Canvas(Modifier.size(15.dp)) {
                     val start = Offset(size.width * .13f, size.height * .51f)

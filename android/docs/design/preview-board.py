@@ -23,6 +23,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk')
     parser.add_argument('--schedule', action='store_true', help='Include future dated tasks')
+    parser.add_argument('--cards', action='store_true', help='Show project icons, a milestone and priority with time')
     parser.add_argument('--setup', action='store_true', help='Show the first-run wizard')
     parser.add_argument('--dark', action='store_true', help='Start in dark mode')
     args = parser.parse_args()
@@ -47,6 +48,12 @@ if __name__ == '__main__':
                        dict(id='charts', title='Add charts')]),
         dict(id='library', title='Return library books'),
     ]
+    if args.cards:
+        work.update(icon='work', color='#BA542B')
+        home.update(icon='home')
+        rows[2].update(remindAt='14:30')
+        rows[1].update(priority=3)
+        rows[0].update(remindAt='17:00')
     for i, task in enumerate(rows):
         task.update(position=i, dueOn=day)
     done = [dict(id='paid', title='Pay the electricity bill', dueOn=day, done=True, project=home)]

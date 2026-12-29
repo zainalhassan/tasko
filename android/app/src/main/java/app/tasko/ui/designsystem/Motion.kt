@@ -166,12 +166,12 @@ internal fun AnimatedMenu(open: Boolean, alignEnd: Boolean = false, onDismiss: (
 }
 
 @Composable
-internal fun AnimatedPage(open: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
+internal fun Modifier.pageBack(open: Boolean, onClose: () -> Unit): Modifier {
     val reduce = prefersReducedMotion()
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var edge by remember { mutableStateOf(1f) }
-    LaunchedEffect(open) { if (open) progress.snapTo(0f) }
+    LaunchedEffect(open) { progress.snapTo(0f) }
     PredictiveBackHandler(enabled = open) { events ->
         try {
             events.collect { event ->
@@ -186,16 +186,22 @@ internal fun AnimatedPage(open: Boolean, onClose: () -> Unit, content: @Composab
             throw cancelled
         }
     }
-    AnimatedVisibility(
-        visible = open,
-        modifier = Modifier.fillMaxSize().ignoreInputWhileClosing(open).graphicsLayer {
+    return this.graphicsLayer {
             val fraction = if (reduce) 0f else progress.value
             translationX = edge * size.width * .10f * fraction
             scaleX = 1f - .055f * fraction
             scaleY = scaleX
             if (fraction > 0f) shape = RoundedCornerShape(24.dp * fraction)
             clip = fraction > 0f
-        },
+        }
+}
+
+@Composable
+internal fun AnimatedPage(open: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
+    val reduce = prefersReducedMotion()
+    AnimatedVisibility(
+        visible = open,
+        modifier = Modifier.fillMaxSize().ignoreInputWhileClosing(open).pageBack(open, onClose),
         enter = if (reduce) fadeIn(snap()) else TaskoMotion.pageEnter(1),
         exit = if (reduce) fadeOut(snap()) else TaskoMotion.pageExit(-1),
     ) { content() }
@@ -272,5 +278,25 @@ internal fun <T : Any> AnimatedSheet(
             content(shown)
         }
         }
+    }
+}
+
+// Material 3 registers Back on the sheet window itself on Android 13+.
+// Register only while a picker is visible so the sheet keeps its normal exit animation.
+@Composable
+internal fun SheetChoiceBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (android.os.Build.VERSION.SDK_INT >= 33 && enabled) {
+        val currentBack by androidx.compose.runtime.rememberUpdatedState(onBack)
+        androidx.compose.runtime.DisposableEffect(view) {
+            val dispatcher = view.findOnBackInvokedDispatcher()
+            val callback = android.window.OnBackInvokedCallback { currentBack() }
+            dispatcher?.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback
+            )
+            onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
+        }
+    } else {
+        androidx.activity.compose.BackHandler(enabled, onBack)
     }
 }

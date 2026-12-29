@@ -95,9 +95,7 @@ internal fun ProjectsHome(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(groupIcon(project.icon).mark, null, tint = lerp(tint, colors.ink, .18f),
-                                    modifier = Modifier.size(32.dp).background(tint.copy(alpha = .12f),
-                                        RoundedCornerShape(10.dp)).padding(6.dp))
+                                ProjectIconTile(project.icon, tint, colors, 32.dp)
                                 Column(Modifier.weight(1f)) {
                                     Text(project.name, color = colors.ink, style = TaskoTypography.titleMedium)
                                     if (!project.mine) Text("Shared with you", color = colors.muted, style = TaskoTypography.bodySmall)
@@ -114,6 +112,8 @@ internal fun ProjectsHome(
             val groups = all.groupBy { it.milestone?.id }
             val active = milestones.find { it.id == milestoneId }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                ProjectIconTile(selected.icon, selected.controlColor(colors.task), colors, 28.dp)
+                Spacer(Modifier.width(10.dp))
                 Text(selected.name, Modifier.weight(1f), color = colors.ink,
                     style = TaskoTypography.headlineMedium)
                 if (selected.mine) Actions(selected.name, "project", colors, { editor = "project" }, { editor = "removeProject" })

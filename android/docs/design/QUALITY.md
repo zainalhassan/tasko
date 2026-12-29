@@ -31,3 +31,7 @@ Build the debug fixture with `./gradlew -PgalleryPreview assembleDebug` and copy
 Seed the isolated debug APK using [the preview script](preview-board.py). The optional flags `--setup` and `--dark` cover onboarding and appearance. For timings, use the default board. Force-stop only `app.tasko.preview`, then update it with the benchmark APK using `adb install -r`. Both APKs must have the preview package ID and matching signatures. Confirm the sample Inbox task is visible before interacting.
 
 For each pass, reset gfxinfo for the preview, toggle the Inbox check four times with an 850ms pause after each input command, then read gfxinfo. Check the foreground package before each input. Discard one warm-up pass and record three passes. Verify the count returns to one of six. Compare the same phone and board in both builds. Do not use a production account for this test.
+
+## Compact board fixture
+
+Add `--cards` to the preview command for a warm Studio briefcase and a green Home tile. Review the project timeline has both a flag and a reminder, bread has only a reminder, the train has only a flag and library books have neither. Open the Studio task and check that Design review follows Studio. Switch to Inbox, reopen the editor and verify the milestone is gone. Repeat in dark mode using `--dark`. The component gallery includes a pale project colour and a long task title.

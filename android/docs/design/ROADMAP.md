@@ -1,5 +1,14 @@
 # Android rollout
 
+## Android 2.12.0 · compact cards and gestures
+
+**Implemented.** Project colours now carry through to checks and raised icon tiles. Task cards pair the flag with the reminder on the right and show the assigned milestone below the title. In the editor the milestone follows its project. See [phone examples](SCREENS.md#compact-cards-and-project-identity) and [gesture rules](INTERACTIONS.md#android-gesture-ownership).
+
+**Verified on the CPH2841 with offline samples.** All six cards fit above the dock in light and dark mode. A short right swipe left the count unchanged. A full swipe completed the task and a left swipe opened its editor. Swiping the calendar advanced one day and swiping open space returned to Today. Back from the milestone picker preserved the editor. Moving the task to Inbox cleared its milestone in the visible list and saved roster. An edge swipe returned from Studio to Projects. Back from all three root tabs left the preview, including a right-edge swipe beside a task on Today.
+
+**Still to check.** Verify predictive Back cancellation, three-button navigation, TalkBack order, large text on narrow screens, perceived haptic strength and long-press reorder during scrolling. Test milestone reassignment with another account and offline replay. The online, widget and large-board checks below remain open.
+
+
 ## Baseline
 
 The original debug build passed. Source review found two spring families, a checkbox reacting to remote state, IBM Plex in production despite DM Sans in the brief and repeated task metadata dividers. No comparable live before recording was captured.
@@ -92,3 +101,9 @@ The standard debug and unsigned release APKs built successfully. Nine unit tests
 The redesign was installed over the existing Android app in an in-place test before the release version bump. The signing certificates matched. The installed APK matched the build, and the saved board and preferences matched their pre-update checksums before launch. Tasko then opened successfully. The test used version code 41. Release 2.11.0 uses version code 42.
 
 The GitHub asset follows the existing debug APK distribution process. The preview and benchmark packages are for isolated tests only. Online collaboration, launcher behaviour, full TalkBack traversal and predictive Back cancellation remain open checks.
+
+## Compact card performance
+
+On the CPH2841, the [release preview procedure](QUALITY.md#release-preview-measurements) returned the board to one of six after four toggles per pass. After warm-up the runs recorded 4/196, 4/195 and 4/196 janky frames. The respective p95 times were 12, 11 and 10ms, with p99 at 36, 28 and 29ms. The total was 12/587 (2.04%) compared with 14/592 (2.36%) previously. A difference of two frames is too small to establish a speed improvement. The disposable preview was removed. The main app remained installed.
+
+Debug and unsigned release builds passed, along with 13 unit tests and four design checks. Release lint reported zero errors and 62 warnings.

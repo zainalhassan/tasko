@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.tasko.data.Project
+import app.tasko.data.MilestoneRef
 import app.tasko.data.HabitItem
 import app.tasko.data.TaskItem
 import java.time.LocalDate
@@ -68,9 +70,16 @@ private fun Gallery(activity: ComponentActivity) {
                         emptyList(), colors, colors.task, reduce)
                     Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         tasks.forEachIndexed { i, title ->
-                            val task = TaskItem("sample-$i", title, day, done = checks[i], project = null,
+                            val task = TaskItem("sample-$i", title, day, done = checks[i],
+                                project = when (i) {
+                                    1 -> Project("studio", "Studio", color = "#B3562F")
+                                    2 -> Project("home", "Home", color = "#FFFFCB")
+                                    else -> null
+                                },
+                                milestone = if (i == 1) MilestoneRef("review", "Design review") else null,
+                                remindAt = if (i == 1) "14:30" else null,
                                 category = null, priority = if (i == 1) 2 else 0)
-                            TaskCard(task, colors, false, false, onToggle = { checks[i] = !checks[i] },
+                            TaskCard(task, colors, true, false, onToggle = { checks[i] = !checks[i] },
                                 onOpen = { sheet = i })
                         }
                     }

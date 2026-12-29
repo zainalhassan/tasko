@@ -56,3 +56,11 @@ The fixture includes projects, subtasks, a priority, a completed task and a two-
 - Habit rows keep the title, current streak and disclosure arrow together. Allocate a second line only for real metadata, such as partial counts or sharing status. Show a single heading for an ungrouped Inbox.
 - Settings groups use inset separators, named rows and one navigation indicator. The selected theme has a check and a radio selection state. Keep descriptive text for settings with an existing value.
 - Task, project and milestone editors share the same header and submit action. Preserve the save guard while requests are in flight.
+
+## Compact cards
+
+Use `ProjectIconTile` for project and habit group identity. Its default 22dp face has a 7dp corner radius, top highlight, darker lower rim and 2dp shadow. The glyph adapts to the fill. Keep grouped rows flat. Show the tile at section level when the section already names the project.
+
+`TaskCardContent` aligns the checkbox and text in a row with a 52dp minimum. Metadata raises the minimum to 68dp. Keep the 48dp checkbox target even when its circle is only 23dp. Allow the card to grow for wrapping and large type. `CardTiming` puts the priority flag immediately before the reminder time. Omit either independently and leave the trailing area empty when neither applies. At large font sizes, the pair can move to a second line.
+
+`TaskMetadata` shows project context where needed, then the milestone diamond and name, subtask counts and people. Use the same project colour on the open ring, filled check, subtasks and completion ripple. Keep overdue copy and the shared waiting state independent of colour. The day completion seal retains its success colour.

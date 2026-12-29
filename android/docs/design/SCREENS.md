@@ -2,7 +2,7 @@
 
 **Today** leads with the day and date. Follow with the calendar, segmented progress, filters and grouped rows. Keep project identity adjacent to the task. Give completed work a collapsible section. Keep the last row clear of the dock.
 
-**Capture and edit** share a title-first sheet. Keep inferred schedules visible while typing. Place subtasks immediately below the title and secondary properties in a reachable toolbar. One container owns keyboard insets. Support outside tap, swipe and Back.
+**Capture and edit** share a title-first sheet. Keep inferred schedules visible while typing. Show date, project and the applicable milestone above subtasks. Keep secondary properties in a reachable toolbar. One container owns keyboard insets. Support outside tap, swipe and Back.
 
 **Projects** show milestones in order followed by unassigned project tasks. **Habits** distinguish today's check-in, group completion, missed days and future dates.
 
@@ -66,3 +66,15 @@ The opening sample uses the real completion control. It changes only local displ
 [Starter projects](examples/starter-projects.png) · [Welcome at large type in the gallery](examples/welcome-large.png) · [Habit history in dark mode](examples/habit-history-dark.png)
 
 Today’s count comes from the local habit. Past dates rely on loaded history. During an outage keep those dates neutral, provide Retry and preserve the ability to check in today. A partial check-in remains distinct from a miss. The current month is the latest browsable month.
+
+## Compact cards and project identity
+
+The same six offline sample tasks on the CPH2841 show four combinations of priority and time. Studio has a milestone, Home uses a second project colour and Inbox keeps the default accent.
+
+| Today | Dark theme | After completing the Studio task |
+|---|---|---|
+| ![Today with six tasks](examples/compact-today.png) | ![Dark Today](examples/compact-dark.png) | ![Checked Studio task](examples/compact-checked.png) |
+
+| Edit task | Projects |
+|---|---|
+| ![Studio followed by Design review](examples/compact-edit.png) | ![Raised tiles in Projects](examples/compact-projects.png) |

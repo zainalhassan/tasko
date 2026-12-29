@@ -24,3 +24,21 @@ internal fun lastDueTask(day: String, taskId: String, open: List<app.tasko.data.
     val last = open.singleOrNull { it.dueOn != null && it.dueOn <= day }
     return last?.id == taskId && last.dueOn == day && !last.checked
 }
+
+internal enum class BoardBack { PROJECT, COMPLETED, ARCHIVED, SYSTEM }
+
+internal fun boardBack(projectDetail: Boolean, completed: Boolean, archived: Boolean): BoardBack = when {
+    completed -> BoardBack.COMPLETED
+    archived -> BoardBack.ARCHIVED
+    projectDetail -> BoardBack.PROJECT
+    else -> BoardBack.SYSTEM
+}
+
+internal fun systemEdge(x: Float, width: Int, left: Int, right: Int) =
+    x < left || x >= width - right
+
+internal fun dayStep(distance: Float, speed: Float, threshold: Float, slop: Float): Int = when {
+    abs(distance) < slop -> 0
+    abs(distance) >= threshold || speed * sign(distance) >= 900f -> -sign(distance).toInt()
+    else -> 0
+}
