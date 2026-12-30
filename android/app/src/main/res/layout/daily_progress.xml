@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overview" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:orientation="vertical" android:padding="14dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Daily progress" android:textSize="14sp" android:textColor="@color/widget_muted"/>
+    <TextView android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center_vertical" android:maxLines="2" android:ellipsize="end"
+        android:fontFamily="@font/ibm_plex_sans_bold" android:textSize="21sp" android:textStyle="bold" android:textColor="@color/widget_ink"/>
+    <ProgressBar android:id="@+id/completion" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="16dp"
+        android:indeterminate="false" android:progressTint="@color/widget_accent" android:progressBackgroundTint="@color/widget_line"/>
+</LinearLayout>
