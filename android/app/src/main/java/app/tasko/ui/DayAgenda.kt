@@ -5,7 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -136,6 +137,25 @@ internal fun DayAgenda(
         } else 0
         if (reduce) list.scrollToItem(target) else list.animateScrollToItem(target)
     }
+    val currentTimeIndex = remember(entries) {
+        val idx = entries.indexOfFirst { it.minute != null && it.minute!! >= minuteNow() }
+        if (idx >= 0) idx else 0
+    }
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(list.firstVisibleItemIndex) {
+        if (list.firstVisibleItemIndex == currentTimeIndex) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+    LaunchedEffect(list.isScrollInProgress) {
+        if (!list.isScrollInProgress) {
+            val first = list.firstVisibleItemIndex
+            if (first != currentTimeIndex && kotlin.math.abs(first - currentTimeIndex) <= 2) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (reduce) list.scrollToItem(currentTimeIndex) else list.animateScrollToItem(currentTimeIndex)
+            }
+        }
+    }
     LaunchedEffect(edge, moving) {
         while (moving != null && edge != 0) {
             delay(120)
@@ -160,7 +180,6 @@ internal fun DayAgenda(
                 }
             }
         LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth(),
-            flingBehavior = rememberSnapFlingBehavior(list),
             contentPadding = PaddingValues(start = TaskoSize.gutter, end = TaskoSize.gutter, top = 8.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(entries, key = { _, row -> row.kind + row.id }) { index, row ->
