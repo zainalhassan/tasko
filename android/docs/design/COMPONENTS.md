@@ -8,6 +8,7 @@
 | SwipeCard | At rest, threshold, cancelled, revealed left and right |
 | CalendarNumber | Plain, empty, partial, complete, overdue, selected, unavailable history |
 | BoardAccordion | Overdue and Completed share header height, spacing, count and chevron. Overdue keeps its red accent |
+| DayStrip | Next title and countdown, completed ticks, past-due marks, grouped reminders, large text, all done |
 | DayAgenda | Empty, Anytime, simultaneous entries, Now, next item, filters, drag ruler and picker |
 | HeaderProgress | Empty, partial, multiple groups, complete |
 | AnimatedSheet | Opening, keyboard visible, drag, Back, closing |

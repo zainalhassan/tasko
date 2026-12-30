@@ -33,7 +33,16 @@ const clock = (minute: number) => [Math.floor(minute / 60) % 24, minute % 60].ma
 const period = (minute?: number) => minute == null ? "Anytime" : minute < 360 ? "Overnight" : minute < 720 ? "Morning" : minute < 1020 ? "Afternoon" : "Evening";
 const snap = (minute: number) => Math.min(1425, Math.max(0, Math.round(minute / 15) * 15));
 
-function DayStrip({ rows, now, next }: { rows: Entry[]; now?: number; next?: Entry }) {
+function DayStrip({ rows, now, next, cutoff }: { rows: Entry[]; now?: number; next?: Entry; cutoff: number }) {
+  const done = rows.filter(r => r.done).length;
+  const anytime = rows.filter(r => !r.done && r.minute == null).length;
+  const late = rows.filter(r => !r.done && r.minute != null && r.minute < cutoff).length;
+  const upcoming = rows.length - done - anytime - late;
+  function jump(row: Entry) {
+    const target = document.getElementById("agenda-" + row.key);
+    target?.scrollIntoView({ behavior: reducedMotion() ? "instant" : "smooth", block: "center" });
+    target?.focus({ preventScroll: true });
+  }
   const timed = rows.filter(r => r.minute != null);
   const start = Math.floor(Math.min(360, now ?? 360, timed[0]?.minute ?? 360) / 60) * 60;
   const end = Math.ceil(Math.max(1320, now ?? 0, timed.at(-1)?.minute ?? 0) / 60) * 60;
@@ -49,32 +58,49 @@ function DayStrip({ rows, now, next }: { rows: Entry[]; now?: number; next?: Ent
   const groups: Entry[][] = [];
   for (const row of timed) {
     const group = groups.at(-1);
-    if (group && (x(row.minute!) - x(group[0].minute!)) * width < 3600) group.push(row);
+    if (group && (x(row.minute!) - x(group[0].minute!)) * width < 4000) group.push(row);
     else groups.push([row]);
   }
   return <figure className="day-strip" data-picture="" aria-label="Day schedule">
-    <figcaption>Your day <span>{rows.filter(r => r.done).length} of {rows.length} checked</span></figcaption>
+    <figcaption>Your day <span>{done} of {rows.length} done</span></figcaption>
+    {next ? <button type="button" className="day-next" onClick={() => jump(next)}>
+      <span>Up next · {clockLabel(next.time!)}{now != null && <span>{countdown(next.minute! - now)}</span>}</span>
+      <strong>{next.item.title}</strong>
+    </button> : <p>{!rows.length ? "Nothing scheduled" : done === rows.length ? "All done" :
+      late ? "No more upcoming reminders" : "Only anytime items left"}</p>}
     {!!timed.length && <>
       <div className="day-rail" ref={rail}>
+        {now != null && <span className="day-now" style={{ left: x(now) + "%" }} aria-label={"Now " + clockLabel(clock(now))}>Now</span>}
         {groups.map(group => {
-          const first = group[0];
-          return <button type="button" key={first.key} style={{ left: x(first.minute!) + "%" }}
-            aria-label={group.map(r => clockLabel(r.time!) + " " + r.item.title).join(", ")}
-            onClick={() => document.getElementById("agenda-" + first.key)?.focus()}>
-            {group.slice(0, 3).map(row => <i key={row.key} data-type={"dueOn" in row.item ? "task" : "habit"}
-              data-checked={row.done || undefined} data-next={row === next || undefined} />)}
+          const target = group.find(r => r === next) ?? group[0];
+          const visible = group.slice(0, 3);
+          if (!visible.includes(target)) visible[2] = target;
+          const center = (x(group[0].minute!) + x(group[group.length - 1].minute!)) / 2;
+          const levels = [-Infinity, -Infinity, -Infinity];
+          return <button type="button" key={group[0].key} style={{ left: center + "%" }}
+            aria-label={group.map(r => clockLabel(r.time!) + " " + r.item.title +
+              (r.done ? ", done" : r.minute! < cutoff ? ", past due" : "")).join(", ")}
+            onClick={() => jump(target)}>
+            {visible.map(row => {
+              const past = !row.done && row.minute! < cutoff;
+              const offset = (x(row.minute!) - center) * width / 100;
+              const level = levels.findIndex(last => offset - last >= 16);
+              levels[level] = offset;
+              return <i key={row.key} aria-hidden="true" data-type={"dueOn" in row.item ? "task" : "habit"}
+                style={{ transform: `translate(${offset}px, ${[0, -15, 15][level]}px)` }}
+                data-checked={row.done || undefined} data-late={past || undefined} data-next={row === next || undefined}>
+                {row.done ? "✓" : past ? "!" : ""}
+              </i>;
+            })}
             {group.length > 3 && <small>+{group.length - 3}</small>}
           </button>;
         })}
-        {now != null && <span className="day-now" style={{ left: x(now) + "%" }} aria-label={"Now " + clockLabel(clock(now))} />}
       </div>
       <div className="day-ticks">{[0, 1, 2, 3, 4].map(i => <span key={i}>{clockLabel(clock(start + (end - start) * i / 4)).replace(":00", "")}</span>)}</div>
     </>}
-    {next ? <button type="button" className="day-next" onClick={() => {
-      document.getElementById("agenda-" + next.key)?.scrollIntoView({ behavior: reducedMotion() ? "instant" : "smooth", block: "center" });
-      document.getElementById("agenda-" + next.key)?.focus({ preventScroll: true });
-    }}>Up next · {next.item.title} · {clockLabel(next.time!)}{now != null && ` (${countdown(next.minute! - now)})`}</button> :
-      <p>{!rows.length ? "Nothing scheduled" : !timed.length ? "No times set" : "No more timed items"}</p>}
+    {done < rows.length && <div className="day-counts">
+      <span data-late={late > 0 || undefined}>{late} past due</span><span>{upcoming} upcoming</span><span>{anytime} anytime</span>
+    </div>}
   </figure>;
 }
 
@@ -130,7 +156,8 @@ export function DayAgenda({ date, today, tasks, habits, onTask, onHabit, openTas
     rows.push(entry(date === today ? habit : { ...habit, countToday: count, doneToday: checked, checkedByMe: checked }, date));
   }
   rows.sort((a, b) => (a.minute ?? 1440) - (b.minute ?? 1440));
-  const next = rows.find(row => !row.done && row.minute != null && date >= today && (date !== today || row.minute >= now));
+  const cutoff = date < today ? 1440 : date > today ? 0 : now;
+  const next = rows.find(row => !row.done && row.minute != null && row.minute >= cutoff);
   async function save(row: Entry, time: string | null, undo = false) {
     const kind = "dueOn" in row.item ? "task" : "habit";
     const before = row.item.dayTimes?.[date] ?? null;
@@ -178,7 +205,7 @@ export function DayAgenda({ date, today, tasks, habits, onTask, onHabit, openTas
   return <section className="day-agenda" ref={rootRef}>
     <div className="agenda-filters">{["All", "Tasks", "Habits"].map(name =>
       <button type="button" key={name} aria-pressed={name === filter} onClick={() => setFilter(name)}>{name}</button>)}</div>
-    <DayStrip rows={rows} now={date === today ? now : undefined} next={next} />
+    <DayStrip rows={rows} cutoff={cutoff} now={date === today ? now : undefined} next={next} />
     {rows.map((row, i) => {
       const item = row.item;
       const enabled = !row.done && date >= today;

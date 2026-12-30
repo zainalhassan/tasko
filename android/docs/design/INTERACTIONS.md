@@ -3,6 +3,7 @@
 | Action | Expected result |
 |---|---|
 | Tap a date | Select the date. Announce its completion count and overdue state. Keep priority marks in the expanded month |
+| Tap Up next | Jump to the next unfinished timed row. The countdown appears only for today. Past due, upcoming and anytime partition the remaining rows for this date and filter. Older overdue tasks stay separate |
 | Hold and drag on Day | Show a temporary time ruler. Snap to 15 minutes. Release to set a personal reminder on the selected date. Cancellation leaves the schedule unchanged |
 | Tap a time on Day | Open the time picker. Undo restores the previous time for this date |
 | Tap title | Open editor with project and milestone above subtasks |

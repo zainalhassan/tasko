@@ -24,4 +24,14 @@ class DayAgendaTest {
         assertEquals("23:45", agendaClock(snapAgendaTime(1440f)))
         assertEquals("13:15", agendaClock(snapAgendaTime(790f)))
     }
+
+    @Test fun summarySeparatesRemainingActivitiesAtTheCurrentMinute() {
+        val rows = agendaEntries(day, day, "day", listOf(task, task.copy(id = "free", remindAt = null),
+            task.copy(id = "finished", done = true, remindAt = "08:00")), listOf(walk))
+        assertEquals(AgendaSummary(735, 1, 1, 1, 1, rows[2]), agendaSummary(rows, 735))
+        assertEquals(2, agendaSummary(rows, 0).upcoming)
+        assertEquals(2, agendaSummary(rows, 1440).late)
+        assertNull(agendaSummary(rows, 736).next)
+        assertNull(agendaSummary(emptyList(), 600).next)
+    }
 }

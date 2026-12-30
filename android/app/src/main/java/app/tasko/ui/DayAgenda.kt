@@ -17,14 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.tasko.data.HabitItem
 import app.tasko.data.TaskItem
 import app.tasko.data.occursOn
@@ -92,7 +92,9 @@ internal fun DayAgenda(
     val now by produceState(minuteNow(), date) {
         while (true) { value = minuteNow(); delay(60_000L - System.currentTimeMillis() % 60_000L) }
     }
-    val next = entries.firstOrNull { !it.checked && date >= today && it.minute != null && (date != today || it.minute >= now) }
+    val cutoff = when { date < today -> 1440; date > today -> 0; else -> now }
+    val summary = agendaSummary(entries, cutoff)
+    val next = summary.next
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val reduce = prefersReducedMotion()
@@ -121,7 +123,7 @@ internal fun DayAgenda(
                 Column {
                     ChipRow(listOf("All", "Tasks", "Habits"), if (filter == "day") "All" else filter.replaceFirstChar { it.uppercase() },
                         colors.accent, colors.onAccent, colors) { filter = if (it == "All") "day" else it.lowercase() }
-                    DayStrip(entries, if (date == today) now else null, next, colors) { entry ->
+                    DayStrip(entries, if (date == today) now else null, summary, colors) { entry ->
                         highlight = entry.kind + entry.id
                         scope.launch {
                             val index = entries.indexOf(entry) + 1
@@ -211,64 +213,126 @@ internal fun DayAgenda(
     }
 }
 
+internal data class AgendaSummary(val cutoff: Int, val done: Int, val late: Int, val upcoming: Int, val anytime: Int, val next: AgendaEntry?)
+
+internal fun agendaSummary(entries: List<AgendaEntry>, cutoff: Int): AgendaSummary {
+    val remaining = entries.filterNot { it.checked }
+    val scheduled = remaining.filter { it.minute != null }
+    val upcoming = scheduled.filter { it.minute!! >= cutoff }
+    return AgendaSummary(cutoff, entries.size - remaining.size, scheduled.size - upcoming.size, upcoming.size,
+        remaining.size - scheduled.size, upcoming.minByOrNull { it.minute!! })
+}
+
 @Composable
-private fun DayStrip(entries: List<AgendaEntry>, now: Int?, next: AgendaEntry?, colors: TaskoColors, onPick: (AgendaEntry) -> Unit) {
+internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSummary, colors: TaskoColors, onPick: (AgendaEntry) -> Unit) {
+    val next = summary.next
     val timed = entries.filter { it.minute != null }
     val start = minOf(360, now ?: 360, timed.firstOrNull()?.minute ?: 360) / 60 * 60
     val end = ((maxOf(1320, now ?: 0, timed.lastOrNull()?.minute ?: 0) + 59) / 60 * 60)
     fun position(minute: Int) = (minute - start).toFloat() / (end - start)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.card).padding(14.dp)) {
-        Row {
+    val large = LocalDensity.current.fontScale >= 1.3f
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.card).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Your day", style = TaskoTypography.titleMedium, color = colors.ink, modifier = Modifier.weight(1f))
-            Text("${entries.count { it.checked }} of ${entries.size}", color = colors.muted, style = TaskoTypography.labelLarge)
+            Text("${summary.done} of ${entries.size} done", color = colors.muted, style = TaskoTypography.labelLarge)
+        }
+        Spacer(Modifier.height(12.dp))
+        if (next != null) {
+            Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Jump to activity") { onPick(next) }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Up next · ${timeLabel(next.clock!!)}", Modifier.weight(1f), color = colors.accent, style = TaskoTypography.labelLarge)
+                    if (now != null) Text(countdown(next.minute!! - now).replaceFirstChar { it.uppercase() },
+                        color = colors.accent, style = TaskoTypography.labelLarge)
+                }
+                Text(next.title, style = TaskoTypography.titleLarge, fontWeight = FontWeight.Bold, color = colors.ink,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Text(when {
+                entries.isEmpty() -> "Nothing scheduled"
+                summary.done == entries.size -> "All done"
+                summary.late > 0 -> "No more upcoming reminders"
+                else -> "Only anytime items left"
+            }, color = colors.ink, style = TaskoTypography.titleMedium)
         }
         if (timed.isNotEmpty()) {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(58.dp)) {
-                val slots = (maxWidth.value / 44).toInt().coerceAtLeast(1)
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                val width = (maxWidth - 32.dp).coerceAtLeast(1.dp)
+                val slots = (width.value / 44).toInt().coerceAtLeast(1)
                 val groups = timed.groupBy { (position(it.minute!!) * slots).toInt().coerceAtMost(slots - 1) }
-                Canvas(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
-                    val y = size.height / 2
-                    drawLine(colors.line, Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
-                    for (group in groups.values) group.take(3).forEachIndexed { i, row ->
-                        val p = Offset(position(row.minute!!) * size.width, y - i * 11.dp.toPx())
-                        val ink = when { row.checked -> colors.complete; row.task != null -> colors.task; else -> colors.habit }
-                        val r = 4.dp.toPx()
-                        if (row == next) drawCircle(ink.copy(alpha = .22f), r * 2, p)
-                        if (row.task != null) drawCircle(ink, r, p) else drawPath(Path().apply {
-                            moveTo(p.x, p.y - r); lineTo(p.x + r, p.y); lineTo(p.x, p.y + r); lineTo(p.x - r, p.y); close()
-                        }, ink)
+                val top = if (large) 30.dp else 20.dp
+                val y = top + 24.dp
+                Canvas(Modifier.fillMaxWidth().height(y + 20.dp).padding(horizontal = 16.dp)) {
+                    val mid = y.toPx()
+                    drawLine(colors.line, Offset(0f, mid), Offset(size.width, mid), 2.dp.toPx())
+                    now?.let {
+                        val x = position(it) * size.width
+                        drawLine(colors.ink, Offset(x, top.toPx()), Offset(x, size.height), 2.dp.toPx(), StrokeCap.Round)
                     }
-                    if (now != null) {
-                        val x = position(now) * size.width
-                        drawLine(colors.accent, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx(), StrokeCap.Round)
+                    val levels = FloatArray(3) { -100.dp.toPx() }
+                    for (group in groups.values) {
+                        val selected = group.take(3).toMutableList()
+                        if (next != null && next in group && next !in selected) selected[2] = next
+                        for (row in selected) {
+                            val x = position(row.minute!!) * size.width
+                            val level = levels.indexOfFirst { x - it >= 16.dp.toPx() }.coerceAtLeast(0)
+                            levels[level] = x
+                            val p = Offset(x, mid + listOf(0f, -15f, 15f)[level].dp.toPx())
+                            val late = !row.checked && row.minute < summary.cutoff
+                            val ink = when {
+                                row.checked -> colors.complete
+                                late -> colors.danger
+                                row.task != null -> colors.task
+                                else -> colors.habit
+                            }
+                            if (row == next) drawCircle(ink.copy(alpha = .22f), 10.dp.toPx(), p)
+                            drawCircle(ink, if (row.checked || late) 7.dp.toPx() else 5.dp.toPx(), p)
+                            fun mark(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(Color.White,
+                                p + Offset(x1.dp.toPx(), y1.dp.toPx()), p + Offset(x2.dp.toPx(), y2.dp.toPx()), 1.7.dp.toPx(), StrokeCap.Round)
+                            if (row.checked) {
+                                mark(-3f, 0f, -1f, 2f)
+                                mark(-1f, 2f, 3f, -2f)
+                            } else if (late) {
+                                mark(0f, -3f, 0f, .5f)
+                                mark(0f, 3f, 0f, 3.1f)
+                            }
+                        }
                     }
                 }
-                Row(Modifier.fillMaxSize()) {
+                if (now != null) Text("Now", color = colors.ink, style = TaskoTypography.labelSmall,
+                    modifier = Modifier.offset(x = (maxWidth - 48.dp) * position(now)).width(48.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Row(Modifier.matchParentSize().padding(horizontal = 16.dp)) {
                     repeat(slots) { index ->
                         val group = groups[index]
-                        if (group == null) Spacer(Modifier.weight(1f)) else Box(Modifier.weight(1f).fillMaxHeight().clickable(
-                            role = Role.Button, onClickLabel = "Jump to ${group.first().title}") { onPick(group.first()) },
-                            contentAlignment = Alignment.BottomCenter) {
-                            if (group.size > 3) Text("+${group.size - 3}", color = colors.muted, style = TaskoTypography.labelSmall)
+                        if (group == null) Spacer(Modifier.weight(1f)) else {
+                            val target = group.firstOrNull { it == next } ?: group.first()
+                            Box(Modifier.weight(1f).fillMaxHeight().semantics {
+                                contentDescription = group.joinToString { "${timeLabel(it.clock!!)} ${it.title}" }
+                            }.clickable(role = Role.Button, onClickLabel = "Jump to ${target.title}") { onPick(target) },
+                                contentAlignment = Alignment.TopCenter) {
+                                if (group.size > 3) Text("+${group.size - 3}", color = colors.muted,
+                                    style = TaskoTypography.labelSmall, modifier = Modifier.align(Alignment.CenterEnd).background(colors.card))
+                            }
                         }
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                for (i in 0..4) {
-                    val tick = start + (end - start) * i / 4
-                    Text(if (tick == 1440) "12 AM" else timeLabel(agendaClock(tick)).replace(":00", ""),
-                        color = colors.muted, fontSize = 11.sp, fontFamily = TaskoFont)
+                for (i in 0..4 step (if (large) 2 else 1)) {
+                    val tick = (start + (end - start) * i / 4) % 1440
+                    Text(timeLabel(agendaClock(tick)).replace(":00", ""), color = colors.muted, style = TaskoTypography.labelSmall)
                 }
             }
         }
-        val summary = when {
-            next != null -> "Up next · ${next.title} · ${timeLabel(next.clock!!)}" + if (now != null) " (${countdown(next.minute!! - now)})" else ""
-            entries.isEmpty() -> "Nothing scheduled"
-            timed.isEmpty() -> "No times set"
-            else -> "No more timed items"
+        if (summary.done < entries.size) {
+            Spacer(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(colors.line))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                listOf("${summary.late} past due", "${summary.upcoming} upcoming", "${summary.anytime} anytime").forEachIndexed { i, label ->
+                    Text(if (large) label.replaceFirst(" ", "\n") else label, style = TaskoTypography.labelMedium,
+                        color = if (i == 0 && summary.late > 0) colors.danger else colors.muted)
+                }
+            }
         }
-        Text(summary, color = if (next == null) colors.muted else colors.accent, fontFamily = TaskoFont,
-            fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
     }
 }
