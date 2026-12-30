@@ -232,7 +232,7 @@ internal fun DayAgenda(
                             current -> colors.accent
                             else -> colors.muted
                         }
-                        Box(Modifier.width(72.dp).heightIn(min = 60.dp).clickable(enabled = available, role = Role.Button,
+                        Box(Modifier.width(80.dp).heightIn(min = 64.dp).clickable(enabled = available, role = Role.Button,
                             onClickLabel = "Set time for ${row.title}") {
                             TimePickerDialog(context, { _, h, m -> schedule(row, agendaClock(h * 60 + m)) },
                                 start / 60, start % 60, false).show()
@@ -242,11 +242,15 @@ internal fun DayAgenda(
                             else {
                                 val hour = time.substringBefore(":")
                                 val minuteAm = time.substringAfter(":")
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                    Text(hour, fontWeight = FontWeight.Black, color = ink, fontSize = 30.sp, lineHeight = 30.sp,
-                                        letterSpacing = (-1).sp)
-                                    Text(minuteAm, color = ink.copy(alpha = 0.6f), fontSize = 11.sp, lineHeight = 11.sp,
-                                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
+                                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(hour, fontWeight = FontWeight.Black, color = ink, fontSize = 34.sp, lineHeight = 32.sp,
+                                        letterSpacing = (-1.5).sp)
+                                    Column(verticalArrangement = Arrangement.Top) {
+                                        Text(minuteAm.substringBefore(" "), color = ink.copy(alpha = 0.7f), fontSize = 13.sp,
+                                            lineHeight = 13.sp, fontWeight = FontWeight.Bold)
+                                        Text(minuteAm.substringAfter(" ", ""), color = ink.copy(alpha = 0.5f), fontSize = 10.sp,
+                                            lineHeight = 10.sp, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
                             }
                         }
