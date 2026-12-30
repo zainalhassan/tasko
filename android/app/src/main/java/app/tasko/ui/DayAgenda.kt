@@ -113,8 +113,9 @@ internal fun DayAgenda(
 ) {
     val context = LocalContext.current
     var filter by remember { mutableStateOf("day") }
+    var showAnytime by remember { mutableStateOf(Prefs.showAnytime(context)) }
     var dayExpanded by remember { mutableStateOf(Prefs.dayExpanded(context)) }
-    val entries = remember(date, today, tasks, habits, filter) { agendaEntries(date, today, filter, tasks, habits) }
+    val entries = remember(date, today, tasks, habits, filter, showAnytime) { agendaEntries(date, today, filter, tasks, habits).filter { showAnytime || it.minute != null } }
     val now by produceState(minuteNow(), date) {
         while (true) { value = minuteNow(); delay(60_000L - System.currentTimeMillis() % 60_000L) }
     }
@@ -175,8 +176,17 @@ internal fun DayAgenda(
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = TaskoSize.gutter).padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DayFilterTabs(listOf("All", "Tasks", "Habits"), if (filter == "day") "All" else filter.replaceFirstChar { it.uppercase() },
-                    colors, reduce) { label -> filter = if (label == "All") "day" else label.lowercase() }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        DayFilterTabs(listOf("All", "Tasks", "Habits"), if (filter == "day") "All" else filter.replaceFirstChar { it.uppercase() },
+                            colors, reduce) { label -> filter = if (label == "All") "day" else label.lowercase() }
+                    }
+                    BoardToggle(InfinityMark, "Show anytime tasks", showAnytime, colors, reduce) {
+                        val next = !showAnytime
+                        showAnytime = next
+                        Prefs.setShowAnytime(context, next)
+                    }
+                }
                 DayStrip(entries, if (date == today) now else null, summary, colors, dayExpanded, { dayExpanded = !dayExpanded; Prefs.setDayExpanded(context, dayExpanded) }) { entry ->
                     highlight = entry.kind + entry.id
                     scope.launch {

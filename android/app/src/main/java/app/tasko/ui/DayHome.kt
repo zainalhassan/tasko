@@ -3708,7 +3708,7 @@ private fun BoardToolbar(
 }
 
 @Composable
-private fun BoardToggle(
+internal fun BoardToggle(
     icon: ImageVector, label: String, active: Boolean, colors: TaskoColors, reduce: Boolean, onClick: () -> Unit,
 ) {
     val view = LocalView.current
