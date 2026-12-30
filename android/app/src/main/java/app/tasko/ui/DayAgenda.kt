@@ -242,13 +242,13 @@ internal fun DayAgenda(
                             else {
                                 val hour = time.substringBefore(":")
                                 val minuteAm = time.substringAfter(":")
-                                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                                    Text(hour, fontWeight = FontWeight.Black, color = ink, fontSize = 34.sp, lineHeight = 32.sp,
-                                        letterSpacing = (-1.5).sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                                    Text(hour, fontWeight = FontWeight.Black, color = ink, fontSize = 32.sp, lineHeight = 32.sp,
+                                        letterSpacing = (-1.5).sp, modifier = Modifier.alignByBaseline())
                                     Text(":", fontWeight = FontWeight.Black, color = ink.copy(alpha = 0.6f), fontSize = 20.sp,
-                                        lineHeight = 20.sp)
+                                        lineHeight = 20.sp, modifier = Modifier.alignByBaseline())
                                     Text(minuteAm.substringBefore(" "), color = ink.copy(alpha = 0.7f), fontSize = 16.sp,
-                                        lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+                                        lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
                                 }
                             }
                         }
