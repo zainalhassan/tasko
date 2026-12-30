@@ -1448,7 +1448,7 @@ internal fun RowScope.WeekDay(
         if (reduce) snap() else if (pressed) TaskoMotion.press() else TaskoMotion.release(),
         label = "Date press",
     )
-    val letter = if (selected) onAccent else colors.muted
+    val letter = if (selected) accent else colors.muted
     val number = if (selected) onAccent else if (today) colors.today else colors.ink
     Column(
         Modifier.weight(1f).fillMaxHeight().semantics {
