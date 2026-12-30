@@ -390,7 +390,7 @@ h1, h2, h3, p { margin: 0; }
 .habit-partners { --tone: var(--habit); display: flex; align-items: center; gap: 5px; padding-block: 4px 2px; }
 .habit-partners > span { display: inline-flex; }
 .habit-partners .check-avatar { width: 24px; height: 24px; }
-.shared-panel { padding: 12px; margin: 12px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.shared-panel { padding: 12px; margin: 12px 0; border: 1px solid var(--line); border-radius: 24px; background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface) 60%, var(--bg))); }
 .shared-panel-heading { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .shared-panel-heading span { color: var(--tone, var(--accent)); text-align: right; }
 .shared-panel progress { display: block; width: 100%; height: 6px; margin: 8px 0; accent-color: var(--tone, var(--accent)); }
@@ -819,7 +819,7 @@ dialog.postpone .postpone-task { margin: 2px 0 8px; font-size: 14px; white-space
 .habit-timing { display: inline-flex; align-items: center; gap: 6px; }
 .habit-timing > span[role="img"] { display: inline-flex; align-items: center; }
 
-.board-accordion { --accordion-tone: var(--task); gap: 0; border: 0; border-radius: 16px; background: var(--surface); overflow: hidden; box-shadow: 0 3px 12px color-mix(in srgb, var(--ink) 9%, transparent); }
+.board-accordion { --accordion-tone: var(--task); gap: 0; border: 0; border-radius: 24px; background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface) 60%, var(--bg))); overflow: hidden; box-shadow: 0 3px 12px color-mix(in srgb, var(--ink) 9%, transparent); }
 .board-accordion.wont-accordion { --accordion-tone: var(--muted); }
 .board-accordion .board-disclosure { margin: 0; }
 .board-accordion .board-disclosure button { display: flex; align-items: center; gap: 10px; border: 0; border-radius: 0; min-height: 58px; padding: 8px 14px; background: transparent; color: var(--ink); }
