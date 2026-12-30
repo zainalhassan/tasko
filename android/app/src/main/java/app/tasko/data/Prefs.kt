@@ -23,6 +23,7 @@ object Prefs {
     private const val KEY_SWIPE_END = "swipe_end"
     private const val KEY_AGENDA = "agenda_on"
     private const val KEY_AGENDA_TIME = "agenda_time"
+    private const val KEY_DAY_EXPANDED = "day_expanded"
     private const val KEY_NAV_ORDER = "nav_order"
 
     val POSTPONE_CHOICES = listOf(5, 10, 15, 30, 45, 60, 90, 120)
@@ -202,6 +203,12 @@ object Prefs {
     fun setNavOrder(context: Context, order: List<String>) {
         val valid = order.filter { it in NAV_ITEMS }
         prefs(context).edit().putString(KEY_NAV_ORDER, valid.joinToString(",")).apply()
+    }
+
+    fun dayExpanded(context: Context): Boolean = prefs(context).getBoolean(KEY_DAY_EXPANDED, true)
+
+    fun setDayExpanded(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DAY_EXPANDED, on).apply()
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tasko.data.HabitItem
+import app.tasko.data.Prefs
 import app.tasko.data.TaskItem
 import app.tasko.data.occursOn
 import kotlinx.coroutines.delay
@@ -108,8 +109,9 @@ internal fun DayAgenda(
     onMute: (HabitItem) -> Unit, openTask: (TaskItem) -> Unit, openHabit: (HabitItem) -> Unit,
     onSchedule: (AgendaEntry, String) -> Unit,
 ) {
+    val context = LocalContext.current
     var filter by remember { mutableStateOf("day") }
-    var dayExpanded by rememberSaveable { mutableStateOf(true) }
+    var dayExpanded by remember { mutableStateOf(Prefs.dayExpanded(context)) }
     val entries = remember(date, today, tasks, habits, filter) { agendaEntries(date, today, filter, tasks, habits) }
     val now by produceState(minuteNow(), date) {
         while (true) { value = minuteNow(); delay(60_000L - System.currentTimeMillis() % 60_000L) }
@@ -120,7 +122,6 @@ internal fun DayAgenda(
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val reduce = prefersReducedMotion()
-    val context = LocalContext.current
     val schedule by rememberUpdatedState(onSchedule)
     var moving by remember(date, filter) { mutableStateOf<AgendaEntry?>(null) }
     var preview by remember { mutableFloatStateOf(0f) }
@@ -149,7 +150,7 @@ internal fun DayAgenda(
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DayFilterTabs(listOf("All", "Tasks", "Habits"), if (filter == "day") "All" else filter.replaceFirstChar { it.uppercase() },
                     colors, reduce) { label -> filter = if (label == "All") "day" else label.lowercase() }
-                DayStrip(entries, if (date == today) now else null, summary, colors, dayExpanded, { dayExpanded = !dayExpanded }) { entry ->
+                DayStrip(entries, if (date == today) now else null, summary, colors, dayExpanded, { dayExpanded = !dayExpanded; Prefs.setDayExpanded(context, dayExpanded) }) { entry ->
                     highlight = entry.kind + entry.id
                     scope.launch {
                         val index = entries.indexOf(entry)
