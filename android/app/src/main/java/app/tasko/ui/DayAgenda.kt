@@ -130,25 +130,31 @@ internal fun DayAgenda(
     var edge by remember { mutableIntStateOf(0) }
     var highlight by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(highlight) { if (highlight != null) { delay(1300); highlight = null } }
+    var ready by remember { mutableStateOf(false) }
     LaunchedEffect(date, filter) {
+        ready = false
         val target = if (date == today) {
             val idx = entries.indexOfFirst { it.minute != null && it.minute!! >= minuteNow() }
             if (idx >= 0) idx else 0
         } else 0
         if (reduce) list.scrollToItem(target) else list.animateScrollToItem(target)
+        ready = true
     }
     val currentTimeIndex = remember(entries) {
         val idx = entries.indexOfFirst { it.minute != null && it.minute!! >= minuteNow() }
         if (idx >= 0) idx else 0
     }
     val haptic = LocalHapticFeedback.current
+    var lastFirst by remember { mutableIntStateOf(list.firstVisibleItemIndex) }
     LaunchedEffect(list.firstVisibleItemIndex) {
-        if (list.firstVisibleItemIndex == currentTimeIndex) {
+        val current = list.firstVisibleItemIndex
+        if (ready && lastFirst != currentTimeIndex && current == currentTimeIndex) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
+        lastFirst = current
     }
     LaunchedEffect(list.isScrollInProgress) {
-        if (!list.isScrollInProgress) {
+        if (ready && !list.isScrollInProgress) {
             val first = list.firstVisibleItemIndex
             if (first != currentTimeIndex && kotlin.math.abs(first - currentTimeIndex) <= 2) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
