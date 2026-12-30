@@ -355,7 +355,7 @@ internal fun DayFilterTabs(labels: List<String>, selected: String, colors: Tasko
         val unit = maxWidth / labels.size
         val index = labels.indexOf(selected).coerceAtLeast(0)
         val left by animateDpAsState(unit * index, if (reduce) snap() else TaskoMotion.surface(), label = "Day filter selection")
-        Box(Modifier.offset(x = left).width(unit).height(tabHeight).background(colors.surface, CircleShape))
+        Box(Modifier.offset(x = left).width(unit).height(tabHeight).background(Brush.horizontalGradient(listOf(colors.surface, lerp(colors.surface, colors.accent, 0.08f))), CircleShape))
         Row(Modifier.fillMaxWidth()) {
             labels.forEach { label ->
                 val active = label == selected

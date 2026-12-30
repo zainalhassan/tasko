@@ -183,7 +183,7 @@ private fun SubtaskSwipeDelete(colors: TaskoColors, enabled: Boolean, modifier: 
                 }
             }
         }) {
-        Box(Modifier.fillMaxWidth().background(colors.card)) { content() }
+        Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(colors.card, lerp(colors.card, colors.bg, 0.35f))))) { content() }
     }
 }
 
