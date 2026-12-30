@@ -4,6 +4,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
@@ -374,7 +375,7 @@ private fun NamedItemSheet(
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding().imePadding()) {
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(colors.surface, lerp(colors.surface, colors.bg, 0.35f)))).navigationBarsPadding().imePadding()) {
             CaptureHeader(heading, colors, dismiss, null)
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = TaskoSize.gutter),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {

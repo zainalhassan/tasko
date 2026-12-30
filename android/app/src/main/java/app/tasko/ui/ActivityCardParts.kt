@@ -37,6 +37,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -303,7 +304,7 @@ internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: B
         val unit = maxWidth / (items.size + .35f)
         val index = items.indexOfFirst { it.first == screen }.coerceAtLeast(0)
         val left by animateDpAsState(unit * index, if (reduce) snap() else TaskoMotion.surface(), label = "Dock selection")
-        Box(Modifier.offset(x = left).width(unit * 1.35f).height(tabHeight).background(colors.surface, CircleShape))
+        Box(Modifier.offset(x = left).width(unit * 1.35f).height(tabHeight).background(Brush.horizontalGradient(listOf(colors.surface, lerp(colors.surface, colors.accent, 0.08f))), CircleShape))
         Row(Modifier.fillMaxWidth()) {
             items.forEach { (id, label) ->
                 val active = screen == id

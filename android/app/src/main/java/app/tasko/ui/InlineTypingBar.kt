@@ -13,7 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -73,7 +75,7 @@ internal fun InlineTypingHost(colors: TaskoColors, resetKey: String, content: @C
                     }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()
-                    .fillMaxWidth().background(colors.surface).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    .fillMaxWidth().background(Brush.verticalGradient(listOf(colors.surface, lerp(colors.surface, colors.bg, 0.35f)))).padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(entry.parentTitle, color = colors.muted, fontFamily = TaskoFont, fontSize = 12.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
