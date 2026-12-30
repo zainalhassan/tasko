@@ -232,19 +232,21 @@ internal fun DayAgenda(
                             current -> colors.accent
                             else -> colors.muted
                         }
-                        Box(Modifier.width(72.dp).heightIn(min = 52.dp).clickable(enabled = available, role = Role.Button,
+                        Box(Modifier.width(72.dp).heightIn(min = 60.dp).clickable(enabled = available, role = Role.Button,
                             onClickLabel = "Set time for ${row.title}") {
                             TimePickerDialog(context, { _, h, m -> schedule(row, agendaClock(h * 60 + m)) },
                                 start / 60, start % 60, false).show()
-                        }, contentAlignment = Alignment.CenterStart) {
+                        }, contentAlignment = Alignment.Center) {
                             val time = row.clock?.let(::timeLabel)
                             if (time == null) Text("Set time", color = ink, style = TaskoTypography.labelMedium)
                             else {
                                 val hour = time.substringBefore(":")
                                 val minuteAm = time.substringAfter(":")
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(hour, fontWeight = FontWeight.ExtraBold, color = ink, fontSize = 26.sp, lineHeight = 26.sp)
-                                    Text(minuteAm, color = ink.copy(alpha = 0.65f), fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                    Text(hour, fontWeight = FontWeight.Black, color = ink, fontSize = 30.sp, lineHeight = 30.sp,
+                                        letterSpacing = (-1).sp)
+                                    Text(minuteAm, color = ink.copy(alpha = 0.6f), fontSize = 11.sp, lineHeight = 11.sp,
+                                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
                                 }
                             }
                         }
