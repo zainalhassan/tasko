@@ -4,7 +4,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,6 +66,7 @@ internal fun dateProgress(date: String, today: String, tasks: List<TaskItem>, ha
 @Composable
 internal fun CalendarNumber(
     number: Int, progress: DateProgress, selected: Boolean, ink: Color, colors: TaskoColors, reduce: Boolean,
+    selectedBackground: Color = Color.Transparent,
 ) {
     val fraction by animateFloatAsState(progress.fraction,
         if (reduce) snap() else tween(TaskoMotion.Change, easing = TaskoMotion.Ease), label = "Day progress")
@@ -79,7 +82,7 @@ internal fun CalendarNumber(
         else -> colors.muted.copy(alpha = .32f)
     }
     val scale = LocalDensity.current.fontScale
-    Box(Modifier.size(if (scale > 1.2f) 36.dp else 34.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+    Box(Modifier.size(if (scale > 1.2f) 36.dp else 34.dp).background(selectedBackground, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         if (progress.total > 0 && progress.known) Canvas(Modifier.matchParentSize()) {
             val stroke = 3.dp.toPx()
             val diameter = size.minDimension - stroke

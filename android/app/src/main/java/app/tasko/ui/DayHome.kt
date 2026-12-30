@@ -1456,13 +1456,13 @@ internal fun RowScope.WeekDay(
             this.selected = selected
         }.clickable(interactions, null, role = Role.Button, onClick = onPick)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(if (selected) accent else if (pressed) colors.sunken else Color.Transparent, shape),
+            .background(if (pressed && !selected) colors.sunken else Color.Transparent, shape),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()),
             color = letter, style = TaskoTypography.bodySmall, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
-        CalendarNumber(day.dayOfMonth, progress, selected, number, colors, reduce)
+        CalendarNumber(day.dayOfMonth, progress, selected, number, colors, reduce, selectedBackground = if (selected) accent else Color.Transparent)
     }
 }
 
