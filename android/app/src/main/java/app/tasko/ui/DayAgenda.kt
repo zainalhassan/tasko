@@ -215,9 +215,9 @@ internal fun DayAgenda(
                             else {
                                 val hour = time.substringBefore(":")
                                 val minuteAm = time.substringAfter(":")
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(hour, fontWeight = FontWeight.Bold, color = ink, style = TaskoTypography.labelMedium)
-                                    Text(minuteAm, color = ink, style = TaskoTypography.labelMedium)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(hour, fontWeight = FontWeight.ExtraBold, color = ink, fontSize = 26.sp, lineHeight = 26.sp)
+                                    Text(minuteAm, color = ink.copy(alpha = 0.65f), fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
