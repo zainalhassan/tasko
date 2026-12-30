@@ -21,6 +21,9 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -259,9 +263,13 @@ internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSumm
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.verticalGradient(listOf(colors.card, lerp(colors.card, colors.bg, 0.35f)))).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(role = Role.Button) { onToggle() }) {
             Text("Your day", style = TaskoTypography.titleMedium, color = colors.ink, modifier = Modifier.weight(1f))
-            Text("${summary.done} of ${entries.size} done", color = colors.muted, style = TaskoTypography.labelLarge)
+            Box(Modifier.width(96.dp).height(6.dp).clip(CircleShape).background(colors.line)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth((summary.done.toFloat() / entries.size.coerceAtLeast(1)).coerceIn(0f, 1f)).clip(CircleShape).background(colors.accent))
+            }
             Spacer(Modifier.width(8.dp))
-            Text(if (expanded) "Hide" else "Show", color = colors.accent, style = TaskoTypography.labelMedium)
+            Text("${summary.done}/${entries.size}", color = colors.muted, style = TaskoTypography.labelSmall)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Default.KeyboardArrowDown, null, tint = colors.muted, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = if (expanded) 180f else 0f })
         }
         AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Column {
