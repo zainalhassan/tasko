@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -159,6 +160,7 @@ internal fun DayAgenda(
                 }
             }
         LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth(),
+            flingBehavior = rememberSnapFlingBehavior(list),
             contentPadding = PaddingValues(start = TaskoSize.gutter, end = TaskoSize.gutter, top = 8.dp, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(entries, key = { _, row -> row.kind + row.id }) { index, row ->
