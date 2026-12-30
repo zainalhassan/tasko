@@ -261,20 +261,20 @@ export function useReorder(ids: string[], onCommit: (ids: string[]) => void): Re
 
 type RowOptions = {
   id: string;
-  /** Swipe right. Undefined disables it. */
-  onStart?: () => void;
-  /** Swipe left. Undefined disables it. */
-  onEnd?: () => void;
+  startWidth: number;
+  endWidth: number;
+  resting: number;
+  reveal: (direction: number) => void;
   reorder?: Reorder | null;
 };
 
-const TRIGGER = 88;
+const TRIGGER = 52;
 
-/** Swipe-to-act plus long-press reorder on a row. Pointer based so it works with touch and mouse. */
+/** Swipe to reveal plus long-press reorder on a row. Pointer based so it works with touch and mouse. */
 export function useRowGesture(options: RowOptions) {
   const latest = useRef(options);
   latest.current = options;
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState<number | null>(null);
   const [settling, setSettling] = useState(false);
   const track = useRef<{
     pointer: number;
@@ -334,7 +334,7 @@ export function useRowGesture(options: RowOptions) {
     if (current.mode === "pending") {
       const across = Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy);
       const down = Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx);
-      const wants = latest.current.onStart || latest.current.onEnd;
+      const wants = latest.current.startWidth || latest.current.endWidth || latest.current.resting;
       if (across && wants) {
         if (current.timer != null) window.clearTimeout(current.timer);
         current.timer = null;
@@ -351,9 +351,8 @@ export function useRowGesture(options: RowOptions) {
       }
     }
     if (current.mode === "swipe") {
-      const allowed = dx > 0 ? Boolean(latest.current.onStart) : Boolean(latest.current.onEnd);
-      const raw = allowed ? dx : dx * 0.15;
-      setOffset(Math.max(-150, Math.min(150, raw)));
+      const { startWidth, endWidth, resting } = latest.current;
+      setOffset(Math.max(resting > 0 ? 0 : -endWidth, Math.min(resting < 0 ? 0 : startWidth, resting + dx)));
     } else if (current.mode === "drag") {
       latest.current.reorder?.move(event.clientY);
     }
@@ -376,15 +375,13 @@ export function useRowGesture(options: RowOptions) {
       }, 60);
       const dx = event.clientX - current.x;
       setSettling(true);
-      setOffset(0);
-      if (commit) {
-        if (dx >= TRIGGER && latest.current.onStart) {
-          pulse(12);
-          latest.current.onStart();
-        } else if (dx <= -TRIGGER && latest.current.onEnd) {
-          pulse(8);
-          latest.current.onEnd();
-        }
+      setOffset(null);
+      const { resting, startWidth, endWidth, reveal } = latest.current;
+      if (commit && resting) {
+        if (dx * Math.sign(resting) < -32) reveal(0);
+      } else if (commit && ((dx >= TRIGGER && startWidth) || (dx <= -TRIGGER && endWidth))) {
+        pulse(8);
+        reveal(Math.sign(dx));
       }
     } else if (mode === "drag") {
       swallow.current = true;
@@ -396,7 +393,7 @@ export function useRowGesture(options: RowOptions) {
   }, [clear]);
 
   return {
-    offset,
+    offset: offset ?? options.resting,
     settling,
     bind: {
       onPointerDown,

@@ -320,6 +320,8 @@ export function createApp(db: DatabaseSync) {
       db.prepare("UPDATE projects SET owner_id = ? WHERE owner_id = ''").run(userId);
       db.prepare("UPDATE tasks SET owner_id = ? WHERE owner_id = ''").run(userId);
       db.prepare("UPDATE habits SET owner_id = ? WHERE owner_id = ''").run(userId);
+      db.prepare("UPDATE task_day_times SET user_id = ? WHERE user_id = ''").run(userId);
+      db.prepare("UPDATE habit_day_times SET user_id = ? WHERE user_id = ''").run(userId);
       db.prepare("UPDATE habit_marks SET user_id = ? WHERE user_id = ''").run(userId);
       db.prepare("UPDATE activity_events SET actor_id = ? WHERE actor_id = ''").run(userId);
       db.exec("COMMIT");
@@ -958,7 +960,7 @@ export function createApp(db: DatabaseSync) {
     return row.parent_id == null ? withSubtasks([task], userId)[0] : task;
   }
 
-  function decorateHabits(rows: Row[], day: string, userId: string): Habit[] {
+  function decorateHabits(rows: Row[], day: string, userId: string, calendar = false): Habit[] {
     const habits = rows.map(mapHabit);
     if (habits.length === 0) return habits;
     const ids = habits.map((habit) => habit.id);
@@ -1006,6 +1008,26 @@ export function createApp(db: DatabaseSync) {
       );
       const progressMarks = habitMarks.filter((mark) => String(mark.day) === day && (habit.doneWhen === "anyone" ? memberIds.has(String(mark.user_id)) : String(mark.user_id) === userId));
       const countToday = Math.min(habitTarget(habit.repeat), Math.max(0, ...progressMarks.map((mark) => Number(mark.count))));
+      // The board already loaded the marks. Send one effective count per date,
+      // never individual partners' histories or another member's private marks.
+      const calendarCounts: Record<string, number> = {};
+      if (calendar) {
+        const target = habitTarget(habit.repeat);
+        const completed = new Map<string, number>();
+        for (const mark of habitMarks) {
+          const date = String(mark.day);
+          const member = String(mark.user_id);
+          if (date > day || !memberIds.has(member) || (habit.doneWhen === "each" && member !== userId)) continue;
+          const count = Math.min(target, Number(mark.count));
+          if (habit.doneWhen === "everyone") {
+            if (count === target) completed.set(date, (completed.get(date) ?? 0) + 1);
+            if (member === userId && count < target) calendarCounts[date] = count;
+          } else {
+            calendarCounts[date] = Math.max(calendarCounts[date] ?? 0, count);
+          }
+        }
+        for (const [date, count] of completed) if (count === memberIds.size) calendarCounts[date] = target;
+      }
       const mineDone = markedToday.has(userId);
       const anyDone = markedToday.size > 0;
       const allDone = [...memberIds].every((id) => markedToday.has(id));
@@ -1030,6 +1052,7 @@ export function createApp(db: DatabaseSync) {
         ...habitStats(habit.repeat, daysFor(userId), day),
         doneToday: rollupDone(habit.doneWhen, mineDone, anyDone, allDone),
         countToday,
+        ...(calendar ? { calendarCounts } : {}),
         checkedByMe: mineDone,
         mine: owner === userId,
         partners,
@@ -1884,7 +1907,7 @@ export function createApp(db: DatabaseSync) {
     return c.body(null, 204);
   });
 
-  function listHabits(userId: string, today: string, archived: boolean, projectId?: string, categoryId?: string) {
+  function listHabits(userId: string, today: string, archived: boolean, projectId?: string, categoryId?: string, calendar = false) {
     const where = archived ? ["archived = 1"] : ["archived = 0"];
     const params: Array<string | number> = [today, userId];
     if (projectId === "none") where.push("project_id IS NULL");
@@ -1904,7 +1927,7 @@ export function createApp(db: DatabaseSync) {
         `SELECT * FROM (${HABIT_SELECT}) habits WHERE ${where.join(" AND ")} ORDER BY position, title COLLATE NOCASE`,
       )
       .all(...params) as Row[];
-    return decorateHabits(rows, today, userId);
+    return decorateHabits(rows, today, userId, calendar);
   }
 
   app.get("/api/habits", (c) => {
@@ -1919,6 +1942,37 @@ export function createApp(db: DatabaseSync) {
     return c.json(habits.filter((habit) => (status === "done" ? habit.doneToday : !habit.doneToday)));
   });
 
+  // A time picked in Day belongs to this person and this occurrence only.
+  app.put("/api/day-time", async (c) => {
+    const user = actor(c).id;
+    const body = await readJson(c);
+    if (!body || (body.kind !== "task" && body.kind !== "habit") || typeof body.id !== "string" ||
+        typeof body.day !== "string" || !isDate(body.day) ||
+        (body.time !== null && (typeof body.time !== "string" || !normalizeClock(body.time)))) {
+      return c.json({ error: "Choose an item, date and time." }, 400);
+    }
+    const { kind, id, day, time } = body;
+    const item = kind === "task" ? taskById(id, user) : habitById(id, day, user);
+    if (!item) return c.json({ error: "Item unavailable." }, 404);
+    if (time !== null && ("dueOn" in item ? item.wontDo || (item.dueOn && item.dueOn !== day) :
+      item.archived || !occursOn(item.repeat, day))) return c.json({ error: "Item is not scheduled on this date." }, 409);
+    const table = kind === "task" ? "task_day_times" : "habit_day_times";
+    if (time === null) db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND item_id = ? AND day = ?`).run(user, id, day);
+    else db.prepare(`INSERT INTO ${table} (user_id, item_id, day, time) VALUES (?, ?, ?, ?)
+      ON CONFLICT (user_id, item_id, day) DO UPDATE SET time = excluded.time`).run(user, id, day, normalizeClock(time as string));
+    for (const notify of boardListeners.get(user) ?? []) notify();
+    return c.json({ ok: true });
+  });
+
+  function attachDayTimes(user: string, kind: "task" | "habit", items: (Task | Habit)[]) {
+    const byId = new Map(items.map(item => [item.id, item]));
+    const rows = db.prepare(`SELECT item_id, day, time FROM ${kind}_day_times WHERE user_id = ?`).all(user);
+    for (const row of rows) {
+      const item = byId.get(String(row.item_id));
+      if (item) (item.dayTimes ??= {})[String(row.day)] = String(row.time);
+    }
+  }
+
   app.get("/api/board", (c) => {
     const { id } = actor(c);
     const today = readDay(c.req.query("today"));
@@ -1930,10 +1984,12 @@ export function createApp(db: DatabaseSync) {
         done: listTasks(id, today, "done"),
         wont: listTasks(id, today, "wontdo"),
         deferred: listTasks(id, today, "deferred"),
-        habits: listHabits(id, today, false),
+        habits: listHabits(id, today, false, undefined, undefined, true),
         archived: listHabits(id, today, true),
         milestones: listVisibleMilestones(id, today),
       };
+      attachDayTimes(id, "task", [...board.open, ...board.done, ...board.deferred]);
+      attachDayTimes(id, "habit", board.habits);
       db.exec("COMMIT");
       return c.json(board, 200, { "Cache-Control": "no-store" });
     } catch (error) {

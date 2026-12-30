@@ -25,6 +25,7 @@ export function ProjectsBoard({
   onSelect,
   onOpenTask,
   onToggle,
+  onWontDo,
   onAdd,
   onChanged,
   onSettings,
@@ -39,6 +40,7 @@ export function ProjectsBoard({
   onSelect: (id: string | null) => void;
   onOpenTask: (task: Task) => void;
   onToggle: (task: Task) => void;
+  onWontDo: (task: Task) => void;
   onAdd: (projectId: string, milestoneId: string | null) => void;
   onChanged: () => void;
   onSettings: () => void;
@@ -54,7 +56,7 @@ export function ProjectsBoard({
         tasks={projectTasks(selected.id, allTasks)}
         onBack={() => onSelect(null)}
         onOpenTask={onOpenTask}
-        onToggle={onToggle}
+        onToggle={onToggle} onWontDo={onWontDo}
         onAdd={onAdd}
         onChanged={onChanged}
       />
@@ -115,6 +117,7 @@ function ProjectDetail({
   onBack,
   onOpenTask,
   onToggle,
+  onWontDo,
   onAdd,
   onChanged,
 }: {
@@ -124,6 +127,7 @@ function ProjectDetail({
   onBack: () => void;
   onOpenTask: (task: Task) => void;
   onToggle: (task: Task) => void;
+  onWontDo: (task: Task) => void;
   onAdd: (projectId: string, milestoneId: string | null) => void;
   onChanged: () => void;
 }) {
@@ -195,14 +199,14 @@ function ProjectDetail({
             {editing === milestone.id && owner && (
               <MilestoneEditor milestone={milestone} busy={busy} onSave={(next) => void run(() => api.updateMilestone(milestone.id, next).then(() => setEditing(null)))} onDelete={() => void run(() => api.deleteMilestone(milestone.id).then(() => setEditing(null)))} />
             )}
-            {rows.length > 0 && <TaskList tasks={rows} day={day} nested={false} canDrag={false} onToggle={onToggle} onReorder={() => undefined} onOpen={onOpenTask} />}
+            {rows.length > 0 && <TaskList tasks={rows} day={day} nested={false} canDrag={false} onToggle={onToggle} onWontDo={onWontDo} onReorder={() => undefined} onOpen={onOpenTask} />}
             <button className="text-btn" type="button" onClick={() => onAdd(project.id, milestone.id)}>Add task to {milestone.name}</button>
           </section>
         );
       })}
       <section className="milestone-block">
         <header><div><h2>Project tasks</h2><p>On this project, not on a milestone.</p></div></header>
-        {loose.length > 0 && <TaskList tasks={loose} day={day} nested={false} canDrag={false} onToggle={onToggle} onReorder={() => undefined} onOpen={onOpenTask} />}
+        {loose.length > 0 && <TaskList tasks={loose} day={day} nested={false} canDrag={false} onToggle={onToggle} onWontDo={onWontDo} onReorder={() => undefined} onOpen={onOpenTask} />}
         <button className="text-btn" type="button" onClick={() => onAdd(project.id, null)}>Add task to {project.name}</button>
       </section>
       {owner && (

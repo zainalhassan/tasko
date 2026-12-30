@@ -1,11 +1,12 @@
+import { DayAgenda } from "./DayAgenda";
 import { habitTarget } from "../../shared/schedule.ts";
 import { CardRefreshContext } from "./InlineDetails";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AccountMode } from "./Account";
 import { api, today, type AccountSession, type Habit, type Project, type Task } from "./api";
-import { HabitBand, HabitList, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
-import { DayCalendar, useMarks } from "./calendar";
-import { AddBar, AnytimeToggle, BoardNavigation, DayPulse, GroupChip, GroupTasksToggle, OverdueStrip, PostponeDialog, RollingCount, Snackbar, TodayButton, TopBar, type Snack } from "./chrome";
+import { HabitBand, HabitList, OverdueStrip, SwipesContext, TaskBand, TaskList, WontDoRow, type TaskFace } from "./board";
+import { DayCalendar, useMarks, useWeekProgress } from "./calendar";
+import { AddBar, AnytimeToggle, BoardNavigation, DayPulse, GroupChip, GroupTasksToggle, PostponeDialog, RollingCount, Snackbar, TodayButton, TopBar, type Snack } from "./chrome";
 import { ProgressPage, WeekEncouragement } from "./Progress";
 import { WorkspaceNavigation } from "./WorkspaceNavigation";
 import { Composer } from "./Composer";
@@ -92,7 +93,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const [groupHabits, setGroupHabits] = useState(() => localStorage.getItem("tasko.group-habits") !== "0");
   const [groupTasks, setGroupTasks] = useState(() => localStorage.getItem("tasko.group-tasks") !== "0");
   const [swipeStart, setSwipeStart] = useState<SwipeAction>(() => readSwipe(SWIPE_START_KEY, "done"));
-  const [swipeEnd, setSwipeEnd] = useState<SwipeAction>(() => readSwipe(SWIPE_END_KEY, "open"));
+  const [swipeEnd, setSwipeEnd] = useState<SwipeAction>(() => readSwipe(SWIPE_END_KEY, "actions"));
   const [settings, setSettings] = useState(false);
   const [overflow, setOverflow] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -118,7 +119,8 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const inTask = (project: Project | null) => matches(project, taskGroup);
   const inHabit = (project: Project | null) => matches(project, habitGroup);
 
-  useReminders(open, habits, setNotice);
+  const reminders = useMemo(() => [...open, ...deferred.filter(t => t.dayTimes)], [open, deferred]);
+  useReminders(reminders, habits, setNotice);
 
   const say = useCallback((message: string, action?: { label: string; run: () => void }) => {
     snackId.current += 1;
@@ -231,6 +233,8 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
       : [];
   const title = archive ? "Archived habits" : completed ? "Completed tasks" : focus === day ? "Today" : null;
   const marks = useMarks(open, done, habits, day);
+  const weekProgress = useWeekProgress(focus, day, view === "day" ? "day" : habitsMode ? "habits" : "tasks",
+    open, done, deferred, habits, hasLoaded, session?.id ?? "local");
 
   function countFor(id: string): number {
     const match = (project: Project | null) => id === "all" || (id === "inbox" ? project == null : project?.id === id);
@@ -458,6 +462,10 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
 
   function board() {
     if (!ready || !hasLoaded) return null;
+    if (view === "day") return <DayAgenda date={focus} today={day} tasks={[...open, ...done, ...deferred]} habits={habits}
+      onTask={task => void flipTask(task, true)} onHabit={habit => void toggleHabit(habit)}
+      openTask={openTask} openHabit={openHabit} aside={task => void setAside(task)} mute={habit => muteHabit(habit, focus)}
+      reload={reload} say={say} />;
     if (projectsMode) {
       return (
         <ProjectsBoard
@@ -469,6 +477,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           deferred={deferred}
           selectedId={openProjectId}
           onSelect={setOpenProjectId}
+          onWontDo={(task) => void setAside(task)}
           onOpenTask={openTask}
           onToggle={(task) => void flipTask(task, true)}
           onAdd={(projectId, milestoneId) => setSheet({ kind: "compose", prefer: "task", groupId: projectId, milestoneId })}
@@ -495,11 +504,11 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           {!archive && habitDay.length > 1 && <p className="hold-hint">Hold to reorder</p>}
           {groupHabits ? (
             <div className="work-group-columns">{bands.map((band) => (
-              <HabitBand key={band.id} band={band} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
+              <HabitBand date={focus} key={band.id} band={band} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
             ))}</div>
           ) : (
             habitDay.length > 0 && (
-              <HabitList habits={habitDay} groupCaption={group === "all"} nested={false} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
+              <HabitList date={focus} habits={habitDay} groupCaption={group === "all"} nested={false} canCheck={canCheck} canDrag={canDrag} onToggle={(habit) => void toggleHabit(habit)} onReorder={reorderHabits} onAside={aside} onOpen={openHabit} />
             )
           )}
         </>
@@ -544,7 +553,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
         {completed ? taskSection(null, finished) : (
           <>
             {overdueToday.length > 0 && (
-              <OverdueStrip tasks={overdueToday} day={day} onDone={toggle} onPostpone={setPostponing} onWont={aside} onOpen={openTask} />
+              <OverdueStrip tasks={overdueToday} day={day} onDone={toggle} onWont={aside} onOpen={openTask} />
             )}
             {taskSection(focus === day ? "Due today" : "Due this day", groupTasks ? due : dueOpen, true)}
             {taskSection("Anytime", anytime, true)}
@@ -578,10 +587,11 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
   const composeGroup = sheet?.kind === "compose" && sheet.groupId !== undefined ? sheet.groupId : projectsMode ? openProjectId : group === "all" || group === "inbox" ? null : group;
 
   return (
-    <SwipesContext.Provider value={{ start: swipeStart, end: swipeEnd }}><CardRefreshContext.Provider value={reload}>
+    <SwipesContext.Provider value={{ start: swipeStart, end: swipeEnd, postpone: setPostponing }}><CardRefreshContext.Provider value={reload}>
       <div className="app" data-view={view}>
         <WorkspaceNavigation active={settings ? "settings" : page ?? view}
           onTasks={() => { setSettings(false); setPage(null); chooseView("tasks"); }}
+          onDay={() => { setSettings(false); setPage(null); chooseView("day"); }}
           onProjects={() => { setSettings(false); setPage(null); chooseView("projects"); }}
           onHabits={() => { setSettings(false); setPage(null); chooseView("habits"); }}
           onUpcoming={() => { setSettings(false); setPage("upcoming"); }}
@@ -625,13 +635,13 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
               }} />
             </div>
           )}
-          {!projectsMode && browsing && <div className="expanded-calendar" ref={calRef}><DayCalendar focus={focus} day={day} marks={marks} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} /></div>}
-          {!projectsMode && <div className="workspace-heading"><DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} /></div>}
+          {!projectsMode && browsing && <div className="expanded-calendar" ref={calRef}><DayCalendar focus={focus} day={day} marks={marks} progress={weekProgress} monthOpen={monthOpen} onMonthOpen={openMonth} onMonthClose={closeMonth} onFocus={pickDate} /></div>}
+          {!projectsMode && view !== "day" && <div className="workspace-heading"><DayPulse title={title} summary={summary} showMeter={showMeter} bands={meterBands} countKey={regular ? `${frameKey}|${showAnytime}` : undefined} /></div>}
 
 
           <div className="activity-workspace" data-calendar={browsing || undefined}>
           <div className="activity-content">
-          {!projectsMode && <div className="head" ref={headRef}>
+          {!projectsMode && view !== "day" && <div className="head" ref={headRef}>
 
             <div className="chiprow">
               <GroupChip
@@ -691,7 +701,7 @@ export function Home({ name, onName, session, onAuth, onSignOut }: {
           <div className="board" ref={boardRef} data-dir={direction} onScroll={() => setMenu(false)}>
             <div className="board-inner" key={frameKey}>
               {board()}
-              <WeekEncouragement revision={`${habitChecked}|${taskDoneCount}|${done.length}|${habits.map((habit) => habit.total).join(",")}`} onOpen={() => setPage("progress")} />
+              {view !== "day" && <WeekEncouragement revision={`${habitChecked}|${taskDoneCount}|${done.length}|${habits.map((habit) => habit.total).join(",")}`} onOpen={() => setPage("progress")} />}
               <div className="board-pad" />
             </div>
           </div>

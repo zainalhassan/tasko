@@ -203,12 +203,12 @@ fun TaskoApp() {
     }
     MaterialTheme(colorScheme = scheme, typography = TaskoTypography) {
         Surface(modifier = Modifier.fillMaxSize(), color = colors.bg) {
-            val swipeScope = rememberCoroutineScope()
+            val swipes = remember(model.state.swipeStart, model.state.swipeEnd) {
+                SwipeConfig(model.state.swipeStart, model.state.swipeEnd)
+            }
             CompositionLocalProvider(
                 LocalInlineModel provides model,
-                LocalSwipes provides SwipeConfig(model.state.swipeStart, model.state.swipeEnd) { id ->
-                    swipeScope.launch { model.setTaskWontDo(id, true) }
-                },
+                LocalSwipes provides swipes,
             ) {
                 when {
                     model.state.needsServer -> ServerScreen(model, colors)

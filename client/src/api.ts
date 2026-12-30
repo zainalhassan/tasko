@@ -23,7 +23,7 @@ export type Category = { id: string; name: string; color: string };
 export type Priority = 0 | 1 | 2 | 3;
 type CompletionMode = "anyone" | "everyone" | "each";
 export type Partner = { id: string; name: string; username: string; doneToday: boolean; streak: number; removable?: boolean; viaGroup?: boolean; hasAvatar?: boolean };
-type SharedCheck = { doneWhen?: CompletionMode; checkedByMe?: boolean; partners?: Partner[] };
+type SharedCheck = { dayTimes?: Record<string, string>; doneWhen?: CompletionMode; checkedByMe?: boolean; partners?: Partner[] };
 
 export type Task = SharedCheck & {
   id: string;
@@ -96,6 +96,7 @@ export type Habit = SharedCheck & {
   title: string;
   doneToday: boolean;
   countToday: number;
+  calendarCounts?: Record<string, number>;
   priority: Priority;
   notes: string | null;
   repeat: string | null;
@@ -252,6 +253,8 @@ function query(params: Record<string, string | undefined>): string {
 }
 
 export const api = {
+  setDayTime: (kind: "task" | "habit", id: string, day: string, time: string | null) =>
+    request<{ ok: true }>("/api/day-time", send("PUT", { kind, id, day, time })),
   board: () => request<BoardRoster>(`/api/board${query({ today: today() })}`).catch((error: unknown) => {
     if (error instanceof ApiError && error.status === 404) return undefined;
     throw error;

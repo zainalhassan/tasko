@@ -70,6 +70,7 @@ data class TaskItem(
     val notes: String? = null,
     val repeat: String? = null,
     val remindAt: String? = null,
+    val dayTimes: Map<String, String> = emptyMap(),
     val remindEarly: Int? = null,
     val assignee: Partner? = null,
     val partners: List<Partner> = emptyList(),
@@ -102,6 +103,7 @@ data class HabitItem(
     val notes: String? = null,
     val repeat: String? = null,
     val remindAt: String? = null,
+    val dayTimes: Map<String, String> = emptyMap(),
     val remindEarly: Int? = null,
     val position: Int = 0,
     val mine: Boolean = true,
@@ -109,6 +111,7 @@ data class HabitItem(
     val checkedByMe: Boolean? = null,
     val icon: String? = null,
     val countToday: Int = 0,
+    val calendarCounts: Map<String, Int>? = null,
 ) {
     val dailyTarget get() = if (repeat == "daily:2") 2 else 1
     val progressCount get() = if (checked) dailyTarget else countToday.coerceIn(0, dailyTarget)

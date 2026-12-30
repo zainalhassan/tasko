@@ -294,13 +294,13 @@ internal fun InlineHabitDetails(habit: HabitItem, colors: TaskoColors, onOpen: (
 }
 
 @Composable
-internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: Boolean, onTasks: () -> Unit, onProjects: () -> Unit, onHabits: () -> Unit) {
+internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: Boolean, onTasks: () -> Unit, onProjects: () -> Unit, onHabits: () -> Unit, onDay: () -> Unit = {}) {
     val largeText = LocalDensity.current.fontScale > 1.4f
     val tabHeight = if (largeText) 58.dp else 48.dp
     val shape = CircleShape
-    val items = listOf("projects" to "Projects", "tasks" to "Tasks", "habits" to "Habits")
+    val items = listOf("projects" to "Projects", "tasks" to "Tasks", "habits" to "Habits", "day" to "Day")
     BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(colors.sunken).padding(4.dp)) {
-        val unit = maxWidth / 3.35f
+        val unit = maxWidth / (items.size + .35f)
         val index = items.indexOfFirst { it.first == screen }.coerceAtLeast(0)
         val left by animateDpAsState(unit * index, if (reduce) snap() else TaskoMotion.surface(), label = "Dock selection")
         Box(Modifier.offset(x = left).width(unit * 1.35f).height(tabHeight).background(colors.surface, CircleShape))
@@ -315,6 +315,7 @@ internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: B
                             indication = null, role = Role.Tab,
                             onClick = when (id) {
                                 "projects" -> onProjects
+                                "day" -> onDay
                                 "habits" -> onHabits
                                 else -> onTasks
                             },
@@ -328,12 +329,13 @@ internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: B
                     Icon(
                         when (id) {
                             "projects" -> ProjectsMark
+                            "day" -> CalendarMark
                             "habits" -> HabitsMark
                             else -> TasksMark
                         },
                         label, tint = ink, modifier = Modifier.size(18.dp),
                     )
-                    if (active && !largeText) {
+                    if (active && !largeText && unit * 1.35f >= (if (id == "projects") 86.dp else 69.dp)) {
                         Spacer(Modifier.width(7.dp))
                         Text(label, color = ink, fontFamily = TaskoFont, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp)
                     }

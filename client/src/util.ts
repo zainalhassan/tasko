@@ -10,10 +10,10 @@ export const ANYTIME_KEY = "tasko.anytime";
 export const SWIPE_START_KEY = "tasko.swipe.start";
 export const SWIPE_END_KEY = "tasko.swipe.end";
 
-export type View = "tasks" | "projects" | "habits";
-export type SwipeAction = "done" | "wontdo" | "open" | "off";
-export const SWIPE_ACTIONS: SwipeAction[] = ["done", "wontdo", "open", "off"];
-export const SWIPE_LABEL: Record<SwipeAction, string> = { done: "Done", wontdo: "Won't do", open: "Open", off: "Off" };
+export type View = "day" | "tasks" | "projects" | "habits";
+export type SwipeAction = "done" | "actions" | "wontdo" | "open" | "off";
+export const SWIPE_ACTIONS: SwipeAction[] = ["done", "actions", "wontdo", "open", "off"];
+export const SWIPE_LABEL: Record<SwipeAction, string> = { done: "Done", actions: "Actions", wontdo: "Won't do", open: "Open", off: "Off" };
 
 export function reducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -26,7 +26,7 @@ export function readName(): string | null {
 
 export function readView(): View {
   const saved = localStorage.getItem(VIEW_KEY);
-  return saved === "habits" || saved === "projects" ? saved : "tasks";
+  return saved === "day" || saved === "habits" || saved === "projects" ? saved : "tasks";
 }
 
 export function readSwipe(key: string, fallback: SwipeAction): SwipeAction {

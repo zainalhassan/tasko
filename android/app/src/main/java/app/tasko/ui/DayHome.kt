@@ -284,6 +284,7 @@ internal fun DayHome(
     var habitGroup by remember { mutableStateOf("all") }
     val habitsMode = state.screen == "habits"
     val projectsMode = state.screen == "projects"
+    val dayMode = state.screen == "day"
     val projectOverview = projectsMode && openProjectId == null
     var creatingProject by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val reduceMotion = prefersReducedMotion()
@@ -302,6 +303,18 @@ internal fun DayHome(
     var showingSavedResults by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val swipes = LocalSwipes.current
+    swipes.postponing?.let { task ->
+        PostponeDialog(task, day, colors, { swipes.postponing = null }) { date ->
+            scope.launch {
+                val error = model.rescheduleTask(task.id, date)
+                if (error != null) snackbar.showSnackbar(error)
+                else if (snackbar.showSnackbar("Moved to ${postponeWhen(date)}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                    model.rescheduleTask(task.id, task.dueOn)
+                }
+            }
+        }
+    }
     // Only the latest check owns Undo. Never cancel a write when replacing its message.
     val feedback = remember { CompletionFeedback() }
     fun toggle(task: TaskItem) {
@@ -593,16 +606,16 @@ internal fun DayHome(
             }
             if (!archive && !completed && !projectsMode) {
                 DayCalendar(focus, day, headerColors.accent, headerColors.onAccent, headerColors, openTasks, doneTasks, habits,
-                    reduceMotion, monthOpen, { monthOpen = true }, { monthOpen = false }, {
+                    state.screen, state.rosterDeferred, reduceMotion, monthOpen, { monthOpen = true }, { monthOpen = false }, {
                         focus = it
                         if (monthOpen) monthOpen = false
                     })
             }
-            if (showMeter && meterBands.isNotEmpty() && !projectsMode) {
+            if (showMeter && meterBands.isNotEmpty() && !projectsMode && !dayMode) {
                 HeaderProgress(meterBands, state.projects, headerColors, tone, reduceMotion)
             }
             }
-            if (!projectsMode) BoardToolbar(
+            if (!projectsMode && !dayMode) BoardToolbar(
                 colors = colors, habitsMode = habitsMode, reduceMotion = reduceMotion,
                 completed = completed, archive = archive, focus = focus, day = day,
                 summary = summary, showMeter = showMeter,
@@ -637,6 +650,22 @@ internal fun DayHome(
                 if (state.error != null) BoardStatus("Can’t reach Tasko.", colors, model::load)
                 else BoardStatus("Loading your list…", colors)
                 Spacer(Modifier.weight(1f))
+            } else if (dayMode) {
+                if (state.offline) BoardStatus("Offline. Changes sync when you reconnect.", colors, model::load)
+                DayAgenda(focus, day, openTasks + doneTasks + state.rosterDeferred, habits, colors,
+                    ::toggle, ::toggleHabit, ::setAside, { muteHabit(it, focus) },
+                    { model.openTask(it.id) }, { model.showHabit(it.id) }) { row, time ->
+                    scope.launch {
+                        val error = model.setDayTime(row.kind, row.id, row.date, time)
+                        if (error == null && row.kind == "habit") withContext(Dispatchers.IO) {
+                            ReminderScheduler.muteHabitReminder(context, row.id, row.date, muted = false)
+                        }
+                        if (error != null) snackbar.showSnackbar(error)
+                        else if (snackbar.showSnackbar("Reminder set for ${timeLabel(time)}", "Undo", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                            model.setDayTime(row.kind, row.id, row.date, row.override)?.let { snackbar.showSnackbar(it) }
+                        }
+                    }
+                }
             } else if (projectsMode) {
                 if (state.offline) BoardStatus("Offline. Changes sync when you reconnect.", colors, model::load)
                 ProjectsHome(
@@ -693,7 +722,12 @@ internal fun DayHome(
                         .distinctBy { it.id }.sortedWith(compareBy<TaskItem> { it.position }.thenBy { it.title.lowercase() })
                 } else emptyList()
                 val done = doneTasks.filter { matches(it.project, selected) }.sortedBy { it.title.lowercase() }
-                val habitRows = remember(archived, habits, showArchive, selected, shown) { (if (showArchive) archived else habits).filter { matches(it.project, selected) && (showArchive || occursOn(it.repeat, shown)) }.sortedWith(compareBy<HabitItem> { it.position }.thenBy { it.title.lowercase() }) }
+                val habitRows = remember(archived, habits, showArchive, selected, shown) {
+                    (if (showArchive) archived else habits)
+                        .filter { matches(it.project, selected) && (showArchive || occursOn(it.repeat, shown)) }
+                        .map { habit -> habit.dayTimes[shown]?.let { habit.copy(remindAt = it) } ?: habit }
+                        .sortedWith(compareBy<HabitItem> { it.position }.thenBy { it.title.lowercase() })
+                }
                 val pastDue = if (!mode && !showCompleted && !showArchive && shown == day) overdue else emptyList()
                 val setAsideRows = if (!mode && !showCompleted && !showArchive) {
                     state.rosterWontDo.filter { it.dueOn == shown && matches(it.project, selected) && !finishing.leavingAside(it.id) }
@@ -885,15 +919,7 @@ internal fun DayHome(
                         }
                         if (pastDue.isNotEmpty()) item(key = "overdue") {
                             OverdueStrip(
-                                pastDue, day, colors, onDone = { task -> toggle(task) },
-                                onPostpone = { task, date ->
-                                    scope.launch {
-                                        if (model.rescheduleTask(task.id, date) == null) {
-                                            val result = snackbar.showSnackbar("Moved to ${postponeWhen(date)}", "Undo", duration = SnackbarDuration.Short)
-                                            if (result == SnackbarResult.ActionPerformed) task.dueOn?.let { model.rescheduleTask(task.id, it) }
-                                        }
-                                    }
-                                },
+                                pastDue, colors, onDone = { task -> toggle(task) },
                                 onWont = { task -> setAside(task) }, onOpen = { task -> model.openTask(task.id) },
                             )
                         }
@@ -942,7 +968,7 @@ internal fun DayHome(
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).widthIn(max = 320.dp)) {
                     StructuredModeSwitch(state.screen, colors, reduceMotion,
-                        { chooseBoard("tasks") }, { chooseBoard("projects") }, { chooseBoard("habits") })
+                        { chooseBoard("tasks") }, { chooseBoard("projects") }, { chooseBoard("habits") }, { chooseBoard("day") })
                 }
                 Spacer(Modifier.width(20.dp))
                 val addLabel = when {
@@ -1103,6 +1129,8 @@ private fun DayCalendar(
     openTasks: List<TaskItem>,
     doneTasks: List<TaskItem>,
     habits: List<HabitItem>,
+    mode: String,
+    deferred: List<TaskItem>,
     reduceMotion: Boolean,
     monthOpen: Boolean,
     onMonthOpen: () -> Unit,
@@ -1167,7 +1195,10 @@ private fun DayCalendar(
                     onPick = onFocus,
                 )
             } else {
-                WeekRail(focus, today, accent, onAccent, colors, ::marks, onFocus)
+                val scheduled = remember(openTasks, doneTasks, deferred, mode) {
+                    if (mode == "habits") emptyList() else openTasks + doneTasks + deferred
+                }
+                WeekRail(focus, today, accent, onAccent, colors, scheduled, if (mode == "tasks") emptyList() else habits, onFocus)
             }
         }
 
@@ -1358,7 +1389,8 @@ private fun WeekRail(
     accent: Color,
     onAccent: Color,
     colors: TaskoColors,
-    marks: (String) -> CalendarMarks,
+    tasks: List<TaskItem>,
+    habits: List<HabitItem>,
     onPick: (String) -> Unit,
 ) {
     val reduce = prefersReducedMotion()
@@ -1379,7 +1411,7 @@ private fun WeekRail(
                     date = date,
                     selected = date == focus,
                     today = date == today,
-                    marks = marks(date),
+                    progress = remember(date, today, tasks, habits) { dateProgress(date, today, tasks, habits) },
                     accent = accent,
                     onAccent = onAccent,
                     colors = colors,
@@ -1392,11 +1424,11 @@ private fun WeekRail(
 }
 
 @Composable
-private fun RowScope.WeekDay(
+internal fun RowScope.WeekDay(
     date: String,
     selected: Boolean,
     today: Boolean,
-    marks: CalendarMarks,
+    progress: DateProgress,
     accent: Color,
     onAccent: Color,
     colors: TaskoColors,
@@ -1416,7 +1448,7 @@ private fun RowScope.WeekDay(
     val number = if (selected) onAccent else if (today) colors.today else colors.ink
     Column(
         Modifier.weight(1f).fillMaxHeight().semantics {
-            contentDescription = marks.label(date)
+            contentDescription = day.format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL)) + ", " + progress.label
             this.selected = selected
         }.clickable(interactions, null, role = Role.Button, onClick = onPick)
             .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -1425,10 +1457,8 @@ private fun RowScope.WeekDay(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()),
-            color = letter, style = TaskoTypography.bodySmall, maxLines = 1)
-        Text(day.dayOfMonth.toString(), color = number, style = TaskoTypography.labelLarge,
-            lineHeight = 20.sp, maxLines = 1)
-        DateMarks(marks, colors, 3.dp, Modifier.height(5.dp), if (selected) onAccent else null)
+            color = letter, style = TaskoTypography.bodySmall, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+        CalendarNumber(day.dayOfMonth, progress, selected, number, colors, reduce)
     }
 }
 
@@ -1489,6 +1519,7 @@ private fun Modifier.groupPaper(colors: TaskoColors, nested: Boolean, raised: Bo
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, late: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, gesture: Modifier = Modifier, raised: Boolean = false, nested: Boolean = false, animateEntry: Boolean = !nested, groupCaption: Boolean = false, onWontDo: (() -> Unit)? = null, onPostpone: (() -> Unit)? = null, rowShape: RoundedCornerShape? = null, rowSeparator: Boolean = false, onOpen: () -> Unit) {
+    val swipes = LocalSwipes.current
     val completion = remember(task.id) { CompletionInput() }
     val reduce = prefersReducedMotion()
     val interactions = remember { MutableInteractionSource() }
@@ -1500,16 +1531,12 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
     )
     Row(modifier.fillMaxWidth().then(gesture), verticalAlignment = Alignment.Top) {
         Box(Modifier.weight(1f)) {
-            SwipeCard(task.checked, true, colors, nested, gesturesEnabled = !raised, onComplete = { completion.mark(); onToggle() }, onOpen = onOpen, onWontDo = onWontDo, rowShape = rowShape) {
+            SwipeCard(task.title, task.checked, true, colors, nested, gesturesEnabled = !raised, onComplete = { completion.mark(); onToggle() }, onOpen = onOpen, onWontDo = onWontDo,
+                onPostpone = onPostpone ?: if (!task.done && onWontDo != null) ({ swipes.postponing = task }) else null,
+                rowShape = rowShape) {
                 Column(Modifier.fillMaxWidth().rowRule(rowSeparator && !raised, colors).groupPaper(colors, nested, raised, late = late, surface = cardSurface, rowShape = rowShape)) {
                     TaskCardContent(task, colors, !nested && (showGroup || groupCaption), late,
                         interactions, pressed, completion, onToggle, onOpen)
-                    if (onPostpone != null) {
-                        Row(Modifier.padding(start = 16.dp, end = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OverdueAction("Postpone", colors.danger, onClick = onPostpone)
-                            if (onWontDo != null) OverdueAction("Won’t do", colors.muted, onClick = onWontDo)
-                        }
-                    }
                 }
             }
         }
@@ -1575,7 +1602,7 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
     val ink = contrastInk(controlTone)
     Row(modifier.fillMaxWidth().then(gesture), verticalAlignment = Alignment.Top) {
         Box(Modifier.weight(1f)) {
-            SwipeCard(habit.checked, canCheck, colors, nested, gesturesEnabled = !raised, onComplete = { completion.mark(); checkIn() }, onOpen = onOpen, onWontDo = onWontDo, asideLabel = "Mute reminder", rowShape = rowShape) {
+            SwipeCard(habit.title, habit.checked, canCheck, colors, nested, gesturesEnabled = !raised, onComplete = { completion.mark(); checkIn() }, onOpen = onOpen, onWontDo = onWontDo, asideLabel = "Mute reminder", rowShape = rowShape) {
                 Column(Modifier.fillMaxWidth().rowRule(rowSeparator && !raised, colors).groupPaper(colors, nested, raised, surface = cardSurface, rowShape = rowShape)) {
                     Row(Modifier.fillMaxWidth().semantics {
                         stateDescription = if (expanded) "Expanded" else "Collapsed"
@@ -1604,7 +1631,7 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (showProject) CardGroupTag(habit.project, colors, pressed)
-                            if (habit.dailyTarget > 1) CardFooterItem(TasksMark, "${habit.progressCount}/${habit.dailyTarget} today", colors)
+                            if (habit.dailyTarget > 1) CardFooterItem(TasksMark, "${habit.progressCount}/${habit.dailyTarget} check-ins", colors)
                             if (waiting) CardFooterItem(PersonMark, "Waiting", colors)
                             if (canCheck && habit.partners.isNotEmpty()) HabitPartnerAvatars(habit, colors)
                         }
@@ -2961,7 +2988,7 @@ private fun ChoiceTile(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChipRow(labels: List<String>, selected: String, accent: Color, onAccent: Color, colors: TaskoColors, onPick: (String) -> Unit) {
+internal fun ChipRow(labels: List<String>, selected: String, accent: Color, onAccent: Color, colors: TaskoColors, onPick: (String) -> Unit) {
     val reduce = prefersReducedMotion()
     val capture = LocalCaptureChoice.current != null
     FlowRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3101,7 +3128,7 @@ private fun SettingsPage(
                     ChipRow(Prefs.SWIPE_ACTIONS.map { Prefs.swipeLabel(it) }, Prefs.swipeLabel(model.state.swipeEnd), colors.ink, colors.bg, colors) { label ->
                         model.setSwipe(end = Prefs.SWIPE_ACTIONS.first { Prefs.swipeLabel(it) == label })
                     }
-                    Text("Won't do mutes a habit's reminder for the selected day.", color = colors.faint, fontFamily = TaskoFont, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("Swipe to reveal buttons, then tap to confirm. Actions shows Postpone and Won’t do for tasks, or Open and Mute reminder for habits.", color = colors.faint, fontFamily = TaskoFont, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                 }
                 if (section == "Notifications and reminders") SettingsCard("Reminders", colors) { ReminderSettings(colors) }
                 if (section == "Server") SettingsCard("Server connection", colors) {
@@ -3369,63 +3396,39 @@ private fun AimRow(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun OverdueStrip(
+internal fun OverdueStrip(
     tasks: List<TaskItem>,
-    today: String,
     colors: TaskoColors,
     onDone: (TaskItem) -> Unit,
-    onPostpone: (TaskItem, String) -> Unit,
     onWont: (TaskItem) -> Unit,
     onOpen: (TaskItem) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var postponing by remember { mutableStateOf<TaskItem?>(null) }
-    var picking by remember { mutableStateOf(false) }
-    val choices = listOf(
-        "Tomorrow" to addDays(today, 1),
-        "In 3 days" to addDays(today, 3),
-        "Next week" to addDays(today, 7),
-        "Next month" to LocalDate.parse(today).plusMonths(1).toString(),
-    )
-    val overdueShape = RoundedCornerShape(18.dp)
-    val reduceMotion = prefersReducedMotion()
-    val chevron by animateFloatAsState(if (expanded) 180f else 0f,
-        tween(if (reduceMotion) 0 else TaskoMotion.Change, easing = TaskoMotion.Ease), label = "overdue disclosure")
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(overdueShape)
-            .background(lerp(colors.card, colors.danger, 0.075f))
-            .padding(4.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 40.dp)
-                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                .clickable(role = Role.Button, onClick = { expanded = !expanded })
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(LateMark, null, tint = colors.danger, modifier = Modifier.size(18.dp))
-            Text("Overdue", color = colors.danger, fontFamily = TaskoFont, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 8.dp))
-            Text(tasks.size.toString(), color = colors.danger, fontFamily = TaskoFont, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 12.dp))
-            Icon(DisclosureMark, null, tint = colors.danger, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = chevron })
-        }
-        Reveal(expanded) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                tasks.forEach { task ->
-                    key(task.id) {
-                        TaskCard(task, colors, showGroup = true, late = false, nested = true,
-                            onToggle = { onDone(task) },
-                            onWontDo = { onWont(task) },
-                            onPostpone = { postponing = task },
-                            onOpen = { onOpen(task) })
-                    }
-                }
+    BoardAccordion("Overdue", tasks.size, expanded, colors, LateMark, colors.danger,
+        onToggle = { expanded = !expanded }, background = lerp(colors.card, colors.danger, .075f),
+        titleColor = colors.danger, chevronColor = colors.danger) {
+        tasks.forEach { task ->
+            key(task.id) {
+                TaskCard(task, colors, showGroup = true, late = false, nested = true,
+                    onToggle = { onDone(task) }, onWontDo = { onWont(task) }, onOpen = { onOpen(task) })
             }
         }
     }
-    val task = postponing
-    if (task != null && !picking) {
-        Dialog(onDismissRequest = { postponing = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PostponeDialog(task: TaskItem, today: String, colors: TaskoColors, dismiss: () -> Unit, onPostpone: (String) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val base = maxOf(today, task.dueOn ?: today)
+    val choices = listOf(
+        (if (base == today) "Tomorrow" else "One day later") to addDays(base, 1),
+        (if (base == today) "In 3 days" else "Three days later") to addDays(base, 3),
+        (if (base == today) "Next week" else "One week later") to addDays(base, 7),
+        (if (base == today) "Next month" else "One month later") to LocalDate.parse(base).plusMonths(1).toString(),
+    )
+    if (!picking) {
+        Dialog(onDismissRequest = { dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             val view = LocalView.current
             Column(Modifier.padding(horizontal = 22.dp).fillMaxWidth().paper(colors).padding(horizontal = 20.dp, vertical = 18.dp)) {
                 Text("Postpone till", color = colors.ink, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, letterSpacing = (-0.4).sp)
@@ -3434,8 +3437,8 @@ private fun OverdueStrip(
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
                             view.pulse(HapticFeedbackConstants.CONFIRM)
-                            postponing = null
-                            onPostpone(task, due)
+                            dismiss()
+                            onPostpone(due)
                         }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -3444,34 +3447,23 @@ private fun OverdueStrip(
                     }
                 }
                 Text("Pick a date", color = colors.task, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { picking = true }.padding(vertical = 12.dp))
-                Text("Cancel", color = colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { postponing = null }.padding(top = 4.dp, bottom = 2.dp), textAlign = TextAlign.Center)
+                Text("Cancel", color = colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { dismiss() }.padding(top = 4.dp, bottom = 2.dp), textAlign = TextAlign.Center)
             }
         }
     }
-    if (task != null && picking) {
-        val initial = LocalDate.parse(addDays(today, 1)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    if (picking) {
+        val initial = LocalDate.parse(addDays(base, 1)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         val picker = rememberDatePickerState(initialSelectedDateMillis = initial)
         DatePickerDialog(onDismissRequest = { picking = false }, confirmButton = {
             TextButton(onClick = {
                 val due = picker.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
                 picking = false
-                if (due != null && due >= today) {
-                    postponing = null
-                    onPostpone(task, due)
+                if (due != null && due >= base) {
+                    dismiss()
+                    onPostpone(due)
                 }
             }) { Text("Set") }
         }, dismissButton = { TextButton(onClick = { picking = false }) { Text("Back") } }) { DatePicker(picker) }
-    }
-}
-
-@Composable
-private fun OverdueAction(label: String, color: Color, kind: Int = HapticFeedbackConstants.CONTEXT_CLICK, onClick: () -> Unit) {
-    val view = LocalView.current
-    Box(modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = if (label == "Won’t do") 0f else 0.10f)).clickable(role = Role.Button) {
-        view.pulse(kind)
-        onClick()
-    }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = color, fontFamily = TaskoFont, fontWeight = FontWeight.Medium, fontSize = 12.sp)
     }
 }
 
@@ -3965,6 +3957,9 @@ internal fun BoardAccordion(
     tone: Color,
     onToggle: () -> Unit,
     headerMotion: Modifier = Modifier,
+    background: Color = colors.surface,
+    titleColor: Color = colors.ink,
+    chevronColor: Color = colors.muted,
     content: @Composable () -> Unit,
 ) {
     val reduce = prefersReducedMotion()
@@ -3974,7 +3969,7 @@ internal fun BoardAccordion(
         label = "accordion chevron",
     )
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).background(colors.surface)) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).background(background)) {
         Row(
             headerMotion.fillMaxWidth().semantics {
                 heading()
@@ -3986,12 +3981,12 @@ internal fun BoardAccordion(
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(tone.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
                 Icon(leadingIcon, null, tint = tone, modifier = Modifier.size(17.dp))
             }
-            Text(label, color = colors.ink, fontFamily = Display, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = titleColor, fontFamily = Display, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Box(Modifier.clip(CircleShape).background(colors.sunken).padding(horizontal = 9.dp, vertical = 4.dp)) {
                 RollingCount(count, colors.muted, TextStyle(fontFamily = TaskoFont, fontSize = 11.sp), !prefersReducedMotion())
             }
             Spacer(Modifier.weight(1f))
-            Icon(DisclosureMark, null, tint = colors.muted, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = rotation })
+            Icon(DisclosureMark, null, tint = chevronColor, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = rotation })
         }
         AnimatedVisibility(
             visible = expanded,

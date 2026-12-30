@@ -31,9 +31,13 @@ The app listens on port 8787. For UI work, run `npm run dev` and `npm run dev:cl
 
 ## Android
 
-[Tasko 2.13.0 for Android](https://github.com/zainalhassan/tasko/releases/tag/v2.13.0) uses Kotlin and Jetpack Compose. It works with the existing server and web app.
+[Tasko 2.14.0 for Android](https://github.com/zainalhassan/tasko/releases/tag/v2.14.0) uses Kotlin and Jetpack Compose. Update the server to 2.14.0 to sync day-specific reminders and load historical habit progress.
 
-Today groups tasks by project and shows progress for the day. Tap a circle to complete a task, or swipe until the action is ready and release. Drag back before lifting your finger to cancel. The last task due today earns a completion badge when no overdue tasks remain. Undo applies to the most recent check.
+Today groups tasks by project and shows progress for the day. Tap a circle to complete a task. By default, swipe right to reveal Done or Undo. Swipe left for Postpone and Won’t do on tasks, including overdue ones, or Open and Mute reminder on habits. Tap a button to act or swipe back to close. The last task due today earns a completion badge when no overdue tasks remain. Undo applies to the most recent check.
+
+The week strip shows progress for the current tab. Tasks and Habits each count their own items, and Day combines them. A plain date has nothing scheduled. An empty ring means nothing is complete yet. Blue shows partial progress, green means complete and red flags overdue tasks. The selected date uses a white ring. Each habit counts as one item, so one of two check-ins fills half its share.
+
+Open **Day** for a timeline and a list grouped by time of day. Use All, Tasks or Habits to filter the list. Hold a row and drag vertically to preview a new time in 15-minute steps, or tap its time to use the picker. Moving an item sets a personal reminder for that date only. Undo restores the previous time. The Timeline in the gear menu still shows the longer schedule.
 
 Project colours carry through to checkboxes. The milestone appears below the task title and follows Project in the editor. Swipe the week strip or open board space to change days. Android Back leaves Tasko from any main tab.
 
@@ -73,7 +77,7 @@ Tap a task card to open its editor. Subtasks appear immediately below the task n
 
 ### Navigation and settings
 
-Use the dock to switch between Projects, Tasks and Habits. Tap the calendar icon to expand the week into a month. The gear menu opens Upcoming, Timeline, Activity, Progress and Settings. Search looks through titles and notes. Sharing text to Tasko opens a draft.
+Use the dock to switch between Projects, Tasks, Habits and Day. Tap the calendar icon to expand the week into a month. The gear menu opens Upcoming, Timeline, Activity, Progress and Settings. Search looks through titles and notes. Sharing text to Tasko opens a draft.
 
 - **Profile and account** lets you sign in. To share a project or habit group, open **Projects** or **Habit groups** under Workspace, expand an item you own and enter the other person’s username.
 - **Swipe actions** lets you configure each direction. Setting a task aside puts it in the Won’t do section on its day. The equivalent action on a habit mutes that occurrence’s reminder.

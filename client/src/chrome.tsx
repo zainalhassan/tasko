@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import type { Project, Task } from "./api";
 import { pulse } from "./gestures";
 import { CalendarIcon, Caret, GroupIcon, GroupTasksIcon, HabitsIcon, InfinityIcon, PlusIcon, ProjectsIcon, SearchIcon, TasksIcon, SettingsIcon } from "./icons";
-import { daysBetween, plusMonth, shortDate, type MeterBand, type View } from "./util";
+import { plusMonth, shortDate, type MeterBand, type View } from "./util";
 import { addDays } from "../../shared/schedule.ts";
 import { Disclosure, MotionDialog, useExitValue } from "./motion";
 
@@ -117,69 +117,21 @@ export function TopBar({
 
 /* ───────────── overdue ───────────── */
 
-export function OverdueStrip({
-  tasks,
-  day,
-  onDone,
-  onPostpone,
-  onWont,
-  onOpen,
-}: {
-  tasks: Task[];
-  day: string;
-  onDone: (task: Task) => void;
-  onPostpone: (task: Task) => void;
-  onWont: (task: Task) => void;
-  onOpen: (task: Task) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <section className="overdue" data-open={open || undefined}>
-      <button type="button" className="overdue-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span>Overdue</span>
-        <strong>{tasks.length}</strong>
-        <span className="overdue-indicator" aria-hidden="true" />
-      </button>
-      <Disclosure open={open}>
-      <ul>
-        {tasks.map((task) => {
-          const days = daysBetween(task.dueOn ?? day, day);
-          return (
-            <li key={task.id}>
-              <div className="overdue-line">
-                <button type="button" className="overdue-title" onClick={() => onOpen(task)}>
-                  {task.title}
-                </button>
-                <span>{days <= 1 ? "Yesterday" : `${days}d late`}</span>
-              </div>
-              <div className="overdue-acts">
-                <button type="button" onClick={() => { pulse(12); onDone(task); }}>Done</button>
-                <button type="button" onClick={() => { pulse(); onPostpone(task); }}>Postpone</button>
-                <button type="button" className="quiet" onClick={() => { pulse(); onWont(task); }}>Won't do</button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      </Disclosure>
-    </section>
-  );
-}
-
 export function PostponeDialog({ task, day, onPick, onClose }: { task: Task | null; day: string; onPick: (task: Task, dueOn: string) => void; onClose: () => void }) {
+  const base = task?.dueOn && task.dueOn > day ? task.dueOn : day;
   const [picking, setPicking] = useState(false);
-  const [date, setDate] = useState(addDays(day, 1));
+  const [date, setDate] = useState(addDays(base, 1));
   useEffect(() => {
     if (task) {
       setPicking(false);
-      setDate(addDays(day, 1));
+      setDate(addDays(base, 1));
     }
-  }, [task, day]);
+  }, [task, base]);
   const choices: Array<[string, string]> = [
-    ["Tomorrow", addDays(day, 1)],
-    ["In 3 days", addDays(day, 3)],
-    ["Next week", addDays(day, 7)],
-    ["Next month", plusMonth(day, 1)],
+    [base === day ? "Tomorrow" : "One day later", addDays(base, 1)],
+    [base === day ? "In 3 days" : "Three days later", addDays(base, 3)],
+    [base === day ? "Next week" : "One week later", addDays(base, 7)],
+    [base === day ? "Next month" : "One month later", plusMonth(base, 1)],
   ];
   return (
     <MotionDialog value={task} className="confirm postpone" label="Postpone" onClose={onClose}>
@@ -200,8 +152,8 @@ export function PostponeDialog({ task, day, onPick, onClose }: { task: Task | nu
           </Disclosure>
           <Disclosure open={picking}>
             <div className="pick-row">
-              <input className="field" type="date" aria-label="Postpone to" min={addDays(day, 0)} value={date} onChange={(event) => setDate(event.target.value)} />
-              <button type="button" className="add-pill" disabled={!date || date < day} onClick={() => onPick(shown, date)}>Set</button>
+              <input className="field" type="date" aria-label="Postpone to" min={base} value={date} onChange={(event) => setDate(event.target.value)} />
+              <button type="button" className="add-pill" disabled={!date || date < base} onClick={() => onPick(shown, date)}>Set</button>
             </div>
           </Disclosure>
           <button type="button" className="cancel" onClick={() => (picking ? setPicking(false) : onClose())}>{picking ? "Back" : "Cancel"}</button>
@@ -386,6 +338,7 @@ export function BoardNavigation({ view, onView }: {
       <button type="button" aria-label="Tasks" aria-current={view === "tasks" ? "page" : undefined} onClick={() => onView("tasks")}><span className="dock-icon"><TasksIcon size={20} /></span><span className="dock-label">Tasks</span></button>
       <button type="button" aria-label="Projects" aria-current={view === "projects" ? "page" : undefined} onClick={() => onView("projects")}><span className="dock-icon"><ProjectsIcon size={20} /></span><span className="dock-label">Projects</span></button>
       <button type="button" aria-label="Habits" aria-current={view === "habits" ? "page" : undefined} onClick={() => onView("habits")}><span className="dock-icon"><HabitsIcon size={20} /></span><span className="dock-label">Habits</span></button>
+      <button type="button" aria-label="Day" aria-current={view === "day" ? "page" : undefined} onClick={() => onView("day")}><span className="dock-icon"><CalendarIcon size={20} /></span><span className="dock-label">Day</span></button>
 
     </nav>
   );

@@ -17,7 +17,7 @@ Run `python3 android/docs/design/check.py` from the repository root. It checks d
 
 Run `./gradlew testDebugUnitTest` from `android` for the gesture, day completion, schedule and search rules. Verify the following separately on a sample board.
 
-- Flick the first row a short distance, then drag past the threshold and reverse before release. The count should stay unchanged. A full swipe should add exactly one.
+- Flick the first row a short distance, then drag past the threshold and reverse before release. The count should stay unchanged. A full right swipe should reveal Done without changing the count. Tap Done to add exactly one.
 - Finish the remaining tasks. Verify the seal and Undo, then relaunch and check that the seal stays quiet.
 - Search for “charts” offline. Open the match and verify that “Prepare slides for the design review” appears with its two subtasks.
 - Start Back on Upcoming, cancel halfway and check the scroll position. Complete Back and verify the original board is still selected.
@@ -38,4 +38,4 @@ Add `--cards` to the preview command for a warm Studio briefcase and a green Hom
 
 ## Task transfers
 
-Add `--transfers --cards` to the isolated preview command. This disables grouping, opens both sections and sets the left swipe to Won’t do in the sample installation. Check bread and swipe the timeline task left. Verify Completed shows two and Won’t do shows one. Collapse both sections, repeat with two other rows and confirm the headers remain collapsed. Check and immediately uncheck the last row. Verify it stays open. Repeat with Android animations disabled before launch. Check default grouping separately, including the last item of a project.
+Add `--transfers --cards` to the isolated preview command. This disables grouping, opens both sections and sets the left swipe to Won’t do in the sample installation. Check bread and swipe the timeline task left, then tap Won’t do. Verify Completed shows two and Won’t do shows one. Collapse both sections, repeat with two other rows and confirm the headers remain collapsed. Check and immediately uncheck the last row. Verify it stays open. Repeat with Android animations disabled before launch. Check default grouping separately, including the last item of a project.

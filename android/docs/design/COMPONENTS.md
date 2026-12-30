@@ -5,7 +5,10 @@
 | CheckBox | Open, pressed, checked, partial, segmented, waiting, disabled |
 | TaskCard | Plain, overdue, project, subtasks, shared, dragged, completed |
 | HabitCard | Single target, partial, achieved, unavailable |
-| SwipeCard | At rest, threshold, cancelled, committed |
+| SwipeCard | At rest, threshold, cancelled, revealed left and right |
+| CalendarNumber | Plain, empty, partial, complete, overdue, selected, unavailable history |
+| BoardAccordion | Overdue and Completed share header height, spacing, count and chevron. Overdue keeps its red accent |
+| DayAgenda | Empty, Anytime, simultaneous entries, Now, next item, filters, drag ruler and picker |
 | HeaderProgress | Empty, partial, multiple groups, complete |
 | AnimatedSheet | Opening, keyboard visible, drag, Back, closing |
 | IconButton and TextButton | Enabled, pressed, disabled |

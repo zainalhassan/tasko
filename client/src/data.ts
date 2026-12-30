@@ -175,21 +175,28 @@ export function useReminders(open: Task[], habits: Habit[], onNotice: (text: str
       const lines: string[] = [];
       const consider = (id: string, title: string, anchor: string, time: string, early: number) => {
         const fire = fireAt(anchor, time, early);
-        const key = `${id}@${anchor}`;
+        const key = `${id}:${time}@${anchor}`;
         if (fire.day !== current || clock < fire.time || seen.has(key)) return;
         seen.add(key);
         fresh.push(key);
         lines.push(title);
       };
       for (const task of open) {
-        if (isChecked(task) || !task.dueOn || !task.remindAt || task.remindEarly == null) continue;
-        consider(task.id, task.title, task.dueOn, task.remindAt, task.remindEarly);
+        if (isChecked(task)) continue;
+        for (const due of task.dueOn ? [task.dueOn] : Object.keys(task.dayTimes ?? {})) {
+          const time = task.dayTimes?.[due];
+          if (time) consider(task.id, task.title, due, time, 0);
+          else if (task.remindAt && task.remindEarly != null) consider(task.id, task.title, due, task.remindAt, task.remindEarly);
+        }
       }
-      const tomorrow = addDays(current, 1);
       for (const habit of habits) {
-        if (!habit.remindAt || habit.remindEarly == null || habit.archived) continue;
-        if (occursOn(habit.repeat, current) && !isChecked(habit) && !muted.has(`${habit.id}@${current}`)) consider(habit.id, habit.title, current, habit.remindAt, habit.remindEarly);
-        if (occursOn(habit.repeat, tomorrow) && !muted.has(`${habit.id}@${tomorrow}`)) consider(habit.id, habit.title, tomorrow, habit.remindAt, habit.remindEarly);
+        if (habit.archived) continue;
+        for (const date of [current, addDays(current, 1)]) {
+          if (!occursOn(habit.repeat, date) || (date === current && isChecked(habit)) || muted.has(`${habit.id}@${date}`)) continue;
+          const time = habit.dayTimes?.[date];
+          if (time) consider(habit.id, habit.title, date, time, 0);
+          else if (habit.remindAt && habit.remindEarly != null) consider(habit.id, habit.title, date, habit.remindAt, habit.remindEarly);
+        }
       }
       if (fresh.length === 0) return;
       writeReminded(seen, current);

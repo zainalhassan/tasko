@@ -458,7 +458,7 @@ export function SettingsPage({
         <h2>Swipes</h2>
         <SwipeChoice label="Swipe right" value={swipeStart} onPick={(action) => onSwipe("start", action)} />
         <SwipeChoice label="Swipe left" value={swipeEnd} onPick={(action) => onSwipe("end", action)} />
-        <p className="note">Won't do mutes a habit's reminder for the selected day.</p>
+        <p className="note">Swipe to reveal buttons, then tap to confirm. Actions shows Postpone and Won’t do for tasks, or Open and Mute reminder for habits.</p>
       </section>
 
       <section className="settings-card">

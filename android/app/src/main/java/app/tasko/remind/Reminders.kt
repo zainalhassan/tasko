@@ -49,11 +49,11 @@ private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLA
 private val gate = Any()
 
 private data class CachedTask(val id: String, val title: String, val due: String, val time: String, val early: Int)
-private data class CachedHabit(val id: String, val title: String, val repeat: String, val time: String, val early: Int, val done: Boolean, val created: Long)
+private data class CachedHabit(val id: String, val title: String, val repeat: String, val time: String, val early: Int, val done: Boolean, val created: Long, val times: Map<String, String>)
 private data class Cache(val asOf: String, val tasks: List<CachedTask>, val habits: List<CachedHabit>)
 private data class Snooze(val kind: String, val id: String, val title: String, val anchor: String, val at: Long, val time: String, val early: Int)
 private data class Shot(val kind: String, val id: String, val title: String, val anchor: String, val at: Long, val snooze: Boolean, val time: String, val early: Int) {
-    fun key(): String = if (snooze) "snooze:$kind:$id:$at" else "$kind:$id@$anchor"
+    fun key(): String = if (snooze) "snooze:$kind:$id:$at" else "$kind:$id:$time@$anchor"
 }
 
 object ReminderScheduler {
@@ -351,8 +351,10 @@ private fun clearShot(context: Context, shot: Shot, doneHabit: Boolean) {
 private fun refreshAfterAction(context: Context, base: String) {
     try {
         LocalStore.requireSynced(context)
-        val tasks = Api.tasks(base, null, null, "open", "any")
-        val habits = Api.habits(base, null, null, "open") + Api.habits(base, null, null, "done")
+        val board = Api.board(base, Api.deviceToday())
+        val tasks = board?.let { it.open + it.deferred.filter { item -> item.dayTimes.isNotEmpty() } }
+            ?: Api.tasks(base, null, null, "open", "any")
+        val habits = board?.habits ?: (Api.habits(base, null, null, "open") + Api.habits(base, null, null, "done"))
         ReminderScheduler.publish(context, tasks, habits)
     } catch (_: Exception) {
         ReminderScheduler.arm(context)
@@ -404,10 +406,16 @@ private fun plan(cache: Cache, snoozes: List<Snooze>, zone: ZoneId, today: Strin
     }
     val todayDate = LocalDate.parse(today)
     for (habit in cache.habits) {
-        val clock = normalizeClock(habit.time) ?: continue
-        val early = if (habit.early in REMIND_EARLY) habit.early else 0
+        val regular = normalizeClock(habit.time)
         val created = if (habit.created > 0) Instant.ofEpochMilli(habit.created).atZone(zone).toLocalDate() else null
         val doneToday = habit.done && cache.asOf == today
+        for ((date, clock) in habit.times) {
+            if (date < today || (date == today && doneToday) || !occursOn(habit.repeat, date)) continue
+            val at = atMillis(date, clock, zone) ?: continue
+            shots += Shot("habit", habit.id, habit.title, date, at, false, clock, 0)
+        }
+        val clock = regular ?: continue
+        val early = if (habit.early in REMIND_EARLY) habit.early else 0
         var cursor = todayDate.minusDays(1).toString()
         var left = 6
         while (left > 0) {
@@ -415,7 +423,7 @@ private fun plan(cache: Cache, snoozes: List<Snooze>, zone: ZoneId, today: Strin
             val iso = if (occursOn(habit.repeat, cursor)) cursor else nextAfter(habit.repeat ?: "daily", cursor)
             val date = runCatching { LocalDate.parse(iso) }.getOrNull() ?: break
             val afterCreate = created == null || !date.isBefore(created)
-            if (afterCreate && !(iso == today && doneToday) && occursOn(habit.repeat, iso)) {
+            if (iso !in habit.times && afterCreate && !(iso == today && doneToday) && occursOn(habit.repeat, iso)) {
                 val (day, time) = fireAt(iso, clock, early)
                 val at = atMillis(day, time, zone)
                 if (at != null) shots += Shot("habit", habit.id, habit.title, iso, at, false, clock, early)
@@ -662,16 +670,18 @@ private fun writeSet(context: Context, key: String, values: Set<String>) {
 }
 
 private fun writeCache(context: Context, tasks: List<TaskItem>, habits: List<HabitItem>) {
-    val cachedTasks = tasks.mapNotNull { task ->
-        if (task.checked) return@mapNotNull null
-        val due = task.dueOn ?: return@mapNotNull null
-        val time = normalizeClock(task.remindAt) ?: return@mapNotNull null
-        CachedTask(task.id, task.title, due, time, task.remindEarly ?: 0)
+    val cachedTasks = tasks.filterNot { it.checked || it.wontDo }.flatMap { task ->
+        val dates = task.dueOn?.let { setOf(it) } ?: task.dayTimes.keys
+        dates.mapNotNull { due ->
+            val override = task.dayTimes[due]
+            val time = normalizeClock(override ?: task.remindAt) ?: return@mapNotNull null
+            CachedTask(task.id, task.title, due, time, if (override != null) 0 else task.remindEarly ?: 0)
+        }
     }
     val cachedHabits = habits.mapNotNull { habit ->
-        if (habit.archived) return@mapNotNull null
-        val time = normalizeClock(habit.remindAt) ?: return@mapNotNull null
-        CachedHabit(habit.id, habit.title, habit.repeat ?: "daily", time, habit.remindEarly ?: 0, habit.checked, habit.createdAt)
+        val time = normalizeClock(habit.remindAt).orEmpty()
+        if (habit.archived || (time.isBlank() && habit.dayTimes.isEmpty())) return@mapNotNull null
+        CachedHabit(habit.id, habit.title, habit.repeat ?: "daily", time, habit.remindEarly ?: 0, habit.checked, habit.createdAt, habit.dayTimes)
     }
     writeRaw(context, Cache(LocalDate.now().toString(), cachedTasks, cachedHabits))
 }
@@ -683,7 +693,7 @@ private fun writeRaw(context: Context, cache: Cache) {
     }
     val habits = JSONArray()
     for (habit in cache.habits) {
-        habits.put(JSONObject().put("id", habit.id).put("title", habit.title).put("repeat", habit.repeat).put("time", habit.time).put("early", habit.early).put("done", habit.done).put("created", habit.created))
+        habits.put(JSONObject().put("id", habit.id).put("title", habit.title).put("repeat", habit.repeat).put("time", habit.time).put("early", habit.early).put("done", habit.done).put("created", habit.created).put("times", JSONObject(habit.times)))
     }
     val json = JSONObject().put("asOf", cache.asOf).put("tasks", tasks).put("habits", habits)
     prefs(context).edit().putString(KEY_CACHE, json.toString()).commit()
@@ -710,8 +720,11 @@ private fun readCache(context: Context): Cache {
                 val item = array.optJSONObject(index) ?: continue
                 val id = item.optString("id")
                 val time = item.optString("time")
-                if (id.isBlank() || time.isBlank()) continue
-                add(CachedHabit(id, item.optString("title"), item.optString("repeat", "daily"), time, item.optInt("early"), item.optBoolean("done"), item.optLong("created")))
+                val times = item.optJSONObject("times")?.let { obj ->
+                    obj.keys().asSequence().associateWith { obj.getString(it) }
+                }.orEmpty()
+                if (id.isBlank() || (time.isBlank() && times.isEmpty())) continue
+                add(CachedHabit(id, item.optString("title"), item.optString("repeat", "daily"), time, item.optInt("early"), item.optBoolean("done"), item.optLong("created"), times))
             }
         }
         Cache(json.optString("asOf"), tasks, habits)
@@ -774,10 +787,11 @@ private fun pruneSnoozes(context: Context, tasks: List<TaskItem>, habits: List<H
     val active = habits.filter { !it.archived }.associateBy { it.id }
     val today = LocalDate.now().toString()
     val kept = readSnoozes(context).filter { snooze ->
-        if (snooze.kind == "task") snooze.id in open
+        if (snooze.kind == "task") snooze.id in open &&
+            tasks.find { it.id == snooze.id }?.dayTimes?.get(snooze.anchor)?.let { it == snooze.time } != false
         else {
             val habit = active[snooze.id]
-            habit != null && !(habit.checked && snooze.anchor == today)
+            habit != null && !(habit.checked && snooze.anchor == today) && habit.dayTimes[snooze.anchor]?.let { it == snooze.time } != false
         }
     }
     writeSnoozes(context, kept)

@@ -1,15 +1,16 @@
-import { RollingCount } from "./chrome";
+import { Disclosure } from "./motion";
+import { RollingCount, useDismiss } from "./chrome";
 import { CardDisclosure, InlineHabitDetails } from "./InlineDetails";
 import { StreakIcon } from "./icons";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Habit, Task } from "./api";
 import { useReorder, useRowGesture, type Reorder } from "./gestures";
-import { GroupIcon, CheckIcon, PriorityIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
-import { onPaint, SWIPE_LABEL, type Band, type SwipeAction } from "./util";
+import { Chevron, GroupIcon, CheckIcon, PriorityIcon, HabitIcon, InfinityIcon, LateIcon } from "./icons";
+import { daysBetween, onPaint, type Band, type SwipeAction } from "./util";
 import { clockLabel, habitTarget, priorityLabel } from "../../shared/schedule.ts";
 import { HabitPartnerAvatars, TaskPartnerAvatars, isChecked, sharedCardProgress } from "./shared-completion";
 
-export const SwipesContext = createContext<{ start: SwipeAction; end: SwipeAction }>({ start: "done", end: "open" });
+export const SwipesContext = createContext<{ start: SwipeAction; end: SwipeAction; postpone?: (task: Task) => void }>({ start: "done", end: "actions" });
 
 const FALLBACK_TASK = "#8FA3D1";
 const FALLBACK_HABIT = "#7DC4A8";
@@ -80,6 +81,8 @@ function Strike({ text, done }: { text: string; done: boolean }) {
 
 
 type SwipeProps = {
+  title: string;
+  onPostpone?: () => void;
   id: string;
   index: number;
   done: boolean;
@@ -96,51 +99,78 @@ type SwipeProps = {
   time?: string | null;
 };
 
-function SwipeRow({ id, index, done, canComplete, tone, nested, reorder, onComplete, onOpen, onWontDo, asideLabel = "Won't do", className, children }: SwipeProps) {
+function SwipeRow({ title, id, index, done, canComplete, tone, nested, reorder, onComplete, onOpen, onWontDo, onPostpone, asideLabel = "Won't do", className, children }: SwipeProps) {
   const swipes = useContext(SwipesContext);
-  const allowed = (action: SwipeAction) => (action === "off" ? false : action === "done" ? canComplete : action === "wontdo" ? Boolean(onWontDo) : true);
-  const act = (action: SwipeAction) => {
-    if (action === "done") onComplete();
-    else if (action === "wontdo") onWontDo?.();
-    else if (action === "open") onOpen();
-  };
-  const startOn = allowed(swipes.start);
-  const endOn = allowed(swipes.end);
+  const root = useRef<HTMLLIElement>(null);
+  const [side, setSide] = useState<number | "menu">(0);
+  const more = useRef<HTMLButtonElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (side === "menu") dismiss.current?.focus({ preventScroll: true });
+  }, [side]);
+  function close() {
+    if (root.current?.contains(document.activeElement)) more.current?.focus({ preventScroll: true });
+    setSide(0);
+  }
+  useDismiss(root, !!side, close);
+  const actions = [
+    { label: "Done", kind: "done", run: canComplete ? onComplete : undefined },
+    { label: "Postpone", kind: "postpone", run: onPostpone },
+    { label: "Open", kind: "open", run: onOpen },
+    { label: asideLabel, kind: "wontdo", run: onWontDo },
+  ].filter((item) => item.run);
+  const buttons = (setting: SwipeAction) => actions.filter(({ kind }) =>
+    setting === "actions" ? kind === "wontdo" || kind === (onPostpone ? "postpone" : "open") : kind === setting);
+  const start = buttons(swipes.start);
+  const end = buttons(side === "menu" ? "actions" : swipes.end);
+  const buttonWidth = 96;
+  const startWidth = start.length * buttonWidth;
+  const endWidth = end.length * buttonWidth;
   const gesture = useRowGesture({
-    id,
-    onStart: startOn ? () => act(swipes.start) : undefined,
-    onEnd: endOn ? () => act(swipes.end) : undefined,
-    reorder,
+    id, startWidth, endWidth, reorder,
+    resting: side === 1 ? startWidth : side ? -endWidth : 0,
+    reveal: setSide,
   });
-  const label = (action: SwipeAction) => (action === "wontdo" ? asideLabel : action === "done" ? (done ? "Undo" : "Done") : SWIPE_LABEL[action]);
+  const visible = gesture.offset > 0 ? start : end;
   const lifted = reorder?.draggingId === id;
   const shift = reorder?.styleOf(id, index);
   return (
     <li
+      ref={root}
       data-rid={id}
       data-checked={done || undefined}
       className={["swipe", nested ? "nested" : "card", lifted ? "lifted" : "", shift && !lifted ? "shifted" : "", className ?? ""].filter(Boolean).join(" ")}
       style={{ ...shift, ["--group-tone" as string]: tone, ["--group-ink" as string]: onPaint(tone) }}
     >
       <div className="swipe-surface">
-      <div className="swipe-back" aria-hidden="true">
-        {gesture.offset > 0 && swipes.start !== "off" && <span style={{ color: tone }}>{label(swipes.start)}</span>}
-        {gesture.offset < 0 && swipes.end !== "off" && <span className="end">{label(swipes.end)}</span>}
+        <div
+          className="swipe-front"
+          data-noflick=""
+          data-drag={reorder ? "" : undefined}
+          style={{ transform: gesture.offset ? `translateX(${gesture.offset}px)` : undefined, transition: gesture.settling ? undefined : "none" }}
+          {...gesture.bind}
+        >
+          <div className="swipe-content" inert={!!side}>{children}</div>
+          {onWontDo && <button ref={more} type="button" className="swipe-more" aria-label={`More actions for ${title}`} aria-expanded={!!side} tabIndex={side ? -1 : 0}
+            onClick={() => setSide(side ? 0 : "menu")}>•••</button>}
+          {!!side && <button ref={dismiss} type="button" className="swipe-close" aria-label={`Close actions for ${title}`} onClick={close}
+            style={side === 1 ? { right: startWidth } : { left: endWidth }}>
+            <span>{title}</span><span aria-hidden="true">×</span>
+          </button>}
+        </div>
+        {!!gesture.offset && <div className="swipe-back" data-end={gesture.offset < 0 || undefined} data-noflick="">
+          {visible.map(({ label, kind, run }) => (
+            <button type="button" key={kind} style={{ width: buttonWidth }} data-action={kind} disabled={!side}
+              onClick={() => { close(); run?.(); }}>{kind === "done" && done ? "Undo" : label}</button>
+          ))}
+        </div>}
       </div>
-      <div
-        className="swipe-front"
-        data-noflick={startOn || endOn ? "" : undefined}
-        data-drag={reorder ? "" : undefined}
-        style={{ transform: gesture.offset ? `translateX(${gesture.offset}px)` : undefined, transition: gesture.settling ? undefined : "none" }}
-        {...gesture.bind}
-      >
-        {children}
-      </div></div>
     </li>
   );
 }
 
 type TaskCardProps = {
+  hideTime?: boolean;
   task: Task;
   day: string;
   showGroup?: boolean;
@@ -155,13 +185,17 @@ type TaskCardProps = {
   onWontDo?: () => void;
 };
 
-export function TaskCard({ task, day, showGroup = false, groupCaption = false, late = false, anytime = false, nested = false, index = 0, reorder, onToggle, onOpen, onWontDo }: TaskCardProps) {
+export function TaskCard({ hideTime, task, day, showGroup = false, groupCaption = false, late = false, anytime = false, nested = false, index = 0, reorder, onToggle, onOpen, onWontDo }: TaskCardProps) {
+  const shownTime = task.dayTimes?.[task.dueOn ?? day] ?? task.remindAt;
+  const { postpone } = useContext(SwipesContext);
+  const lateDays = late ? daysBetween(task.dueOn ?? day, day) : 0;
+  const aside = task.done || task.wontDo ? undefined : onWontDo;
   const checked = isChecked(task), burst = useJustCompleted(checked);
   const tone = task.project?.color ?? FALLBACK_TASK;
   const priority = priorityLabel(task.priority);
   const startsLater = task.startOn != null && task.startOn > day;
   const status = task.assignee ? `Assigned to ${task.assignee.name}` : task.doneWhen === "everyone" && checked && !task.done ? "Waiting for group" : null;
-  return <SwipeRow id={task.id} time={task.remindAt} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onWontDo} className={`task${late ? " late" : ""}`}>
+  return <SwipeRow title={task.title} id={task.id} time={shownTime} index={index} done={checked} canComplete tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={aside} onPostpone={aside && postpone ? () => postpone(task) : undefined} className={`task${late ? " late" : ""}`}>
     <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
       <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} waiting={task.doneWhen === "everyone" && checked && !task.done} label={checked ? "Remove check" : "Check off"} segments={task.subtasks?.map(isChecked)} onToggle={onToggle} />
 
@@ -172,14 +206,14 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
             {!!task.subtasks?.length && <span className="card-status task-subtask-count">{task.subtasks.filter(isChecked).length}/{task.subtasks.length}</span>}
           </span>}
           {(showGroup || groupCaption) && <span className="visually-hidden">Group: {task.project?.name ?? "Inbox"}</span>}
-          {late && <span className="card-status" style={{ color: "var(--danger)" }}><LateIcon size={11} />Overdue</span>}
+          {late && <span className="card-status" style={{ color: "var(--danger)" }}><LateIcon size={11} />{lateDays === 1 ? "Yesterday" : lateDays > 1 ? `${lateDays}d late` : "Overdue"}</span>}
           {startsLater && <span className="card-status">Starts later</span>}
-          {anytime && !task.remindAt && <span className="visually-hidden">Anytime</span>}
+          {anytime && !shownTime && <span className="visually-hidden">Anytime</span>}
           {status && <span className="card-status">{status}</span>}
           <span className="card-meta">
-        {task.remindAt
-          ? <span className="card-status">{clockLabel(task.remindAt)}</span>
-          : <span className="card-status" title="Anytime" aria-label="Anytime"><InfinityIcon size={12} /></span>}
+        {!hideTime && (shownTime
+          ? <span className="card-status">{clockLabel(shownTime)}</span>
+          : <span className="card-status" title="Anytime" aria-label="Anytime"><InfinityIcon size={12} /></span>)}
         {priority && task.priority !== 0 && <span title={`${priority} priority`} style={{ color: task.priority === 3 ? "var(--danger)" : "var(--muted)" }}><PriorityIcon level={task.priority} size={11} /></span>}
       </span>
         </span></span>
@@ -191,6 +225,8 @@ export function TaskCard({ task, day, showGroup = false, groupCaption = false, l
 }
 
 type HabitCardProps = {
+  hideTime?: boolean;
+  date?: string;
   habit: Habit;
   canCheck: boolean;
   nested?: boolean;
@@ -202,7 +238,8 @@ type HabitCardProps = {
   onAside?: () => void;
 };
 
-export function HabitCard({ habit, canCheck, groupCaption = false, nested = false, index = 0, reorder, onToggle, onOpen, onAside }: HabitCardProps) {
+export function HabitCard({ hideTime, date, habit, canCheck, groupCaption = false, nested = false, index = 0, reorder, onToggle, onOpen, onAside }: HabitCardProps) {
+  const shownTime = (date && habit.dayTimes?.[date]) ?? habit.remindAt;
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
   const checked = isChecked(habit), burst = useJustCompleted(checked, 760);
@@ -212,21 +249,21 @@ export function HabitCard({ habit, canCheck, groupCaption = false, nested = fals
   const tone = habit.project?.color ?? FALLBACK_HABIT;
   const progress = canCheck ? sharedCardProgress(habit) : null;
   const priority = priorityLabel(habit.priority);
-  return <SwipeRow id={habit.id} time={habit.remindAt} index={index} done={checked} canComplete={canCheck} tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onAside} asideLabel="Mute reminder" className={`habit${expanded ? " expanded" : ""}`}>
+  return <SwipeRow title={habit.title} id={habit.id} time={shownTime} index={index} done={checked} canComplete={canCheck} tone={tone} nested={nested} reorder={reorder} onComplete={onToggle} onOpen={onOpen} onWontDo={onAside} asideLabel="Mute reminder" className={`habit${expanded ? " expanded" : ""}`}>
     <div className="card-row progress-card-row" data-group-caption={groupCaption || undefined}>
       {canCheck && <Check done={checked} tone={tone} onTone={onPaint(tone)} burst={burst} label={target > 1 ? `${checked ? "Clear check-ins" : "Check in"}, ${count} of ${target} today` : checked ? "Remove check-in" : "Check in"} fraction={target > 1 ? count / target : undefined} waiting={habit.doneWhen === "everyone" && checked && !habit.doneToday} segments={progress?.checks} progressLabel="people checked in" onToggle={onToggle} />}
 
       <button type="button" className="card-body" aria-expanded={expanded} aria-controls={`habit-inline-${habit.id}-${detailsId}`} onClick={() => setExpanded(value => !value)} onKeyDown={event => { if (event.key === "Escape") setExpanded(false); }}>
         <span className="card-text"><span className="card-title">{habit.title}</span><span className="habit-footer">
           {!nested && <span className="card-status meta-group">{habit.icon ? <HabitIcon id={habit.icon} /> : <GroupIcon id={habit.project?.icon} size={11} />}{habit.project?.name ?? "Inbox"}</span>}
-          {target > 1 && <span className="card-status">{count}/{target} today</span>}
+          {target > 1 && <span className="card-status">{count}/{target} check-ins</span>}
           {habit.doneWhen === "everyone" && checked && !habit.doneToday && <span className="card-status">Waiting</span>}
         </span></span>
       </button>
       <span className="card-meta">
-        {habit.remindAt
-          ? <span className="card-status">{clockLabel(habit.remindAt)}</span>
-          : <span className="card-status" title="Anytime" aria-label="Anytime"><InfinityIcon size={12} /></span>}
+        {!hideTime && (shownTime
+          ? <span className="card-status">{clockLabel(shownTime)}</span>
+          : <span className="card-status" title="Anytime" aria-label="Anytime"><InfinityIcon size={12} /></span>)}
         {priority && habit.priority !== 0 && <span title={`${priority} priority`} style={{ color: habit.priority === 3 ? "var(--danger)" : "var(--muted)" }}><PriorityIcon level={habit.priority} size={11} /></span>}
       </span>
       {canCheck && !!habit.partners?.length && <HabitPartnerAvatars habit={habit} />}
@@ -352,6 +389,7 @@ export function TaskBand({
 }
 
 type HabitListProps = {
+  date?: string;
   habits: Habit[];
   nested: boolean;
   groupCaption?: boolean;
@@ -363,13 +401,14 @@ type HabitListProps = {
   onOpen: (habit: Habit) => void;
 };
 
-export function HabitList({ habits, nested, groupCaption, canCheck, canDrag, onToggle, onReorder, onAside, onOpen }: HabitListProps) {
+export function HabitList({ date, habits, nested, groupCaption, canCheck, canDrag, onToggle, onReorder, onAside, onOpen }: HabitListProps) {
   const reorder = useReorder(habits.map((habit) => habit.id), onReorder);
   const enabled = canDrag && habits.length > 1;
   return (
     <ul className={nested ? "rows nested" : "rows spaced"} ref={reorder.rootRef as RefObject<HTMLUListElement>}>
       {habits.map((habit, index) => (
         <HabitCard
+          date={date}
           key={habit.id}
           habit={habit}
           groupCaption={groupCaption}
@@ -386,10 +425,46 @@ export function HabitList({ habits, nested, groupCaption, canCheck, canDrag, onT
   );
 }
 
-export function HabitBand({ band, canCheck, canDrag, onToggle, onReorder, onAside, onOpen }: Omit<HabitListProps, "habits" | "nested"> & { band: Band<Habit> }) {
+export function HabitBand({ date, band, canCheck, canDrag, onToggle, onReorder, onAside, onOpen }: Omit<HabitListProps, "habits" | "nested"> & { band: Band<Habit> }) {
   return (
     <GroupShell band={band} count={band.items.length} checked={band.items.filter(isChecked).length}>
-      <HabitList habits={band.items} nested canCheck={canCheck} canDrag={canDrag} onToggle={onToggle} onReorder={onReorder} onAside={onAside} onOpen={onOpen} />
+      <HabitList date={date} habits={band.items} nested canCheck={canCheck} canDrag={canDrag} onToggle={onToggle} onReorder={onReorder} onAside={onAside} onOpen={onOpen} />
     </GroupShell>
+  );
+}
+
+export function OverdueStrip({
+  tasks,
+  day,
+  onDone,
+  onWont,
+  onOpen,
+}: {
+  tasks: Task[];
+  day: string;
+  onDone: (task: Task) => void;
+  onWont: (task: Task) => void;
+  onOpen: (task: Task) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="board-section board-accordion overdue" aria-label="Overdue">
+      <h2 className="board-section-heading board-disclosure">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span className="accordion-icon"><LateIcon size={17} /></span>
+          <span className="accordion-title">Overdue</span>
+          <span className="accordion-count"><RollingCount value={tasks.length} animate /></span>
+          <span className="accordion-chevron"><Chevron open={open} /></span>
+        </button>
+      </h2>
+      <Disclosure open={open}>
+        <ul className="accordion-body">
+          {tasks.map((task) => (
+            <TaskCard key={task.id} task={task} day={day} nested late onToggle={() => onDone(task)}
+              onWontDo={() => onWont(task)} onOpen={() => onOpen(task)} />
+          ))}
+        </ul>
+      </Disclosure>
+    </section>
   );
 }

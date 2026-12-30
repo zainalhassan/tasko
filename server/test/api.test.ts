@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { dateProgress } from "../../client/src/calendarProgress.ts";
 import type { Hono } from "hono";
 import { createApp } from "../src/app.ts";
 import { openDatabase } from "../src/db.ts";
@@ -990,4 +991,76 @@ test("twice-daily shared habits require both check-ins from every participant", 
   assert.equal(partialPartner.partners[0].doneToday, true);
   assert.equal((await toggle(partner, 2)).body.doneToday, true);
   assert.equal((await toggle(owner, 0)).body.doneToday, false);
+});
+
+test("Day overrides leave the recurring schedule intact and board counts include partial days", async () => {
+  const api = app();
+  const day = "2026-12-29";
+  const habit = (await call(api, "/api/habits", post("", { title: "Walk", repeat: "daily:2", remindAt: "08:00" }))).body;
+  const save = (time: string | null) => call(api, "/api/day-time", { ...post("", { kind: "habit", id: habit.id, day, time }), method: "PUT" });
+  const board = async () => (await call(api, "/api/board?today=2026-12-30")).body.habits[0];
+  assert.equal((await save("25:00")).status, 400);
+  assert.equal((await save("13:15")).status, 200);
+  await call(api, `/api/habits/${habit.id}/toggle`, post("", { day, count: 1 }));
+  const row = await board();
+  assert.deepEqual(row.calendarCounts, { [day]: 1 });
+  assert.deepEqual(row.dayTimes, { [day]: "13:15" });
+  assert.equal(row.remindAt, "08:00");
+  assert.equal(row.countToday, 0);
+  assert.equal((await save(null)).status, 200);
+  assert.equal((await board()).dayTimes, undefined);
+});
+
+test("Day times for shared habits are personal", async () => {
+  const api = app();
+  const account = async (username: string) => (await call(api, "/api/account", post("", { username, email: username + "@example.org", password: "longenough" }))).body.token;
+  const owner = await account("tester_one");
+  const partner = await account("tester_two");
+  const headers = (token: string) => ({ authorization: `Bearer ${token}`, "content-type": "application/json" });
+  const habit = (await call(api, "/api/habits", { ...post("", { title: "Read", repeat: "daily", doneWhen: "each" }), headers: headers(owner) })).body;
+  const day = "2026-12-30";
+  const setTime = () => call(api, "/api/day-time", { ...post("", { kind: "habit", id: habit.id, day, time: "11:00" }), method: "PUT", headers: headers(partner) });
+  assert.equal((await setTime()).status, 404);
+  await call(api, `/api/habits/${habit.id}/share`, { ...post("", { username: "tester_two" }), headers: headers(owner) });
+  assert.equal((await setTime()).status, 200);
+  await call(api, `/api/habits/${habit.id}/toggle`, { ...post("", { day }), headers: headers(partner) });
+  const board = async (token: string) => (await call(api, `/api/board?today=${day}`, { headers: headers(token) })).body.habits[0];
+  assert.deepEqual((await board(partner)).dayTimes, { [day]: "11:00" });
+  assert.equal((await board(owner)).dayTimes, undefined);
+  assert.deepEqual((await board(owner)).calendarCounts, {});
+});
+
+test("An untimed task can get a reminder on its due date and Undo clears it", async () => {
+  const api = app();
+  const day = "2026-12-30";
+  const task = (await call(api, "/api/tasks", post("", { title: "Read", dueOn: day }))).body;
+  const save = (date: string, time: string | null) => call(api, "/api/day-time", {
+    ...post("", { kind: "task", id: task.id, day: date, time }), method: "PUT",
+  });
+  const read = async () => (await call(api, "/api/board?today=" + day)).body.open[0];
+  assert.equal((await save("2026-12-31", "09:00")).status, 409);
+  assert.equal((await save(day, "09:00")).status, 200);
+  const moved = await read();
+  assert.deepEqual(moved.dayTimes, { [day]: "09:00" });
+  assert.equal(moved.remindAt, null);
+  assert.equal((await save(day, null)).status, 200);
+  assert.equal((await read()).dayTimes, undefined);
+});
+
+test("Week rings combine historical check-ins with tasks due on that date", async () => {
+  const api = app();
+  const day = "2026-12-29";
+  const today = "2026-12-30";
+  const habit = (await call(api, "/api/habits", post("", { title: "Walk", repeat: "daily:2" }))).body;
+  await call(api, `/api/habits/${habit.id}/toggle`, post("", { day, count: 1 }));
+  const task = (await call(api, "/api/tasks", post("", { title: "Read", dueOn: day }))).body;
+  await call(api, "/api/tasks", post("", { title: "No date" }));
+  const progress = async () => {
+    const board = (await call(api, "/api/board?today=" + today)).body;
+    return dateProgress(day, today, [...board.open, ...board.done, ...board.deferred], board.habits);
+  };
+  assert.deepEqual(await progress(), { earned: 0.5, total: 2, overdue: true, known: true });
+  await call(api, `/api/tasks/${task.id}/toggle`, post("", { done: true, today }));
+  await call(api, `/api/habits/${habit.id}/toggle`, post("", { day, count: 2 }));
+  assert.deepEqual(await progress(), { earned: 2, total: 2, overdue: false, known: true });
 });

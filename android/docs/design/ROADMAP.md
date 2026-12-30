@@ -1,5 +1,15 @@
 # Android rollout
 
+## Android 2.14.0 · Day view and weekly progress
+
+The week strip uses progress rings for Tasks, Habits and the combined Day tab. The board cache stores historical habit counts and personal times by date. Overdue and Completed share the same accordion header.
+
+On the Android emulator, the gallery showed the ring states in light and dark themes, including large text with reduced motion. On an offline sample board, dragging a task from 13:30 to 15:30 updated its position and queued the selected date and time for sync. Check TalkBack, physical haptics and background reminder delivery on a device.
+
+## Swipe buttons
+
+On an Android 14 emulator with synthetic data, swiping revealed buttons without changing the completion count. Tapping Done increased it once. The offline board offered Undo after postponing an overdue task and after setting a task aside. The gallery covered both themes, 1.6× text, reduced motion, Back, short drags and reverse swipes. Physical haptics and TalkBack still need device checks.
+
 ## Android 2.13.0 · task transitions and project symbols
 
 Completed and Won’t do now share a [row transition](MOTION.md#moving-between-task-sections). Project details separate set-aside tasks from open tasks and offer Restore. In the [sample board](SCREENS.md#task-destinations) on Android 14, a check and a left swipe produced two completed tasks and one set-aside task. Repeating both with the sections closed updated the counts to three and two without expanding either. Rapidly checking and unchecking the last open task kept it in place. The dark theme with system animations disabled reached the same final state.

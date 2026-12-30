@@ -20,6 +20,7 @@ export type DoneWhen = "anyone" | "everyone" | "each";
 export type HabitPartner = { id: string; username: string; name: string; doneToday: boolean; streak: number; removable?: boolean; viaGroup?: boolean; hasAvatar?: boolean };
 export type Category = { id: string; name: string; color: string };
 export type Task = {
+  dayTimes?: Record<string, string>;
   id: string;
   title: string;
   dueOn: string | null;
@@ -42,10 +43,12 @@ export type Task = {
   position: number;
 };
 export type Habit = {
+  dayTimes?: Record<string, string>;
   id: string;
   title: string;
   doneToday: boolean;
   countToday: number;
+  calendarCounts?: Record<string, number>;
   doneWhen: DoneWhen;
   checkedByMe: boolean;
   icon: string | null;
@@ -172,6 +175,14 @@ export function openDatabase(file: string): DatabaseSync {
       archived INTEGER NOT NULL DEFAULT 0,
       position INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS task_day_times (
+      user_id TEXT NOT NULL, item_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      day TEXT NOT NULL, time TEXT NOT NULL, PRIMARY KEY (user_id, item_id, day)
+    );
+    CREATE TABLE IF NOT EXISTS habit_day_times (
+      user_id TEXT NOT NULL, item_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+      day TEXT NOT NULL, time TEXT NOT NULL, PRIMARY KEY (user_id, item_id, day)
     );
     CREATE TABLE IF NOT EXISTS habit_marks (
       habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,

@@ -264,6 +264,7 @@ object LocalStore {
                 doneWhen = text(body, "doneWhen"),
                 icon = text(body, "icon"), setIcon = body.has("icon"),
             )
+            "setDayTime" -> Api.setDayTime(base, body)
             "toggleHabit" -> Api.toggleHabit(base, body.getString("id"), body.getString("day"), if (body.has("done")) body.getBoolean("done") else null, if (body.has("count")) body.getInt("count") else null)
             "deleteHabit" -> Api.deleteHabit(base, body.getString("id"))
             "archiveHabit" -> Api.archiveHabit(base, body.getString("id"), body.getBoolean("archived"))

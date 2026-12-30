@@ -68,6 +68,14 @@ private fun Gallery(activity: ComponentActivity) {
                     .padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val inset = Modifier.padding(horizontal = TaskoSize.gutter)
                     DayCanvasHeading(day, day, null, colors, reduce, inset) {}
+                    var picked by remember { mutableStateOf(6) }
+                    Row(inset.fillMaxWidth().height((56 * LocalDensity.current.fontScale).dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(0f, 0f, 1f, 2f, 3f, 4f, checks.count { it }.toFloat()).forEachIndexed { index, amount ->
+                            val total = when (index) { 0 -> 0; 6 -> 3; else -> 4 }
+                            WeekDay(LocalDate.parse(day).minusDays(6L - index).toString(), picked == index, index == 6,
+                                DateProgress(total, amount, index == 2), colors.accent, colors.onAccent, colors, reduce) { picked = index }
+                        }
+                    }
                     HeaderProgress(listOf(MeterBand("inbox", "Inbox", null, checks.count { it }, tasks.size)),
                         emptyList(), colors, colors.task, reduce)
                     Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -82,16 +90,16 @@ private fun Gallery(activity: ComponentActivity) {
                                 remindAt = if (i == 1) "14:30" else null,
                                 category = null, priority = if (i == 1) 2 else 0)
                             TaskCard(task, colors, true, false, onToggle = { checks[i] = !checks[i] },
-                                onOpen = { sheet = i })
+                                onPostpone = { sheet = i }, onWontDo = { sheet = i }, onOpen = { sheet = i })
                         }
                     }
                     Text("Daily habits", inset, style = TaskoTypography.titleMedium)
                     HabitCard(HabitItem("walk", "Take a walk", count == 2, project = null, category = null,
                         streak = 6, repeat = "daily:2", countToday = count), colors, true, false,
-                        onToggle = { count = (count + 1) % 3 }, modifier = inset, onOpen = { count = 0 })
+                        onToggle = { count = (count + 1) % 3 }, modifier = inset, onWontDo = {}, onOpen = { count = 0 })
                     var tab by remember { mutableStateOf("tasks") }
                     Box(inset) {
-                        StructuredModeSwitch(tab, colors, reduce, { tab = "tasks" }, { tab = "projects" }, { tab = "habits" })
+                        StructuredModeSwitch(tab, colors, reduce, { tab = "tasks" }, { tab = "projects" }, { tab = "habits" }, { tab = "day" })
                     }
                     HorizontalDivider(inset, color = colors.line)
                     Text("Design gallery", inset, style = TaskoTypography.titleMedium)

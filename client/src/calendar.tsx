@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { dateProgress, type DateProgress } from "./calendarProgress";
 import type { Habit, Task } from "./api";
 import { Chevron } from "./icons";
 import { pulse } from "./gestures";
@@ -63,10 +64,67 @@ function DateMarks({ mark }: { mark: Mark }) {
   );
 }
 
+type ProgressLookup = (date: string) => DateProgress | undefined;
+
+export function useWeekProgress(
+  focus: string, today: string, mode: "tasks" | "habits" | "day",
+  open: Task[], done: Task[], deferred: Task[], habits: Habit[], loaded: boolean, account: string,
+): ProgressLookup {
+  const start = weekStart(focus);
+  const key = `tasko.week.${account}.${mode}`;
+  const progress = useMemo(() => {
+    const dates: Record<string, DateProgress> = {};
+    if (!loaded) {
+      try { return JSON.parse(localStorage.getItem(key) ?? "{}") ?? dates; } catch { return dates; }
+    }
+    const tasks = mode === "habits" ? [] : [...open, ...done, ...deferred];
+    const active = mode === "tasks" ? [] : habits;
+    // Include neighbouring pages so the rings are ready during a horizontal swipe.
+    for (let offset = -7; offset < 14; offset++) {
+      const date = addDays(start, offset);
+      dates[date] = dateProgress(date, today, tasks, active);
+    }
+    return dates;
+  }, [key, start, today, mode, open, done, deferred, habits, loaded]);
+  useEffect(() => {
+    if (!loaded) return;
+    // Persist only aggregate counts, scoped to this account.
+    try { localStorage.setItem(key, JSON.stringify(progress)); } catch { /* Storage is optional. */ }
+  }, [loaded, key, progress]);
+  return useMemo(() => date => progress[date], [progress]);
+}
+
+function progressLabel(date: string, progress?: DateProgress) {
+  const name = new Date(`${date}T00:00:00`).toLocaleDateString("en-US", { dateStyle: "full" });
+  if (!progress) return name;
+  const { total, known, earned, overdue } = progress;
+  if (!total) return `${name}, nothing scheduled`;
+  if (!known) return `${name}, ${total} scheduled, progress unavailable`;
+  return `${name}, ${Number(earned.toFixed(2))} of ${total} complete${overdue ? ", overdue" : ""}`;
+}
+
+function CalendarNumber({ date, progress }: { date: string; progress?: DateProgress }) {
+  const fraction = progress?.total ? progress.earned / progress.total : 0;
+  return (
+    <span className="calendar-number" aria-hidden="true">
+      {progress?.known && progress.total > 0 && (
+        <svg viewBox="0 0 34 34" fill="none" strokeWidth="3"
+          data-state={progress.overdue ? "overdue" : fraction === 1 ? "complete" : "open"}>
+          <circle cx="17" cy="17" r="15.5" className="date-track" />
+          <circle cx="17" cy="17" r="15.5" pathLength="1" transform="rotate(-90 17 17)"
+            className="date-arc" strokeDasharray="1" strokeDashoffset={1 - fraction}
+            strokeLinecap={fraction ? "round" : "butt"} />
+        </svg>
+      )}
+      <span className="num">{Number(date.slice(8))}</span>
+    </span>
+  );
+}
+
 const PAGES = 104;
 const BACK = 52;
 
-const WeekRail = memo(function WeekRail({ focus, day, marks, onPick, active }: { focus: string; day: string; marks: (date: string) => Mark; onPick: (date: string) => void; active: boolean }) {
+const WeekRail = memo(function WeekRail({ focus, day, progress, onPick, active }: { focus: string; day: string; progress: ProgressLookup; onPick: (date: string) => void; active: boolean }) {
   const anchor = useMemo(() => addDays(weekStart(day), -7 * BACK), [day]);
   const pageOf = (iso: string) => Math.max(0, Math.min(PAGES - 1, Math.floor(daysBetween(anchor, weekStart(iso)) / 7)));
   const ref = useRef<HTMLDivElement>(null);
@@ -129,10 +187,10 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick, active }: {
         {Array.from({ length: PAGES }, (_, index) => {
           const start = addDays(anchor, index * 7);
           return (
-            <div className="week-page" key={start}>
+            <div className="week-page" key={start} aria-hidden={index !== page}>
               {Array.from({ length: 7 }, (_unused, offset) => {
                 const date = addDays(start, offset);
-                const mark = marks(date);
+                const value = progress(date);
                 const selected = date === focus;
                 return (
                   <button
@@ -140,7 +198,7 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick, active }: {
                     type="button"
                     className="week-day"
                     aria-pressed={selected}
-                    aria-label={dayLabel(date, mark)}
+                    aria-label={progressLabel(date, value)}
                     data-today={date === day ? "" : undefined}
                     tabIndex={index === page ? 0 : -1}
                     onClick={() => {
@@ -150,9 +208,8 @@ const WeekRail = memo(function WeekRail({ focus, day, marks, onPick, active }: {
                   >
                     <span className="pill-day">
                       <span className="dow">{weekdayLetter(date)}</span>
-                      <span className="num">{Number(date.slice(8))}</span>
+                      <CalendarNumber date={date} progress={value} />
                     </span>
-                    <DateMarks mark={mark} />
                   </button>
                 );
               })}
@@ -214,6 +271,7 @@ export function DayCalendar({
   focus,
   day,
   marks,
+  progress,
   monthOpen,
   onMonthOpen,
   onMonthClose,
@@ -222,6 +280,7 @@ export function DayCalendar({
   focus: string;
   day: string;
   marks: (date: string) => Mark;
+  progress: ProgressLookup;
   monthOpen: boolean;
   onMonthOpen: () => void;
   onMonthClose: () => void;
@@ -247,7 +306,7 @@ export function DayCalendar({
         <MonthPanel month={month} focus={focus} day={day} marks={marks} onMonth={setMonth} onPick={onFocus} />
       </Disclosure>
       <Disclosure open={!monthOpen}>
-        <WeekRail focus={focus} day={day} marks={marks} onPick={onFocus} active={!monthOpen} />
+        <WeekRail focus={focus} day={day} progress={progress} onPick={onFocus} active={!monthOpen} />
       </Disclosure>
       <button
         type="button"

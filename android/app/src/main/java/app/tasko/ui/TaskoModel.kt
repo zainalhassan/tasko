@@ -67,7 +67,7 @@ data class UiState(
     val milestones: List<Milestone> = emptyList(),
     val offline: Boolean = false,
     val swipeStart: String = "done",
-    val swipeEnd: String = "open",
+    val swipeEnd: String = "actions",
     val draft: String? = null,
 )
 
@@ -402,8 +402,38 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun toggleHabit(id: String) = toggleHabitOn(id, Api.deviceToday())
 
-    suspend fun rescheduleTask(id: String, dueOn: String): String? {
-        val existing = (state.rosterOpen + state.rosterDone + state.tasks).find { it.id == id } ?: return null
+    suspend fun setDayTime(kind: String, id: String, date: String, time: String?): String? {
+        val body = JSONObject().put("kind", kind).put("id", id).put("day", date).put("time", time ?: JSONObject.NULL)
+        fun updated(times: Map<String, String>) = if (time == null) times - date else times + (date to time)
+        val previous = state
+        dropInFlight()
+        if (kind == "habit") {
+            val habit = state.rosterHabits.find { it.id == id } ?: return "Habit unavailable"
+            upsertHabit(habit.copy(dayTimes = updated(habit.dayTimes)))
+        } else {
+            fun change(items: List<TaskItem>) = items.map { if (it.id == id) it.copy(dayTimes = updated(it.dayTimes)) else it }
+            state = state.copy(tasks = change(state.tasks), rosterOpen = change(state.rosterOpen), rosterDeferred = change(state.rosterDeferred))
+            syncReminders()
+        }
+        return try {
+            syncable { Api.setDayTime(base(), body) }
+            refresh()
+            null
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (offline(error)) {
+                LocalStore.enqueue(getApplication(), "setDayTime", body)
+                keepOffline()
+            } else {
+                state = previous
+                syncReminders()
+                error.message ?: "Couldn’t change the time."
+            }
+        }
+    }
+
+    suspend fun rescheduleTask(id: String, dueOn: String?): String? {
+        val existing = (state.rosterOpen + state.rosterDone + state.rosterDeferred + state.tasks).find { it.id == id } ?: return "Task unavailable"
         val previous = state
         val next = existing.copy(dueOn = dueOn)
         dropInFlight()
@@ -489,12 +519,21 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
     suspend fun toggleHabitOn(id: String, day: String, count: Int? = null): String? {
         val previous = state
         dropInFlight()
-        val next = if (day == Api.deviceToday()) {
-            val habit = (state.rosterHabits + state.habits).find { it.id == id } ?: return null
-            val nextCount = count ?: if (habit.checked) 0 else (habit.progressCount + 1).coerceAtMost(habit.dailyTarget)
-            upsertHabit(habit.withCount(nextCount))
-            nextCount
+        val today = Api.deviceToday()
+        val habit = (state.rosterHabits + state.habits).find { it.id == id }
+        val next = if (day == today) {
+            if (habit == null) return null
+            count ?: if (habit.checked) 0 else (habit.progressCount + 1).coerceAtMost(habit.dailyTarget)
         } else count
+        if (habit != null && next != null) {
+            val changed = if (day == today) habit.withCount(next) else habit
+            // Group history needs the other members’ check-ins from the server.
+            val personal = habit.partners.isEmpty() || habit.doneWhen == "each"
+            val history = habit.calendarCounts
+            if (history != null && personal) {
+                upsertHabit(changed.copy(calendarCounts = if (next == 0) history - day else history + (day to next)))
+            } else if (day == today) upsertHabit(changed)
+        }
         return try {
             if (next == null) withContext(Dispatchers.IO) { Api.toggleHabit(base(), id, day, null) }
             else syncable { Api.toggleHabit(base(), id, day, count = next) }
@@ -1005,6 +1044,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 remindAt = remindAt,
                 remindEarly = remindEarly,
                 assignee = assignee,
+                dayTimes = existing?.dayTimes.orEmpty(),
                 partners = existing?.partners ?: emptyList(),
                 checkedByMe = existing?.checkedByMe,
                 subtasks = kids,
@@ -1067,6 +1107,8 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 title = title,
                 doneToday = existing?.doneToday ?: false,
                 countToday = existing?.countToday ?: 0,
+                calendarCounts = existing?.calendarCounts,
+                createdAt = existing?.createdAt ?: System.currentTimeMillis(),
                 doneWhen = doneWhen,
                 project = state.projects.find { it.id == projectId },
                 category = state.categories.find { it.id == categoryId },
@@ -1081,6 +1123,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
                 remindEarly = remindEarly,
                 position = existing?.position ?: state.rosterHabits.size,
                 mine = existing?.mine ?: true,
+                dayTimes = existing?.dayTimes.orEmpty(),
                 partners = existing?.partners ?: emptyList(),
                 checkedByMe = existing?.checkedByMe,
                 icon = if (setIcon) icon else existing?.icon,
@@ -1394,7 +1437,7 @@ class TaskoModel(app: Application) : AndroidViewModel(app) {
 
     private fun syncReminders() {
         try {
-            ReminderScheduler.publishFromUi(getApplication(), state.rosterOpen, state.rosterHabits)
+            ReminderScheduler.publishFromUi(getApplication(), state.rosterOpen + state.rosterDeferred.filter { it.dayTimes.isNotEmpty() }, state.rosterHabits)
         } catch (_: Exception) {
         }
     }

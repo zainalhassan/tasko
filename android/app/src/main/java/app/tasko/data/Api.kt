@@ -35,6 +35,10 @@ object Api {
         val milestones: List<Milestone> = emptyList(),
     )
 
+    fun setDayTime(base: String, body: JSONObject) {
+        request(base, "PUT", "/api/day-time", body)
+    }
+
     fun board(base: String, today: String): BoardRoster? {
         val json = try {
             JSONObject(request(base, "GET", "/api/board${query("today" to today)}"))
@@ -546,6 +550,9 @@ object Api {
         notes = json.optStringOrNull("notes"),
         repeat = json.optStringOrNull("repeat"),
         remindAt = json.optStringOrNull("remindAt"),
+        dayTimes = json.optJSONObject("dayTimes")?.let { times ->
+            times.keys().asSequence().associateWith { times.getString(it) }
+        }.orEmpty(),
         remindEarly = if (json.isNull("remindEarly")) null else json.optInt("remindEarly"),
         assignee = json.optJSONObject("assignee")?.let(::partner),
         partners = json.optJSONArray("partners")?.let { list -> List(list.length()) { partner(list.getJSONObject(it)) } } ?: emptyList(),
@@ -559,6 +566,9 @@ object Api {
         title = json.getString("title"),
         doneToday = json.optBoolean("doneToday"),
         countToday = json.optInt("countToday"),
+        calendarCounts = json.optJSONObject("calendarCounts")?.let { counts ->
+            counts.keys().asSequence().associateWith { counts.getInt(it) }
+        },
         doneWhen = json.optString("doneWhen", "anyone"),
         project = json.optJSONObject("project")?.let(::project),
         category = json.optJSONObject("category")?.let(::category),
@@ -571,6 +581,9 @@ object Api {
         notes = json.optStringOrNull("notes"),
         repeat = json.optStringOrNull("repeat"),
         remindAt = json.optStringOrNull("remindAt"),
+        dayTimes = json.optJSONObject("dayTimes")?.let { times ->
+            times.keys().asSequence().associateWith { times.getString(it) }
+        }.orEmpty(),
         remindEarly = if (json.isNull("remindEarly")) null else json.optInt("remindEarly"),
         position = json.optInt("position", 0),
         mine = json.optBoolean("mine", true),
@@ -625,6 +638,7 @@ object Api {
         .put("priority", task.priority)
         .put("notes", task.notes ?: JSONObject.NULL)
         .put("repeat", task.repeat ?: JSONObject.NULL)
+        .put("dayTimes", JSONObject(task.dayTimes))
         .put("remindAt", task.remindAt ?: JSONObject.NULL)
         .put("remindEarly", task.remindEarly ?: JSONObject.NULL)
         .put("assignee", task.assignee?.let(::writePartner) ?: JSONObject.NULL)
@@ -637,6 +651,7 @@ object Api {
         .put("title", habit.title)
         .put("doneToday", habit.doneToday)
         .put("countToday", habit.countToday)
+        .put("calendarCounts", habit.calendarCounts?.let { JSONObject(it) })
         .put("checkedByMe", habit.checkedByMe ?: JSONObject.NULL)
         .put("icon", habit.icon ?: JSONObject.NULL)
         .put("doneWhen", habit.doneWhen)
@@ -650,6 +665,7 @@ object Api {
         .put("priority", habit.priority)
         .put("notes", habit.notes ?: JSONObject.NULL)
         .put("repeat", habit.repeat ?: JSONObject.NULL)
+        .put("dayTimes", JSONObject(habit.dayTimes))
         .put("remindAt", habit.remindAt ?: JSONObject.NULL)
         .put("remindEarly", habit.remindEarly ?: JSONObject.NULL)
         .put("position", habit.position)

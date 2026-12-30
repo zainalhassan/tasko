@@ -3,20 +3,15 @@ package app.tasko.ui
 import kotlin.math.abs
 import kotlin.math.sign
 
-/** Input and output distances are in pixels. Travel past the threshold has diminishing returns. */
+/** Releasing a drag only changes the visible tray. A button tap performs the action. */
 internal class SwipeTravel(width: Float, density: Float) {
-    val threshold = minOf(width * .4f, 112f * density)
+    val threshold = minOf(width * .22f, 62f * density)
 
-    fun armed(distance: Float) = threshold > 0f && abs(distance) >= threshold
-
-    fun offset(distance: Float): Float {
-        if (!armed(distance)) return distance
-        val extra = abs(distance) - threshold
-        return sign(distance) * (threshold + threshold * .4f * extra / (threshold + extra))
+    fun reveal(initial: Int, distance: Float, cancelled: Boolean): Int {
+        if (cancelled || threshold <= 0f) return initial
+        if (initial != 0) return if (distance * initial < -threshold * .65f) 0 else initial
+        return if (abs(distance) >= threshold) sign(distance).toInt() else 0
     }
-
-    fun release(distance: Float, cancelled: Boolean): Int =
-        if (cancelled || !armed(distance)) 0 else sign(distance).toInt()
 }
 
 /** Work on the complete roster, independent of the active project filter. */

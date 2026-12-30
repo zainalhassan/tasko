@@ -22,25 +22,22 @@ class InteractionRulesTest {
     }
 
     @Test fun thresholdRespectsDensityAndNarrowRows() {
-        assertEquals(224f, travel.threshold, .001f)
-        assertEquals(80f, SwipeTravel(200f, 2f).threshold, .001f)
+        assertEquals(124f, travel.threshold, .001f)
+        assertEquals(44f, SwipeTravel(200f, 2f).threshold, .001f)
     }
 
-    @Test fun cancellationAndReversalDoNotCommit() {
-        assertEquals(0, travel.release(700f, cancelled = true))
-        assertTrue(travel.armed(300f))
-        assertEquals(0, travel.release(80f, cancelled = false))
-        assertEquals(0, travel.release(-223f, cancelled = false))
-        assertEquals(1, travel.release(224f, cancelled = false))
-        assertEquals(-1, travel.release(-224f, cancelled = false))
+    @Test fun swipeOnlyRevealsAfterThreshold() {
+        assertEquals(0, travel.reveal(0, 700f, cancelled = true))
+        assertEquals(0, travel.reveal(0, -123f, cancelled = false))
+        assertEquals(1, travel.reveal(0, 124f, cancelled = false))
+        assertEquals(-1, travel.reveal(0, -124f, cancelled = false))
     }
 
-    @Test fun resistanceIsSymmetricAndBounded() {
-        assertEquals(120f, travel.offset(120f), .001f)
-        assertEquals(travel.threshold, travel.offset(travel.threshold), .001f)
-        assertTrue(travel.offset(350f) > travel.threshold)
-        assertTrue(travel.offset(900f) < 1.4f * travel.threshold)
-        assertEquals(-travel.offset(350f), travel.offset(-350f), .001f)
+    @Test fun reverseSwipeClosesWithoutOpeningTheOtherSide() {
+        assertEquals(1, travel.reveal(1, -500f, cancelled = true))
+        assertEquals(-1, travel.reveal(-1, 12f, cancelled = false))
+        assertEquals(0, travel.reveal(1, -500f, cancelled = false))
+        assertEquals(0, travel.reveal(-1, 500f, cancelled = false))
     }
 
     @Test fun remainingOverdueOrOtherProjectBlocksCelebration() {

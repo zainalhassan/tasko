@@ -71,11 +71,11 @@ object Prefs {
         prefs(context).edit().putString(KEY_WIDGET_TAB, if (tab == "habit") "habit" else "task").commit()
     }
 
-    val SWIPE_ACTIONS = listOf("done", "wontdo", "open", "off")
+    val SWIPE_ACTIONS = listOf("done", "actions", "wontdo", "open", "off")
 
     fun swipeStart(context: Context): String = swipeAction(context, KEY_SWIPE_START, "done")
 
-    fun swipeEnd(context: Context): String = swipeAction(context, KEY_SWIPE_END, "open")
+    fun swipeEnd(context: Context): String = swipeAction(context, KEY_SWIPE_END, "actions")
 
     fun setSwipeStart(context: Context, action: String) {
         if (action in SWIPE_ACTIONS) prefs(context).edit().putString(KEY_SWIPE_START, action).apply()
@@ -86,6 +86,7 @@ object Prefs {
     }
 
     fun swipeLabel(action: String): String = when (action) {
+        "actions" -> "Actions"
         "wontdo" -> "Won't do"
         "open" -> "Open"
         "off" -> "Off"

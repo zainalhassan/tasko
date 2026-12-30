@@ -163,34 +163,6 @@ h1, h2, h3, p { margin: 0; }
 .dot.hollow { background: none; border: 1.5px solid currentColor; color: var(--faint); }
 
 /* ───────────── overdue strip ───────────── */
-.overdue { padding: 2px 12px 4px; border: 1px solid color-mix(in srgb, var(--danger) 22%, var(--line)); border-radius: 14px; background: color-mix(in srgb, var(--danger) 7%, var(--surface)); }
-.overdue-head { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 44px; border: 0; padding: 0; background: none; color: var(--danger); font-size: 14px; font-weight: 700; }
-.overdue-indicator { margin-left: auto; }
-.overdue-indicator::before { content: "+"; }
-.overdue[data-open] .overdue-indicator::before { content: "−"; }
-.overdue-head strong { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
-.overdue ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: min(228px, 38dvh); padding-bottom: 6px; overflow-y: auto; overscroll-behavior: contain; }
-.overdue li { padding-top: 8px; }
-.overdue-line { display: flex; align-items: center; gap: 10px; }
-.overdue-line > span { color: var(--danger); font-size: 12px; font-weight: 600; }
-.overdue-title {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: none;
-  padding: 0;
-  text-align: left;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.overdue-acts { display: flex; gap: 4px; margin: 2px 0 0 -8px; }
-.overdue-acts button { border: 0; border-radius: 8px; background: color-mix(in srgb, var(--danger) 10%, transparent); padding: 7px 9px; font-size: 13px; font-weight: 700; color: var(--danger); }
-.overdue-acts button.quiet { background: none; color: var(--muted); }
-
 /* ───────────── calendar ───────────── */
 .rail-wrap { padding-top: 2px; }
 .rail {
@@ -358,8 +330,6 @@ h1, h2, h3, p { margin: 0; }
 .swipe { position: relative; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .swipe.card { border-radius: 16px; background: var(--surface); }
 .swipe.nested { background: var(--surface); }
-.swipe-back { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; background: var(--sunken); font-size: 14px; font-weight: 600; }
-.swipe-back .end { margin-left: auto; color: var(--muted); }
 .swipe-front { position: relative; background: var(--surface); touch-action: pan-y; transition: transform 220ms var(--ease); }
 .swipe-front[data-drag] { cursor: grab; }
 .swipe.shifted { transition: transform 160ms var(--ease); }

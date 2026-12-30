@@ -97,13 +97,14 @@ internal fun TaskCardContent(
             segments = task.subtasks.map { it.checked }, progressLabel = "subtasks complete",
             label = if (task.checked) "Remove check" else "Complete task", onClick = onToggle)
         Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            val stacked = LocalDensity.current.fontScale >= 1.5f && task.remindAt != null
+            val shownTime = task.dayTimes[task.dueOn ?: app.tasko.data.Api.deviceToday()] ?: task.remindAt
+            val stacked = LocalDensity.current.fontScale >= 1.5f && shownTime != null
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.weight(1f)) { StrikeTitle(task.title, task.done, if (task.done) colors.muted else colors.ink) }
-                if (!stacked) CardTiming(task.remindAt, task.priority, colors)
+                if (!stacked) CardTiming(shownTime, task.priority, colors)
             }
-            if (stacked) Box(Modifier.align(Alignment.End)) { CardTiming(task.remindAt, task.priority, colors) }
+            if (stacked) Box(Modifier.align(Alignment.End)) { CardTiming(shownTime, task.priority, colors) }
             if (late) Text("Overdue", color = colors.high, style = TaskoTypography.bodySmall)
             if (waiting) Text("Waiting for others", color = colors.muted, style = TaskoTypography.bodySmall)
             if (metadata) TaskMetadata(task, project, colors, pressed)

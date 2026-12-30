@@ -17,11 +17,11 @@ Draw the short stroke of the check first, then the long stroke. Let one ring dis
 
 For Today and project tasks, the state update happens immediately. Keep the original row key in the list for 420ms while drawing the check. Then let the list settle around the gap. Reopening during this window invalidates the earlier removal. Skip the hold when motion is reduced. The expanding ring runs for up to 480ms. The streak highlight lasts 760ms and requires a local check-in.
 
-Swipes and taps share a per-row input marker. Consume it on state change and expire it after one second. The marker is transient UI state. It never enters a task record, the offline queue or a saved instance.
+The Done button and checkbox share a per-row input marker. Consume it on state change and expire it after one second. The marker is transient UI state. It never enters a task record, the offline queue or a saved instance.
 
 ## Gesture feedback
 
-Swipe distance is measured from the initial contact. The threshold is the smaller of 112dp and 40% of row width. Travel beyond that point meets increasing resistance. Give a tick when the row crosses the threshold and confirm on release. A return inside the threshold, interrupted gesture or second finger cancels the action. Velocity never substitutes for distance.
+Swipe distance is measured from the initial contact. The threshold is the smaller of 62dp and 22% of row width. Travel stops at the width of the revealed buttons. Tick at the threshold. Release reveals the buttons and a reverse drag of 65% of the threshold closes them. A return inside the threshold, interrupted gesture or second finger cancels the action. Velocity never substitutes for distance.
 
 On supported Android versions, the system Back gesture moves the active browse page toward the opposite edge and scales it down by up to 5.5%. Cancelling returns it to full size. With reduced motion, keep the page still and close immediately on commit.
 
@@ -35,7 +35,7 @@ Week dates compress to 94% on press and spring back on release or cancellation. 
 
 ## Moving between task sections
 
-A local check keeps its original slot for 420ms to finish the stroke. A Won’t do swipe starts closing its slot on release. Both use the same 180ms exit and 280ms entrance. Fade and shrink the old slot while moving down by up to 12dp. Reveal the new slot from just above its resting position. Measure at the full width throughout so the title keeps its line breaks.
+A local check keeps its original slot for 420ms to finish the stroke. Tapping Won’t do starts closing its slot. Both use the same 180ms exit and 280ms entrance. Fade and shrink the old slot while moving down by up to 12dp. Reveal the new slot from just above its resting position. Measure at the full width throughout so the title keeps its line breaks.
 
 A new section reveals its header with the first task. An existing section rolls its count. Respect its expanded preference and leave the viewport under the user’s control. In grouped mode, avoid a second animation for a check that stays in place. With motion disabled, apply the roster change in one step.
 

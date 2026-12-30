@@ -2,9 +2,12 @@
 
 | Action | Expected result |
 |---|---|
+| Tap a date | Select the date. Announce its completion count and overdue state. Keep priority marks in the expanded month |
+| Hold and drag on Day | Show a temporary time ruler. Snap to 15 minutes. Release to set a personal reminder on the selected date. Cancellation leaves the schedule unchanged |
+| Tap a time on Day | Open the time picker. Undo restores the previous time for this date |
 | Tap title | Open editor with project and milestone above subtasks |
 | Tap check | Change personal state once, confirm by touch and update progress |
-| Swipe | Follow finger, tick at threshold, commit the configured action on release |
+| Swipe | Follow finger, tick at threshold, reveal buttons on release. Tap a button to act |
 | Cancel or scroll | Release compression without committing |
 | Long press row | Lift when reorder is enabled, move neighbours and persist order on drop |
 | Long press add | Choose project or habit group |
@@ -20,6 +23,6 @@ The board posts reminder snapshots to a single background worker. Widget and rec
 
 ## Android gesture ownership
 
-Android owns the left and right system gesture insets. A horizontal drag on a card uses the configured action in that direction. An action set to Off must not turn into a date swipe. A horizontal drag in open list space or across the week strip changes the focused date by one day. The expanded month view and habit history page by month. Vertical scrolling and long-press reorder cancel competing row gestures.
+Android owns the left and right system gesture insets. A horizontal drag reveals the configured buttons. Right defaults to Done or Undo. Left defaults to Actions, with Postpone and Won’t do for open tasks or Open and Mute reminder for habits. Back, a reverse swipe or a tap on the shifted card closes the buttons. An action set to Off must not turn into a date swipe. A horizontal drag in open list space or across the week strip changes the focused date by one day. The expanded month view and habit history page by month. Vertical scrolling and long-press reorder cancel competing row gestures.
 
 Dismiss the active input or picker before closing its sheet. Menus and sheets use their own windows. Back closes the foreground page before acting on its parent. A project detail returns to Projects. Completed tasks and archived habits return to their respective boards. From a root tab, leave Back to Android. Do not maintain a tab history. Predictive Back cancellation restores the original page without committing a navigation change.
