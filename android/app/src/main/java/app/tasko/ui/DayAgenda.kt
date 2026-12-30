@@ -210,7 +210,16 @@ internal fun DayAgenda(
                             TimePickerDialog(context, { _, h, m -> schedule(row, agendaClock(h * 60 + m)) },
                                 start / 60, start % 60, false).show()
                         }, contentAlignment = Alignment.CenterStart) {
-                            Text(row.clock?.let(::timeLabel) ?: "Set time", color = ink, style = TaskoTypography.labelMedium)
+                            val time = row.clock?.let(::timeLabel)
+                            if (time == null) Text("Set time", color = ink, style = TaskoTypography.labelMedium)
+                            else {
+                                val hour = time.substringBefore(":")
+                                val minuteAm = time.substringAfter(":")
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(hour, fontWeight = FontWeight.Bold, color = ink, style = TaskoTypography.labelMedium)
+                                    Text(minuteAm, color = ink, style = TaskoTypography.labelMedium)
+                                }
+                            }
                         }
                         Box(Modifier.weight(1f)) {
                             row.task?.let { task ->
@@ -340,7 +349,13 @@ internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSumm
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 for (i in 0..4 step (if (large) 2 else 1)) {
                     val tick = (start + (end - start) * i / 4) % 1440
-                    Text(timeLabel(agendaClock(tick)).replace(":00", ""), color = colors.muted, style = TaskoTypography.labelSmall)
+                    val time = timeLabel(agendaClock(tick))
+                    val hour = time.substringBefore(":")
+                    val minuteAm = time.substringAfter(":")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(hour, fontWeight = FontWeight.Bold, color = colors.muted, style = TaskoTypography.labelSmall)
+                        Text(minuteAm, color = colors.muted, style = TaskoTypography.labelSmall)
+                    }
                 }
             }
         }
