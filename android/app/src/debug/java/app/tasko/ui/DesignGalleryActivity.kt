@@ -80,7 +80,7 @@ private fun Gallery(activity: ComponentActivity) {
                         .mapIndexed { i, time -> AgendaEntry(day, task = TaskItem("agenda-$i",
                             if (i == 4) "Review project plans" else "Activity ${i + 1}", day, done = i < 3,
                             project = null, category = null, remindAt = time)) }
-                    Box(inset) { DayStrip(schedule, 840, agendaSummary(schedule, 840), colors) {} }
+                    Box(inset) { DayStrip(schedule, 840, agendaSummary(schedule, 840), colors, true, {}) {} }
                     HeaderProgress(listOf(MeterBand("inbox", "Inbox", null, checks.count { it }, tasks.size)),
                         emptyList(), colors, colors.task, reduce)
                     Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {

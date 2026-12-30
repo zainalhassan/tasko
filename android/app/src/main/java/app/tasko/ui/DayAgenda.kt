@@ -9,7 +9,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -17,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +105,7 @@ internal fun DayAgenda(
     onSchedule: (AgendaEntry, String) -> Unit,
 ) {
     var filter by remember { mutableStateOf("day") }
+    var dayExpanded by rememberSaveable { mutableStateOf(true) }
     val entries = remember(date, today, tasks, habits, filter) { agendaEntries(date, today, filter, tasks, habits) }
     val now by produceState(minuteNow(), date) {
         while (true) { value = minuteNow(); delay(60_000L - System.currentTimeMillis() % 60_000L) }
@@ -137,7 +145,7 @@ internal fun DayAgenda(
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DayFilterTabs(listOf("All", "Tasks", "Habits"), if (filter == "day") "All" else filter.replaceFirstChar { it.uppercase() },
                     colors, reduce) { label -> filter = if (label == "All") "day" else label.lowercase() }
-                DayStrip(entries, if (date == today) now else null, summary, colors) { entry ->
+                DayStrip(entries, if (date == today) now else null, summary, colors, dayExpanded, { dayExpanded = !dayExpanded }) { entry ->
                     highlight = entry.kind + entry.id
                     scope.launch {
                         val index = entries.indexOf(entry)
@@ -241,7 +249,7 @@ internal fun agendaSummary(entries: List<AgendaEntry>, cutoff: Int): AgendaSumma
 }
 
 @Composable
-internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSummary, colors: TaskoColors, onPick: (AgendaEntry) -> Unit) {
+internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSummary, colors: TaskoColors, expanded: Boolean, onToggle: () -> Unit, onPick: (AgendaEntry) -> Unit) {
     val next = summary.next
     val timed = entries.filter { it.minute != null }
     val start = minOf(360, now ?: 360, timed.firstOrNull()?.minute ?: 360) / 60 * 60
@@ -249,11 +257,15 @@ internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSumm
     fun position(minute: Int) = (minute - start).toFloat() / (end - start)
     val large = LocalDensity.current.fontScale >= 1.3f
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.verticalGradient(listOf(colors.card, lerp(colors.card, colors.bg, 0.35f)))).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(role = Role.Button) { onToggle() }) {
             Text("Your day", style = TaskoTypography.titleMedium, color = colors.ink, modifier = Modifier.weight(1f))
             Text("${summary.done} of ${entries.size} done", color = colors.muted, style = TaskoTypography.labelLarge)
+            Spacer(Modifier.width(8.dp))
+            Text(if (expanded) "Hide" else "Show", color = colors.accent, style = TaskoTypography.labelMedium)
         }
-        if (timed.isNotEmpty()) {
+        AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column {
+                if (timed.isNotEmpty()) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 val width = (maxWidth - 32.dp).coerceAtLeast(1.dp)
                 val slots = (width.value / 44).toInt().coerceAtLeast(1)
@@ -330,6 +342,8 @@ internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSumm
                     Text(if (large) label.replaceFirst(" ", "\n") else label, style = TaskoTypography.labelMedium,
                         color = if (i == 0 && summary.late > 0) colors.danger else colors.muted)
                 }
+            }
+        }
             }
         }
     }
