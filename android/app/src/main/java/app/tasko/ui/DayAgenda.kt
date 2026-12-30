@@ -143,10 +143,14 @@ internal fun DayAgenda(
     }
     val currentTimeIndex = remember(entries) {
         val idx = entries.indexOfFirst { it.minute != null && it.minute!! >= minuteNow() }
-        if (idx >= 0) idx else 0
+        idx.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
     }
     val haptic = LocalHapticFeedback.current
     var lastFirst by remember { mutableIntStateOf(list.firstVisibleItemIndex) }
+    var snapped by remember { mutableStateOf(false) }
+    LaunchedEffect(list.isScrollInProgress) {
+        if (list.isScrollInProgress) snapped = false
+    }
     LaunchedEffect(list.firstVisibleItemIndex) {
         val current = list.firstVisibleItemIndex
         if (ready && lastFirst != currentTimeIndex && current == currentTimeIndex) {
@@ -155,9 +159,10 @@ internal fun DayAgenda(
         lastFirst = current
     }
     LaunchedEffect(list.isScrollInProgress) {
-        if (ready && !list.isScrollInProgress) {
+        if (ready && !list.isScrollInProgress && !snapped && entries.isNotEmpty()) {
             val first = list.firstVisibleItemIndex
-            if (first != currentTimeIndex && kotlin.math.abs(first - currentTimeIndex) <= 2) {
+            if (first != currentTimeIndex && kotlin.math.abs(first - currentTimeIndex) <= 2 && currentTimeIndex < entries.size) {
+                snapped = true
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 if (reduce) list.scrollToItem(currentTimeIndex) else list.animateScrollToItem(currentTimeIndex)
             }
