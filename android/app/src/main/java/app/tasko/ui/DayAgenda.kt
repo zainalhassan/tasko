@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -16,15 +21,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.tasko.data.HabitItem
 import app.tasko.data.TaskItem
 import app.tasko.data.occursOn
@@ -120,9 +129,9 @@ internal fun DayAgenda(
             contentPadding = PaddingValues(start = TaskoSize.gutter, end = TaskoSize.gutter, bottom = 132.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item("overview") {
-                Column {
-                    ChipRow(listOf("All", "Tasks", "Habits"), if (filter == "day") "All" else filter.replaceFirstChar { it.uppercase() },
-                        colors.accent, colors.onAccent, colors) { filter = if (it == "All") "day" else it.lowercase() }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    DayFilterTabs(listOf("All", "Tasks", "Habits"), if (filter == "day") "All" else filter.replaceFirstChar { it.uppercase() },
+                        colors, reduce) { label -> filter = if (label == "All") "day" else label.lowercase() }
                     DayStrip(entries, if (date == today) now else null, summary, colors) { entry ->
                         highlight = entry.kind + entry.id
                         scope.launch {
@@ -231,7 +240,7 @@ internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSumm
     val end = ((maxOf(1320, now ?: 0, timed.lastOrNull()?.minute ?: 0) + 59) / 60 * 60)
     fun position(minute: Int) = (minute - start).toFloat() / (end - start)
     val large = LocalDensity.current.fontScale >= 1.3f
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.card).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Brush.verticalGradient(listOf(colors.card, lerp(colors.card, colors.bg, 0.35f)))).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Your day", style = TaskoTypography.titleMedium, color = colors.ink, modifier = Modifier.weight(1f))
             Text("${summary.done} of ${entries.size} done", color = colors.muted, style = TaskoTypography.labelLarge)
@@ -331,6 +340,43 @@ internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSumm
                 listOf("${summary.late} past due", "${summary.upcoming} upcoming", "${summary.anytime} anytime").forEachIndexed { i, label ->
                     Text(if (large) label.replaceFirst(" ", "\n") else label, style = TaskoTypography.labelMedium,
                         color = if (i == 0 && summary.late > 0) colors.danger else colors.muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DayFilterTabs(labels: List<String>, selected: String, colors: TaskoColors, reduce: Boolean, onPick: (String) -> Unit) {
+    val largeText = LocalDensity.current.fontScale > 1.4f
+    val tabHeight = if (largeText) 46.dp else 40.dp
+    val view = LocalView.current
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(CircleShape).background(colors.sunken).padding(3.dp)) {
+        val unit = maxWidth / labels.size
+        val index = labels.indexOf(selected).coerceAtLeast(0)
+        val left by animateDpAsState(unit * index, if (reduce) snap() else TaskoMotion.surface(), label = "Day filter selection")
+        Box(Modifier.offset(x = left).width(unit).height(tabHeight).background(colors.surface, CircleShape))
+        Row(Modifier.fillMaxWidth()) {
+            labels.forEach { label ->
+                val active = label == selected
+                val ink by animateColorAsState(
+                    if (active) colors.accent else colors.muted,
+                    tween(if (reduce) 0 else TaskoMotion.Change, easing = TaskoMotion.Ease), label = "Day filter ink",
+                )
+                Box(
+                    Modifier.weight(1f).height(tabHeight).clip(CircleShape)
+                        .semantics { this.selected = active }
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null, role = androidx.compose.ui.semantics.Role.Tab,
+                        ) {
+                            view.pulse()
+                            onPick(label)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = ink, fontFamily = TaskoFont, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 13.sp, lineHeight = 15.sp, modifier = Modifier.padding(horizontal = 13.dp))
                 }
             }
         }

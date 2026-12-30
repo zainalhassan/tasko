@@ -106,6 +106,10 @@ private fun Gallery(activity: ComponentActivity) {
                     Box(inset) {
                         StructuredModeSwitch(tab, colors, reduce, { tab = "tasks" }, { tab = "projects" }, { tab = "habits" }, { tab = "day" })
                     }
+                    var dayFilter by remember { mutableStateOf("All") }
+                    Box(inset) {
+                        DayFilterTabs(listOf("All", "Tasks", "Habits"), dayFilter, colors, reduce) { dayFilter = it }
+                    }
                     HorizontalDivider(inset, color = colors.line)
                     Text("Design gallery", inset, style = TaskoTypography.titleMedium)
                     FlowRow(inset, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

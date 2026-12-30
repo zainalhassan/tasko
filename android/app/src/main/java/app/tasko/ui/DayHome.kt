@@ -26,6 +26,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -1508,11 +1509,12 @@ internal fun Modifier.rowRule(visible: Boolean, colors: TaskoColors): Modifier {
     }
 }
 
-private fun Modifier.groupPaper(colors: TaskoColors, nested: Boolean, raised: Boolean, late: Boolean = false, surface: Color = colors.card, rowShape: RoundedCornerShape? = null): Modifier {
-    val shape = rowShape ?: RoundedCornerShape(if (nested) 12.dp else TaskoSize.rowCorner)
+private fun Modifier.groupPaper(colors: TaskoColors, nested: Boolean, raised: Boolean, late: Boolean = false, surface: Color = colors.card, rowShape: RoundedCornerShape? = null, barColor: Color? = null): Modifier {
+    val shape = rowShape ?: RoundedCornerShape(if (nested) 12.dp else 24.dp)
     val fill = if (late) lerp(surface, colors.high, 0.08f) else surface
+    val gradient = Brush.linearGradient(listOf(fill, lerp(fill, colors.bg, 0.55f)))
     val base = this.then(if (raised) Modifier.shadow(8.dp, shape) else Modifier)
-        .clip(shape).background(fill)
+        .clip(shape).background(gradient)
     return base
 }
 
@@ -1524,8 +1526,10 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
     val reduce = prefersReducedMotion()
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
+    val tone = task.project.controlColor(colors.task)
+    val softTint = lerp(colors.card, tone, 0.10f)
     val cardSurface by animateColorAsState(
-        if (pressed) lerp(colors.card, colors.accent, 0.055f) else colors.card,
+        if (pressed) lerp(softTint, colors.accent, 0.055f) else softTint,
         tween(if (reduce) 0 else TaskoMotion.Feedback, easing = TaskoMotion.Ease),
         label = "agenda surface",
     )
@@ -1534,8 +1538,8 @@ internal fun TaskCard(task: TaskItem, colors: TaskoColors, showGroup: Boolean, l
             SwipeCard(task.title, task.checked, true, colors, nested, gesturesEnabled = !raised, onComplete = { completion.mark(); onToggle() }, onOpen = onOpen, onWontDo = onWontDo,
                 onPostpone = onPostpone ?: if (!task.done && onWontDo != null) ({ swipes.postponing = task }) else null,
                 rowShape = rowShape) {
-                Column(Modifier.fillMaxWidth().rowRule(rowSeparator && !raised, colors).groupPaper(colors, nested, raised, late = late, surface = cardSurface, rowShape = rowShape)) {
-                    TaskCardContent(task, colors, !nested && (showGroup || groupCaption), late,
+                Column(Modifier.fillMaxWidth().rowRule(rowSeparator && !raised, colors).groupPaper(colors, nested, raised, late = late, surface = cardSurface, rowShape = rowShape, barColor = null)) {
+                    TaskCardContent(task, colors, false, late,
                         interactions, pressed, completion, onToggle, onOpen)
                 }
             }
@@ -1584,35 +1588,35 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
     val reduce = prefersReducedMotion()
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
+    val controlTone = habit.project.controlColor(colors.habit)
     val cardSurface by animateColorAsState(
         when {
             expanded -> colors.surface
-            pressed -> lerp(colors.card, colors.accent, 0.055f)
-            else -> colors.card
+            pressed -> lerp(lerp(colors.card, controlTone, 0.10f), colors.accent, 0.055f)
+            else -> lerp(colors.card, controlTone, 0.10f)
         },
         tween(if (reduce) 0 else TaskoMotion.Feedback, easing = TaskoMotion.Ease),
         label = "agenda surface",
     )
     val progress = habit.sharedCompletion()
-    val controlTone = habit.project.controlColor(colors.habit)
     val waiting = habit.doneWhen == "everyone" && habit.checked && !habit.doneToday
-    val showProject = !nested && showGroup && habit.project != null
+    val showProject = false
     val hasDetails = showProject || habit.dailyTarget > 1 || waiting ||
         (canCheck && habit.partners.isNotEmpty())
     val ink = contrastInk(controlTone)
     Row(modifier.fillMaxWidth().then(gesture), verticalAlignment = Alignment.Top) {
         Box(Modifier.weight(1f)) {
             SwipeCard(habit.title, habit.checked, canCheck, colors, nested, gesturesEnabled = !raised, onComplete = { completion.mark(); checkIn() }, onOpen = onOpen, onWontDo = onWontDo, asideLabel = "Mute reminder", rowShape = rowShape) {
-                Column(Modifier.fillMaxWidth().rowRule(rowSeparator && !raised, colors).groupPaper(colors, nested, raised, surface = cardSurface, rowShape = rowShape)) {
+                Column(Modifier.fillMaxWidth().rowRule(rowSeparator && !raised, colors).groupPaper(colors, nested, raised, surface = cardSurface, rowShape = rowShape, barColor = null)) {
                     Row(Modifier.fillMaxWidth().semantics {
                         stateDescription = if (expanded) "Expanded" else "Collapsed"
                     }.clickable(interactionSource = interactions, indication = null,
                         onClickLabel = if (expanded) "Hide details" else "Show details") { expanded = !expanded }
-                        .heightIn(min = if (hasDetails) 48.dp else 52.dp).padding(start = if (canCheck) 4.dp else 12.dp, end = 12.dp),
+                        .heightIn(min = if (hasDetails) 44.dp else 44.dp).padding(start = if (canCheck) 4.dp else 12.dp, end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (canCheck) CheckBox(habit.checked, controlTone, ink, input = completion, fraction = if (habit.dailyTarget > 1) habit.progressCount.toFloat() / habit.dailyTarget else null, celebrate = true, segments = if (progress.partners.isEmpty()) emptyList() else progress.checkIns, progressLabel = "people checked in", label = (if (habit.checked) "Remove check-in" else "Check in") + if (habit.dailyTarget > 1) ", ${habit.progressCount} of ${habit.dailyTarget} today" else "", waiting = waiting, onClick = checkIn)
                         val stacked = LocalDensity.current.fontScale >= 1.3f && habit.remindAt != null
-                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                        Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
                             Text(habit.title, color = colors.ink, style = TaskoTypography.bodyLarge)
                             if (stacked) CardTiming(habit.remindAt, habit.priority, colors)
                         }
@@ -1621,7 +1625,7 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
                         DisclosureArrow(expanded, colors)
                     }
                     if (hasDetails) Row(
-                        Modifier.fillMaxWidth().padding(start = if (canCheck) 58.dp else 12.dp, end = 12.dp, bottom = 6.dp),
+                        Modifier.fillMaxWidth().padding(start = if (canCheck) 58.dp else 12.dp, end = 12.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1630,7 +1634,6 @@ internal fun HabitCard(habit: HabitItem, colors: TaskoColors, canCheck: Boolean,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (showProject) CardGroupTag(habit.project, colors, pressed)
                             if (habit.dailyTarget > 1) CardFooterItem(TasksMark, "${habit.progressCount}/${habit.dailyTarget} check-ins", colors)
                             if (waiting) CardFooterItem(PersonMark, "Waiting", colors)
                             if (canCheck && habit.partners.isNotEmpty()) HabitPartnerAvatars(habit, colors)
@@ -4307,8 +4310,9 @@ internal fun SettingsCard(title: String, colors: TaskoColors, grouped: Boolean =
 internal fun Modifier.paper(colors: TaskoColors, raised: Boolean = false, radius: Dp = 22.dp): Modifier {
     val light = colors.ink.red < 0.5f
     val shape = RoundedCornerShape(radius)
+    val gradient = Brush.verticalGradient(listOf(colors.card, lerp(colors.card, colors.bg, if (light) 0.35f else 0.25f)))
     fun Modifier.fill(): Modifier {
-        val base = clip(shape).background(colors.card)
+        val base = clip(shape).background(gradient)
         return base
     }
     if (!raised) return fill()

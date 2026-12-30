@@ -13,6 +13,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tasko.data.Project
@@ -90,13 +93,13 @@ internal fun TaskCardContent(
     val metadata = project != null || task.milestone != null || task.subtasks.isNotEmpty() ||
         task.partners.isNotEmpty() || task.assignee != null
     Row(Modifier.fillMaxWidth().clickable(interactions, null, role = Role.Button,
-        onClickLabel = "Edit task", onClick = onOpen).heightIn(min = if (metadata) 68.dp else 52.dp)
+        onClickLabel = "Edit task", onClick = onOpen).heightIn(min = if (metadata) 56.dp else 44.dp)
         .padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         CheckBox(task.checked, tone, contrastInk(tone), input = completion, waiting = waiting,
             segments = task.subtasks.map { it.checked }, progressLabel = "subtasks complete",
             label = if (task.checked) "Remove check" else "Complete task", onClick = onToggle)
-        Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val shownTime = task.dayTimes[task.dueOn ?: app.tasko.data.Api.deviceToday()] ?: task.remindAt
             val stacked = LocalDensity.current.fontScale >= 1.5f && shownTime != null
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
