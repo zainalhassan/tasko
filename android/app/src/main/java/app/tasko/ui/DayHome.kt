@@ -1565,7 +1565,7 @@ internal fun WontDoSection(
 @Composable
 internal fun WontDoRow(task: TaskItem, colors: TaskoColors, onRestore: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(colors.surface, lerp(colors.surface, colors.bg, 0.35f)))).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(task.title, color = colors.muted, fontFamily = TaskoFont, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = TextDecoration.LineThrough, modifier = Modifier.weight(1f))
@@ -3972,7 +3972,7 @@ internal fun BoardAccordion(
         label = "accordion chevron",
     )
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).background(background)) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(shape).background(Brush.verticalGradient(listOf(background, lerp(background, colors.bg, 0.35f))))) {
         Row(
             headerMotion.fillMaxWidth().semantics {
                 heading()
