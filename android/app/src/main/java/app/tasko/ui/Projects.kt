@@ -87,7 +87,7 @@ internal fun ProjectsHome(
                     TextButton(onClick = onAddProject) { Text("Add project", color = colors.accent) }
                 }
             } else {
-                Column(Modifier.fillMaxWidth().paper(colors, radius = TaskoSize.rowCorner)) {
+                Column(Modifier.fillMaxWidth().paper(colors, radius = 24.dp)) {
                     projects.forEachIndexed { index, project ->
                         key(project.id) {
                             val tint = project.controlColor(colors.task)
@@ -95,6 +95,7 @@ internal fun ProjectsHome(
                             val pressed by source.collectIsPressedAsState()
                             Row(
                                 Modifier.fillMaxWidth().rowRule(index < projects.lastIndex, colors)
+                                    .background(Brush.horizontalGradient(listOf(lerp(colors.card, tint, 0.07f), lerp(colors.card, tint, 0.02f))))
                                     .clickable(source, androidx.compose.foundation.LocalIndication.current, role = Role.Button) { onSelect(project.id) }
                                     .padding(horizontal = 14.dp, vertical = 16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -130,7 +131,7 @@ internal fun ProjectsHome(
                 val index = milestones.indexOfFirst { it.id == milestoneId }
                 if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
             }
-            if (milestones.isNotEmpty()) Column(Modifier.fillMaxWidth().paper(colors, radius = 16.dp).padding(6.dp)) {
+            if (milestones.isNotEmpty()) Column(Modifier.fillMaxWidth().paper(colors, radius = 24.dp).padding(6.dp)) {
                 LazyColumn(Modifier.heightIn(max = 220.dp), state = list) {
                     items(milestones, key = { it.id }) { item ->
                         val status = when {
@@ -165,7 +166,7 @@ internal fun ProjectsHome(
             val pending = open.sortedWith(compareBy<TaskItem> { it.position }.thenBy { it.id })
             val openIds = remember(model.state.rosterOpen) { model.state.rosterOpen.mapTo(mutableSetOf()) { it.id } }
             if (pending.isNotEmpty() || visible.isEmpty()) {
-                Column(Modifier.fillMaxWidth().paper(colors, radius = TaskoSize.rowCorner)) {
+                Column(Modifier.fillMaxWidth().paper(colors, radius = 24.dp)) {
                     if (visible.isEmpty()) Text("No tasks yet", color = colors.muted, modifier = Modifier.padding(16.dp))
                     pending.forEachIndexed { index, task -> key(task.id) {
                         TaskCard(task, colors, showGroup = false, late = false, nested = true, modifier = finishing.row(task),
@@ -272,7 +273,7 @@ private fun SectionTitle(title: String, action: String, colors: TaskoColors, ena
 @Composable
 private fun FocusRow(name: String, tasks: List<TaskItem>, active: Boolean, colors: TaskoColors,
                      status: String, click: () -> Unit, actions: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
         .background(if (active) colors.accent.copy(alpha = .14f) else colors.card),
         verticalAlignment = Alignment.CenterVertically) {
         val tint = if (active) colors.accent else colors.ink
