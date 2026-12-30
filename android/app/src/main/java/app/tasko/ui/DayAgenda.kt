@@ -248,8 +248,6 @@ internal fun DayAgenda(
                                     Column(verticalArrangement = Arrangement.Top) {
                                         Text(minuteAm.substringBefore(" "), color = ink.copy(alpha = 0.7f), fontSize = 13.sp,
                                             lineHeight = 13.sp, fontWeight = FontWeight.Bold)
-                                        Text(minuteAm.substringAfter(" ", ""), color = ink.copy(alpha = 0.5f), fontSize = 10.sp,
-                                            lineHeight = 10.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
