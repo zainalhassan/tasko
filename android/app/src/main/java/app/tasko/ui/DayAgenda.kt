@@ -89,6 +89,7 @@ private fun period(minute: Int?) = when {
     else -> "Evening"
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun DayAgenda(
     date: String, today: String, tasks: List<TaskItem>, habits: List<HabitItem>, colors: TaskoColors,
@@ -114,7 +115,13 @@ internal fun DayAgenda(
     var edge by remember { mutableIntStateOf(0) }
     var highlight by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(highlight) { if (highlight != null) { delay(1300); highlight = null } }
-    LaunchedEffect(date, filter) { list.scrollToItem(0) }
+    LaunchedEffect(date, filter) {
+        val target = if (date == today) {
+            val idx = entries.indexOfFirst { it.minute != null && it.minute!! >= minuteNow() }
+            if (idx >= 0) idx else 0
+        } else 0
+        if (reduce) list.scrollToItem(target) else list.animateScrollToItem(target)
+    }
     LaunchedEffect(edge, moving) {
         while (moving != null && edge != 0) {
             delay(120)
@@ -125,22 +132,22 @@ internal fun DayAgenda(
         !it.wontDo && !it.done && it.dueOn != null && it.dueOn < today
     } else emptyList()
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = TaskoSize.gutter, end = TaskoSize.gutter, bottom = 132.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            item("overview") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    DayFilterTabs(listOf("All", "Tasks", "Habits"), if (filter == "day") "All" else filter.replaceFirstChar { it.uppercase() },
-                        colors, reduce) { label -> filter = if (label == "All") "day" else label.lowercase() }
-                    DayStrip(entries, if (date == today) now else null, summary, colors) { entry ->
-                        highlight = entry.kind + entry.id
-                        scope.launch {
-                            val index = entries.indexOf(entry) + 1
-                            if (reduce) list.scrollToItem(index) else list.animateScrollToItem(index)
-                        }
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = TaskoSize.gutter).padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DayFilterTabs(listOf("All", "Tasks", "Habits"), if (filter == "day") "All" else filter.replaceFirstChar { it.uppercase() },
+                    colors, reduce) { label -> filter = if (label == "All") "day" else label.lowercase() }
+                DayStrip(entries, if (date == today) now else null, summary, colors) { entry ->
+                    highlight = entry.kind + entry.id
+                    scope.launch {
+                        val index = entries.indexOf(entry)
+                        if (reduce) list.scrollToItem(index) else list.animateScrollToItem(index)
                     }
                 }
             }
+        LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(start = TaskoSize.gutter, end = TaskoSize.gutter, top = 8.dp, bottom = 132.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(entries, key = { _, row -> row.kind + row.id }) { index, row ->
                 val time = row.minute
                 val available = date >= today && !row.checked
@@ -207,6 +214,7 @@ internal fun DayAgenda(
             }
             if (overdue.isNotEmpty()) item("late") { OverdueStrip(overdue, colors, onTask, onAside, openTask) }
         }
+        }
         moving?.let { row ->
             val time = snapAgendaTime(preview)
             Column(Modifier.align(Alignment.Center).width(224.dp).clip(RoundedCornerShape(18.dp))
@@ -244,25 +252,6 @@ internal fun DayStrip(entries: List<AgendaEntry>, now: Int?, summary: AgendaSumm
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Your day", style = TaskoTypography.titleMedium, color = colors.ink, modifier = Modifier.weight(1f))
             Text("${summary.done} of ${entries.size} done", color = colors.muted, style = TaskoTypography.labelLarge)
-        }
-        Spacer(Modifier.height(12.dp))
-        if (next != null) {
-            Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Jump to activity") { onPick(next) }) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Up next · ${timeLabel(next.clock!!)}", Modifier.weight(1f), color = colors.accent, style = TaskoTypography.labelLarge)
-                    if (now != null) Text(countdown(next.minute!! - now).replaceFirstChar { it.uppercase() },
-                        color = colors.accent, style = TaskoTypography.labelLarge)
-                }
-                Text(next.title, style = TaskoTypography.titleLarge, fontWeight = FontWeight.Bold, color = colors.ink,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        } else {
-            Text(when {
-                entries.isEmpty() -> "Nothing scheduled"
-                summary.done == entries.size -> "All done"
-                summary.late > 0 -> "No more upcoming reminders"
-                else -> "Only anytime items left"
-            }, color = colors.ink, style = TaskoTypography.titleMedium)
         }
         if (timed.isNotEmpty()) {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {

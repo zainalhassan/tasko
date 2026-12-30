@@ -23,6 +23,7 @@ object Prefs {
     private const val KEY_SWIPE_END = "swipe_end"
     private const val KEY_AGENDA = "agenda_on"
     private const val KEY_AGENDA_TIME = "agenda_time"
+    private const val KEY_NAV_ORDER = "nav_order"
 
     val POSTPONE_CHOICES = listOf(5, 10, 15, 30, 45, 60, 90, 120)
 
@@ -186,6 +187,21 @@ object Prefs {
     private fun postpone(context: Context, key: String, fallback: Int): Int {
         val value = prefs(context).getInt(key, fallback)
         return if (value in POSTPONE_CHOICES) value else fallback
+    }
+
+    val NAV_ITEMS = listOf("projects", "tasks", "habits", "day")
+
+    fun navOrder(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_NAV_ORDER, null)
+        val list = raw?.split(",")?.map { it.trim() }?.filter { it in NAV_ITEMS } ?: emptyList()
+        val result = list.toMutableList()
+        NAV_ITEMS.forEach { if (it !in result) result += it }
+        return result
+    }
+
+    fun setNavOrder(context: Context, order: List<String>) {
+        val valid = order.filter { it in NAV_ITEMS }
+        prefs(context).edit().putString(KEY_NAV_ORDER, valid.joinToString(",")).apply()
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

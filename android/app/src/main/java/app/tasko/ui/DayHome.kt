@@ -924,9 +924,12 @@ internal fun DayHome(
                                 onWont = { task -> setAside(task) }, onOpen = { task -> model.openTask(task.id) },
                             )
                         }
+                        if (pastDue.isNotEmpty() && (if (groupedTasks) due else due.filter { !it.done || it.id in finishing }).isNotEmpty()) item(key = "due-spacer") {
+                            Spacer(Modifier.height(8.dp))
+                        }
                         if (showCompleted) taskSection(null, done)
                         else {
-                            taskSection(null, if (groupedTasks) due else due.filter { !it.done || it.id in finishing }, allowReorder = true)
+                            taskSection("Due", if (groupedTasks) due else due.filter { !it.done || it.id in finishing }, allowReorder = true)
                             taskSection("Anytime", anyTime, allowReorder = true)
                             if (dayFinished.isNotEmpty()) item(key = "completed-accordion") {
                                 BoardAccordion("Completed", dayFinished.size, completedExpanded, colors, TasksMark, colors.task, {
@@ -968,7 +971,7 @@ internal fun DayHome(
                 .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).widthIn(max = 320.dp)) {
-                    StructuredModeSwitch(state.screen, colors, reduceMotion,
+                    StructuredModeSwitch(state.screen, colors, reduceMotion, app.tasko.data.Prefs.navOrder(LocalContext.current),
                         { chooseBoard("tasks") }, { chooseBoard("projects") }, { chooseBoard("habits") }, { chooseBoard("day") })
                 }
                 Spacer(Modifier.width(20.dp))
@@ -3037,6 +3040,7 @@ private fun SettingsPage(
     var message by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<Project?>(null) }
     var destination by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Settings") }
+    var navOrder by remember { mutableStateOf(Prefs.navOrder(context)) }
     val scope = rememberCoroutineScope()
     fun back() {
         if (destination == "Settings") onBack() else {
@@ -3081,6 +3085,36 @@ private fun SettingsPage(
                         PreferenceRow("Completed tasks", null, colors, TasksMark, onClick = onCompleted)
                         PreferenceRow("Archived habits", null, colors, ArchiveMark, onClick = onArchived)
                         PreferenceRow("Statistics", null, colors, ProgressMark, last = true) { destination = "Statistics" }
+                    }
+                    SettingsCard("Navigation", colors, grouped = true) {
+                        navOrder.forEachIndexed { index, id ->
+                            val label = when (id) {
+                                "projects" -> "Projects"
+                                "habits" -> "Habit groups"
+                                "day" -> "Day"
+                                else -> "Tasks"
+                            }
+                            Row(Modifier.fillMaxWidth().rowRule(index < navOrder.lastIndex, colors)
+                                .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(label, color = colors.ink, fontFamily = TaskoFont, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                Text("↑", color = if (index > 0) colors.accent else colors.muted,
+                                    modifier = Modifier.clickable(enabled = index > 0) {
+                                        val m = navOrder.toMutableList()
+                                        m.add(index - 1, m.removeAt(index))
+                                        navOrder = m
+                                        Prefs.setNavOrder(context, m)
+                                    }.padding(8.dp))
+                                Text("↓", color = if (index < navOrder.lastIndex) colors.accent else colors.muted,
+                                    modifier = Modifier.clickable(enabled = index < navOrder.lastIndex) {
+                                        val m = navOrder.toMutableList()
+                                        m.add(index + 1, m.removeAt(index))
+                                        navOrder = m
+                                        Prefs.setNavOrder(context, m)
+                                    }.padding(8.dp))
+                            }
+                        }
                     }
                     SettingsCard("Connection", colors, grouped = true) {
                         PreferenceRow("Server", Prefs.baseUrl(context), colors, ServerMark, last = true) { destination = "Server" }

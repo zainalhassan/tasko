@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tasko.data.Api
 import app.tasko.data.HabitItem
+import app.tasko.data.Prefs
 import app.tasko.data.TaskItem
 import java.time.LocalDate
 import java.time.LocalTime
@@ -295,11 +296,18 @@ internal fun InlineHabitDetails(habit: HabitItem, colors: TaskoColors, onOpen: (
 }
 
 @Composable
-internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: Boolean, onTasks: () -> Unit, onProjects: () -> Unit, onHabits: () -> Unit, onDay: () -> Unit = {}) {
+internal fun StructuredModeSwitch(screen: String, colors: TaskoColors, reduce: Boolean, order: List<String> = app.tasko.data.Prefs.NAV_ITEMS, onTasks: () -> Unit, onProjects: () -> Unit, onHabits: () -> Unit, onDay: () -> Unit = {}) {
     val largeText = LocalDensity.current.fontScale > 1.4f
     val tabHeight = if (largeText) 58.dp else 48.dp
     val shape = CircleShape
-    val items = listOf("projects" to "Projects", "tasks" to "Tasks", "habits" to "Habits", "day" to "Day")
+    val items = order.map { id ->
+        id to when (id) {
+            "projects" -> "Projects"
+            "habits" -> "Habits"
+            "day" -> "Day"
+            else -> "Tasks"
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(colors.sunken).padding(4.dp)) {
         val unit = maxWidth / (items.size + .35f)
         val index = items.indexOfFirst { it.first == screen }.coerceAtLeast(0)

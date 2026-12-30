@@ -104,7 +104,7 @@ private fun Gallery(activity: ComponentActivity) {
                         onToggle = { count = (count + 1) % 3 }, modifier = inset, onWontDo = {}, onOpen = { count = 0 })
                     var tab by remember { mutableStateOf("tasks") }
                     Box(inset) {
-                        StructuredModeSwitch(tab, colors, reduce, { tab = "tasks" }, { tab = "projects" }, { tab = "habits" }, { tab = "day" })
+                        StructuredModeSwitch(tab, colors, reduce, app.tasko.data.Prefs.NAV_ITEMS, { tab = "tasks" }, { tab = "projects" }, { tab = "habits" }, { tab = "day" })
                     }
                     var dayFilter by remember { mutableStateOf("All") }
                     Box(inset) {
