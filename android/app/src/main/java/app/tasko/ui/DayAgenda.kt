@@ -195,7 +195,7 @@ internal fun DayAgenda(
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().then(drag).clip(RoundedCornerShape(14.dp))
+                    Row(Modifier.fillMaxWidth().then(drag).clip(RoundedCornerShape(24.dp))
                         .background(if (current) colors.accent.copy(alpha = .13f) else Color.Transparent).padding(2.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         val start = time ?: 540

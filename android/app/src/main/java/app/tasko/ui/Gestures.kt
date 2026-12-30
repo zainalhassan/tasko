@@ -253,7 +253,7 @@ internal fun SwipeCard(
     val target = if (dragging) displacement else opened * width(opened)
     val offset by animateFloatAsState(target, if (reduce || dragging) snap() else TaskoMotion.settle(), label = "Swipe buttons")
     val currentSide by rememberUpdatedState(opened)
-    val shape = rowShape ?: RoundedCornerShape(if (nested) 0.dp else TaskoSize.rowCorner)
+    val shape = rowShape ?: RoundedCornerShape(if (nested) 0.dp else 24.dp)
     val bounds = rememberGestureBounds()
     val drag = bounds.modifier.pointerInput(start, end, bounds, gesturesEnabled, buttonPx, rowWidth) {
         if (!gesturesEnabled) { close(); return@pointerInput }

@@ -179,7 +179,7 @@ private fun SubtaskSwipeDelete(colors: TaskoColors, enabled: Boolean, modifier: 
         enableDismissFromStartToEnd = false, enableDismissFromEndToStart = enabled, gesturesEnabled = enabled,
         backgroundContent = {
             if (state.targetValue != SwipeToDismissBoxValue.Settled || state.dismissDirection != SwipeToDismissBoxValue.Settled) {
-                Box(Modifier.fillMaxSize().background(colors.danger.copy(alpha = 0.15f)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).background(colors.danger.copy(alpha = 0.15f)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterEnd) {
                     Text("Delete", color = colors.danger, fontFamily = TaskoFont, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
