@@ -71,13 +71,13 @@ internal fun CalendarNumber(
     val fraction by animateFloatAsState(progress.fraction,
         if (reduce) snap() else tween(TaskoMotion.Change, easing = TaskoMotion.Ease), label = "Day progress")
     val tone = when {
-        selected -> Color.White
+        selected -> Color(0xFFBBDEFB)
         progress.overdue -> colors.danger
         progress.fraction == 1f -> colors.complete
         else -> colors.accent
     }
     val track = when {
-        selected -> Color.White.copy(alpha = .35f)
+        selected -> Color(0x40FFFFFF)
         progress.overdue -> colors.danger.copy(alpha = .55f)
         else -> colors.muted.copy(alpha = .32f)
     }

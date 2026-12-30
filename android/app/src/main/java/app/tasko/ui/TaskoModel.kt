@@ -55,7 +55,7 @@ data class UiState(
     val sheet: String? = null,
     val editingTaskId: String? = null,
     val editingHabitId: String? = null,
-    val screen: String = "tasks",
+    val screen: String = "day",
     val lens: String = "open",
     val rosterOpen: List<TaskItem> = emptyList(),
     val rosterDoneToday: List<TaskItem> = emptyList(),
