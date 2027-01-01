@@ -124,8 +124,13 @@ private fun LazyItemScope.ListRow(store: Store, row: LRow, accent: Color) {
                 Ic(P.CHEV_DOWN, 18.dp, C.Muted, Modifier.rotate(rot), stroke = 2.4f)
             }
         }
-        is LRow.Now -> Row(Modifier.fillMaxWidth().height(16.dp).padding(horizontal = 4.dp).let { it }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            T("NOW ${row.time}", ts(11f, 800, accent, letterSpacing = 0.04f))
+        // The preceding card or section header already supplies 8.dp below it.
+        is LRow.Now -> Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            T("NOW ${row.time}", ts(11f, 800, accent, lineHeight = 16f, letterSpacing = 0.04f))
             Box(Modifier.weight(1f).height(2.dp).clip(RoundedCornerShape(1.dp)).background(accent.copy(alpha = 0.45f)))
         }
         is LRow.Hidden -> Row(
@@ -144,7 +149,6 @@ private fun LazyItemScope.ListRow(store: Store, row: LRow, accent: Color) {
         }
         is LRow.TaskRow, is LRow.HabitRow -> Box(Modifier.padding(bottom = 8.dp)) { ItemCard(store, row, accent) }
     }
-    if (row is LRow.Now) Box(Modifier.height(8.dp))
 }
 
 @Composable

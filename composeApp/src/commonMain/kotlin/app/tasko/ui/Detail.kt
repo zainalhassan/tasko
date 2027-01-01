@@ -405,7 +405,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
     Column(Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 24.dp)) {
         Row(Modifier.fillMaxWidth().card().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
-                Ring(n.toFloat() / h.target, color, color.a(0x26), 112.dp, 9.dp)
+                StepRing(h.target, color, 112.dp, 9.dp) { it < n }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Ic(P.cat(c.icon), 22.dp, color)
                     Row {

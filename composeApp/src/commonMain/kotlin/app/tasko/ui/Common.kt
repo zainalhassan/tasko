@@ -93,6 +93,37 @@ fun Toggle(on: Boolean, accent: Color = C.Accent) {
     }
 }
 
+/** Each slot has its own arc, so even an empty or full goal shows the individual steps. */
+@Composable
+internal fun StepRing(steps: Int, color: Color, diameter: Dp, stroke: Dp, animate: Boolean = true, checked: (Int) -> Boolean) {
+    if (steps <= 0) return
+    val tints = List(steps) { i ->
+        animateColorAsState(
+            if (checked(i)) color else color.a(0x36),
+            tween(if (animate) 200 else 0),
+            label = "step",
+        )
+    }
+    Canvas(Modifier.size(diameter)) {
+        val width = stroke.toPx()
+        val side = size.minDimension - width
+        val sector = 360f / steps
+        // Convert the desired gap along the circumference to degrees.
+        val gap = if (steps == 1) 0f else minOf(sector * 0.35f, 360f * (width + 1.dp.toPx()) / (side * kotlin.math.PI.toFloat()))
+        tints.forEachIndexed { index, tint ->
+            drawArc(
+                color = tint.value,
+                startAngle = -90f + index * sector + gap / 2f,
+                sweepAngle = sector - gap,
+                useCenter = false,
+                topLeft = Offset(width / 2f, width / 2f),
+                size = Size(side, side),
+                style = Stroke(width, cap = StrokeCap.Butt),
+            )
+        }
+    }
+}
+
 /** Progress ring drawn from 12 o'clock. */
 @Composable
 fun Ring(progress: Float, color: Color, track: Color, size: Dp, stroke: Dp, modifier: Modifier = Modifier, animate: Boolean = true) {

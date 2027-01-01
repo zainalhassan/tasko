@@ -43,7 +43,7 @@ data class Draft(
     val reminderMinutes: List<Int> = listOf(0),
 )
 
-data class CatDraft(val name: String = "", val color: String = "#5B5BD6", val icon: String = "star", val parent: String? = null, val pop: Int = 0)
+data class CatDraft(val name: String = "", val color: String = "#2E7CF6", val icon: String = "star", val parent: String? = null, val pop: Int = 0)
 
 data class Picker(
     val cal: Boolean,
@@ -85,7 +85,7 @@ val ACTS = mapOf(
     "postpone" to Act("Tomorrow", "Skip", "M4 6h16v14H4zM4 10h16M8.5 3.5v4M15.5 3.5v4M10 15h5M13 13l2 2-2 2", "M5 6l6 6-6 6M12 6l6 6-6 6", 0xFF2E6FD9),
     "wont" to Act("Won\u2019t do", "Skip", "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0zM9 9l6 6M15 9l-6 6", "M5 6l6 6-6 6M12 6l6 6-6 6", 0xFF5C6070),
     "delete" to Act("Delete", "Archive", "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5", "M3.5 4.5h17v4h-17zM5 8.5V20h14V8.5M10 12.5h4", 0xFFC9372C),
-    "open" to Act("Details", "Details", "M14 4h6v6M20 4l-8.5 8.5M18 14v6H4V6h6", "M14 4h6v6M20 4l-8.5 8.5M18 14v6H4V6h6", 0xFF5B5BD6),
+    "open" to Act("Details", "Details", "M14 4h6v6M20 4l-8.5 8.5M18 14v6H4V6h6", "M14 4h6v6M20 4l-8.5 8.5M18 14v6H4V6h6", 0xFF2E7CF6),
 )
 
 /** Platform Google sign-in: shows the account picker and returns a Google ID token. */

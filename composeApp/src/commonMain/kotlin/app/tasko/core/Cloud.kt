@@ -44,7 +44,7 @@ data class CatRow(
     @SerialName("user_id") val userId: String,
     val id: String,
     val name: String = "",
-    val color: String = "#5B5BD6",
+    val color: String = "#2E7CF6",
     val icon: String = "star",
     val parent: String? = null,
     val position: Int = 0,

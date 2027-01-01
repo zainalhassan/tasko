@@ -81,7 +81,7 @@ data class AppData(
 )
 
 /** Shown for items that have no category. */
-val NO_CAT = Cat("", "No category", "#5B5BD6", "star")
+val NO_CAT = Cat("", "No category", "#2E7CF6", "star")
 
 /** The categories Tasko 3.0.0 created on first run. Kept only to tidy them away on update. */
 val OLD_PRESET_CATS = listOf(
