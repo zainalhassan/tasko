@@ -68,6 +68,9 @@ fun WeekStrip(store: Store, accent: Color) {
     val slop = LocalViewConfiguration.current.touchSlop
     val ws = store.data.weekStart
     val p = remember { Animatable(if (store.expanded) 1f else 0f) }
+    // While the strip changes height, the list below must follow it exactly, not on its own spring.
+    val moving = p.isRunning || (p.value != 0f && p.value != 1f)
+    androidx.compose.runtime.SideEffect { if (store.stripMoving != moving) store.stripMoving = moving }
     val dx = remember { Animatable(0f) }
     var still by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -149,16 +152,6 @@ fun WeekStrip(store: Store, accent: Color) {
                 }
                 IconBox(P.BACK, 40.dp, Color.Transparent, iconSize = 20.dp, stroke = 2.2f, radius = 12.dp, label = if (store.expanded) "Previous month" else "Previous week") { shift(-1) }
                 IconBox(P.NEXT, 40.dp, Color.Transparent, iconSize = 20.dp, stroke = 2.2f, radius = 12.dp, label = if (store.expanded) "Next month" else "Next week") { shift(1) }
-                val rot by animateFloatAsState(if (store.expanded) 180f else 0f, M.bouncy(), label = "chev")
-                Box(
-                    Modifier.size(40.dp).tap {
-                        val open = !store.expanded
-                        store.buzz(app.tasko.core.Buzz.Tick)
-                        store.expanded = open
-                        scope.launch { p.animateTo(if (open) 1f else 0f, M.smooth()) }
-                    }.clip(RoundedCornerShape(12.dp)).background(C.Chip).semantics { contentDescription = if (store.expanded) "Show week" else "Show month" },
-                    contentAlignment = Alignment.Center,
-                ) { Ic(P.CHEV_DOWN, 20.dp, C.Ink, Modifier.rotate(rot), stroke = 2.4f) }
             }
             val dow = if (ws == 1) listOf("M", "T", "W", "T", "F", "S", "S") else listOf("S", "M", "T", "W", "T", "F", "S")
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -191,7 +184,16 @@ fun WeekStrip(store: Store, accent: Color) {
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), contentAlignment = Alignment.Center) {
+            // Swiping the strip opens the month; tapping the handle does too (and screen readers use it).
+            Box(
+                Modifier.fillMaxWidth().tap {
+                    val open = !store.expanded
+                    store.buzz(app.tasko.core.Buzz.Tick)
+                    store.expanded = open
+                    scope.launch { p.animateTo(if (open) 1f else 0f, M.smooth()) }
+                }.semantics { contentDescription = if (store.expanded) "Show week" else "Show month" }.padding(top = 4.dp, bottom = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(C.Handle))
             }
         }

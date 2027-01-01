@@ -59,8 +59,8 @@ android {
         applicationId = "app.tasko"
         minSdk = 26
         targetSdk = 36
-        versionCode = 107
-        versionName = "3.0.7"
+        versionCode = 108
+        versionName = "3.0.8"
         buildConfigField("String", "SUPABASE_URL", "\"${localProp("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${localProp("SUPABASE_PUBLISHABLE_KEY")}\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${localProp("GOOGLE_WEB_CLIENT_ID")}\"")

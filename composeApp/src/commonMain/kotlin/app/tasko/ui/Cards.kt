@@ -229,7 +229,7 @@ private fun SwipeSide(store: Store, kind: String, id: String, list: List<String>
 }
 
 @Composable
-private fun TimeChip(text: String, icon: String, done: Boolean, overdue: Boolean) {
+internal fun TimeChip(text: String, icon: String, done: Boolean, overdue: Boolean) {
     val bg = if (overdue) C.RedBg else if (done) C.Bg else C.Chip
     val fg = if (overdue) C.RedText else if (done) C.Muted2 else C.Body2
     val outline = if (overdue) {
@@ -277,7 +277,7 @@ internal fun TaskCheck(task: app.tasko.core.Task, color: Color, popKey: Any?, la
 }
 
 @Composable
-private fun CategoryIcon(icon: String, name: String, color: Color) {
+internal fun CategoryIcon(icon: String, name: String, color: Color) {
     Box(
         Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(color.a(0x1F))
             .semantics { contentDescription = name },
@@ -397,7 +397,7 @@ private fun HabitCardBody(store: Store, row: LRow.HabitRow, mod: Modifier, accen
 }
 
 @Composable
-private fun StreakBadge(streak: Int, record: Boolean) {
+internal fun StreakBadge(streak: Int, record: Boolean) {
     val tint = if (record) C.Gold else if (streak > 0) C.Flame else C.Muted
     val label = "Streak: $streak" + if (record) ", personal best" else ""
     Row(

@@ -1,5 +1,12 @@
 package app.tasko
 
+import app.tasko.ui.quickAddGestures
+import app.tasko.ui.QuickCats
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -139,7 +146,8 @@ private fun MainApp(store: Store, accent: Color) {
                 else -> TodayScreen(store, accent)
             }
         }
-        Fab(store, accent, Modifier.align(Alignment.BottomEnd))
+        Box(Modifier.fillMaxSize().zIndex(14f)) { QuickCats(store, accent) }
+        Fab(store, accent, Modifier.align(Alignment.BottomEnd).zIndex(14.5f))
         Box(Modifier.fillMaxSize().zIndex(15f)) { DetailLayer(store, accent) }
         Box(Modifier.fillMaxSize().zIndex(16f)) { SheetLayer(store, accent) }
     }
@@ -149,16 +157,20 @@ private fun MainApp(store: Store, accent: Color) {
 private fun Fab(store: Store, accent: Color, modifier: Modifier) {
     val snackOn = store.snack != null
     val y by animateFloatAsState(if (snackOn && store.nav != "me") -64f else 0f, M.bouncy(), label = "fabY")
-    val rot by animateFloatAsState(if (store.sheetOpen) 45f else 0f, M.bouncy(), label = "fabR")
+    val rot by animateFloatAsState(if (store.sheetOpen || store.quickOpen) 45f else 0f, M.bouncy(), label = "fabR")
+    val pressScale by animateFloatAsState(if (store.fabPressed && !store.quickOpen) 0.9f else if (store.quickOpen) 1.06f else 1f, M.bouncy(), label = "fabP")
     val sc by animateFloatAsState(if (store.nav == "me") 0f else 1f, M.bouncy(), label = "fabS")
     val cats = store.nav == "cats"
     Box(
         modifier.navigationBarsPadding().padding(end = 18.dp, bottom = 24.dp)
-            .graphicsLayer { translationY = y * density; rotationZ = rot; scaleX = sc; scaleY = sc }
+            .graphicsLayer { translationY = y * density; rotationZ = rot; scaleX = sc * pressScale; scaleY = sc * pressScale }
             .size(58.dp)
-            .press(enabled = sc > 0.5f, label = if (cats) "New category" else "Add task or habit") {
-                if (store.sheetOpen) store.closeSheet() else store.openSheet(if (cats) "cat" else "add")
+            .onGloballyPositioned { store.fabCoords = it }
+            .quickAddGestures(store, enabled = sc > 0.5f && !cats) {
+                if (store.sheetOpen) store.closeSheet() else store.openSheet("add")
             }
+            .then(if (cats) Modifier.press(enabled = sc > 0.5f, label = "New category") { if (store.sheetOpen) store.closeSheet() else store.openSheet("cat") } else Modifier)
+            .semantics { if (!cats) { contentDescription = "Add task or habit"; role = androidx.compose.ui.semantics.Role.Button; onClick { if (store.sheetOpen) store.closeSheet() else store.openSheet("add"); true } } }
             .shadow(14.dp, RoundedCornerShape(19.dp), ambientColor = Color(0x8C282878), spotColor = Color(0x8C282878))
             .clip(RoundedCornerShape(19.dp)).background(accent),
         contentAlignment = Alignment.Center,

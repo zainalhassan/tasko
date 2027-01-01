@@ -109,12 +109,38 @@ fun withoutUnusedPresets(d: AppData): List<Cat> {
 /** The kinds of haptic feedback Tasko uses, from lightest to strongest. */
 enum class Buzz { Tick, Fine, On, Off, Confirm, Reject }
 
+/** Keeps the profile photo (a small square JPEG) on the device. */
+interface PhotoStore {
+    fun load(): ByteArray?
+    fun save(bytes: ByteArray?)
+}
+
 class Store(
     private val storage: Storage,
     private val scope: CoroutineScope,
     cloudConfig: CloudConfig? = null,
     private val google: GoogleAuth? = null,
+    private val photos: PhotoStore? = null,
 ) {
+    /** The profile photo, or null to show the initial instead. */
+    var avatar by mutableStateOf(photos?.load()?.let { app.tasko.decodeImage(it) })
+        private set
+
+    fun setPhoto(bytes: ByteArray) {
+        val img = app.tasko.decodeImage(bytes) ?: run { snack("Couldn\u2019t use that picture"); return }
+        photos?.save(bytes)
+        avatar = img
+        buzz(Buzz.Confirm)
+    }
+
+    fun removePhoto() {
+        val before = photos?.load() ?: return
+        photos.save(null)
+        avatar = null
+        buzz(Buzz.Reject)
+        snack("Photo removed") { setPhoto(before); snack = null }
+    }
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     var data by mutableStateOf(load())
@@ -146,6 +172,24 @@ class Store(
     var sel by mutableStateOf(today)
     var anchor by mutableStateOf(today)
     var expanded by mutableStateOf(false)
+    // ---------- quick add (hold the add button) ----------
+    var fabPressed by mutableStateOf(false)
+    var quickOpen by mutableStateOf(false)
+    var quickHover by mutableStateOf<String?>(null)
+    /** Where each category pill sits on screen, for finding the one under the finger. */
+    val quickRects = mutableMapOf<String, androidx.compose.ui.geometry.Rect>()
+    /** The add button's layout, to turn finger positions (which rotate with it) into screen positions. */
+    var fabCoords: androidx.compose.ui.layout.LayoutCoordinates? = null
+
+    /** Opens the add sheet with [catId] already picked. */
+    fun quickAdd(catId: String) {
+        openSheet("add")
+        setManual(listOf("cat")) { it.copy(cat = catId) }
+        buzz(Buzz.Confirm)
+    }
+
+    /** True while the week strip is being dragged or is animating between week and month. */
+    var stripMoving by mutableStateOf(false)
     var listMove by mutableStateOf(0)
     var listFlip by mutableStateOf(0)
 

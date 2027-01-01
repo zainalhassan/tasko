@@ -93,11 +93,11 @@ fun DetailLayer(store: Store, accent: Color) {
         if (store.detailOpen) {
             kotlinx.coroutines.coroutineScope {
                 launch { prog.animateTo(1f, M.smooth()) }
-                launch { kotlinx.coroutines.delay(150); content.animateTo(1f, tween(260)) }
+                launch { kotlinx.coroutines.delay(70); content.animateTo(1f, tween(240)) }
             }
         } else {
             kotlinx.coroutines.coroutineScope {
-                launch { content.animateTo(0f, tween(200)) }
+                launch { content.animateTo(0f, tween(220)) }
                 launch { prog.animateTo(0f, M.smooth()) }
             }
         }
@@ -113,8 +113,11 @@ fun DetailLayer(store: Store, accent: Color) {
         val w = lerp(with(dens) { r.width.toDp() }.value, W.value, p).dp
         val h = lerp(with(dens) { r.height.toDp() }.value, H.value, p).dp
         val radius = lerp(16f, 0f, p).dp
+        // Near the card's own size, fade the morph so it blends with the real card underneath
+        // instead of showing an empty white box.
+        val blend = (p / 0.5f).coerceIn(0f, 1f)
         Box(
-            Modifier.offset(x, y).requiredSize(w, h)
+            Modifier.offset(x, y).requiredSize(w, h).graphicsLayer { alpha = blend }
                 .shadow(24.dp, RoundedCornerShape(radius), ambientColor = Color(0x73141428), spotColor = Color(0x73141428))
                 .clip(RoundedCornerShape(radius))
                 .background(lerp(C.White, C.Bg, p)),

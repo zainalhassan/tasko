@@ -221,3 +221,29 @@ fun Gap(h: Dp) = Box(Modifier.height(h).width(1.dp))
 @Composable
 fun Col(modifier: Modifier = Modifier, gap: Dp = 0.dp, content: @Composable () -> Unit) =
     Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) { content() }
+
+/** The profile picture, or the first letter of the name on the accent colour. */
+@androidx.compose.runtime.Composable
+fun Avatar(store: app.tasko.core.Store, size: androidx.compose.ui.unit.Dp, textSize: Float, accent: Color, modifier: Modifier = Modifier, name: String = store.data.name) {
+    val img = store.avatar
+    Box(modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(accent), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        if (img != null) androidx.compose.foundation.Image(
+            img, contentDescription = "Profile photo", modifier = Modifier.matchParentSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        ) else T(name.trim().ifEmpty { "T" }.take(1).uppercase(), ts(textSize, 800, C.OnColor))
+    }
+}
+
+/** An avatar that opens the photo picker, with a small camera badge. */
+@androidx.compose.runtime.Composable
+fun PhotoAvatar(store: app.tasko.core.Store, size: androidx.compose.ui.unit.Dp, textSize: Float, accent: Color, name: String = store.data.name) {
+    val pick = app.tasko.rememberPhotoPicker { store.setPhoto(it) }
+    Box(Modifier.size(size).press(label = if (store.avatar == null) "Add profile photo" else "Change profile photo") { pick() }) {
+        Avatar(store, size, textSize, accent, name = name)
+        Box(
+            Modifier.align(androidx.compose.ui.Alignment.BottomEnd).size(size * 0.38f).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(C.White).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape).background(C.Ink),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) { Ic(P.cat("camera"), size * 0.2f, C.White, stroke = 2.4f) }
+    }
+}

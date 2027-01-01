@@ -67,6 +67,8 @@ import app.tasko.core.MONTHS
 import app.tasko.core.Row as LRow
 import app.tasko.core.Buzz
 import app.tasko.core.Store
+import app.tasko.core.addDays
+import app.tasko.core.shortDay
 import app.tasko.core.dayDiff
 import app.tasko.core.nowHour
 
@@ -140,7 +142,7 @@ fun TodayScreen(store: Store, accent: Color) {
             val id = (row as? LRow.TaskRow)?.task?.id ?: (row as? LRow.HabitRow)?.habit?.id
             val mod = Modifier.animateItem(
                 fadeInSpec = if (doneIdx >= 0) tween(300, delayMillis = 60 + doneIdx * 35) else null,
-                placementSpec = if (custom || (id != null && store.noPlace[id] == true)) null else spring(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = IntOffset(1, 1)),
+                placementSpec = if (custom || store.stripMoving || (id != null && store.noPlace[id] == true)) null else spring(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = IntOffset(1, 1)),
                 fadeOutSpec = if (doneIdx >= 0) tween(200, delayMillis = (n - 1 - doneIdx) * 25) else null,
             )
             val added = remember { Animatable(1f) }
@@ -213,18 +215,32 @@ private fun LazyItemScope.ListRow(store: Store, row: LRow, accent: Color) {
 private fun Header(store: Store, accent: Color) {
     val T = store.today
     val sel = store.sel
-    val diff = dayDiff(sel, T)
-    val h = nowHour()
-    val greet = if (h < 12) "Good morning" else if (h < 18) "Good afternoon" else "Good evening"
     val name = store.data.name.trim()
-    val title = if (diff == 0) "$greet, ${name.ifEmpty { "there" }}" else if (diff == 1) "Tomorrow" else if (diff == -1) "Yesterday"
-    else DAYS[sel.dayOfWeek.ordinal.let { (it + 1) % 7 }] + " " + sel.dayOfMonth + " " + MONTHS[sel.monthNumber - 1].take(3)
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.Top) {
-        T(title, ts(26f, 800, lineHeight = 32f, letterSpacing = -0.02f), Modifier.weight(1f).padding(top = 6.dp, end = 12.dp))
-        Box(
-            Modifier.size(44.dp).press(label = "Settings") { store.setNav("me") }.clip(CircleShape).background(accent),
-            contentAlignment = Alignment.Center,
-        ) { T((name.ifEmpty { "T" }).take(1).uppercase(), ts(17f, 800, C.OnColor)) }
+        if (store.data.showStrip) {
+            val hour = nowHour()
+            val greeting = if (hour < 12) "Good morning" else if (hour < 18) "Good afternoon" else "Good evening"
+            val title = when (dayDiff(sel, T)) {
+                0 -> "$greeting, ${name.ifEmpty { "there" }}"
+                1 -> "Tomorrow"
+                -1 -> "Yesterday"
+                else -> DAYS[(sel.dayOfWeek.ordinal + 1) % 7] + " " + sel.dayOfMonth + " " + MONTHS[sel.monthNumber - 1].take(3)
+            }
+            T(title, ts(26f, 800, lineHeight = 32f, letterSpacing = -0.02f), Modifier.weight(1f).padding(top = 6.dp, end = 12.dp))
+        } else {
+            Row(Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBox(P.BACK, bg = Color.Transparent, label = "Previous day") { store.pick(sel.addDays(-1)) }
+                Box(
+                    Modifier.weight(1f).height(44.dp).press(label = "Go to today") { store.pick(store.today) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val date = shortDay(sel) + if (sel.year == T.year) "" else " ${sel.year}"
+                    T(date, ts(19f, 800, lineHeight = 24f), maxLines = 1)
+                }
+                IconBox(P.NEXT, bg = Color.Transparent, label = "Next day") { store.pick(sel.addDays(1)) }
+            }
+        }
+        Avatar(store, 44.dp, 17f, accent, Modifier.press(label = "Settings") { store.setNav("me") })
     }
 }
 

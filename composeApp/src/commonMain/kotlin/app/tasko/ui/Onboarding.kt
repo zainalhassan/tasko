@@ -76,32 +76,32 @@ private fun Floating(rot: Float, periodMs: Int, delayMs: Int, modifier: Modifier
 @Composable
 private fun Hero(store: Store, accent: Color) {
     Box(Modifier.fillMaxWidth().height(300.dp)) {
+        // These mirror the real Today cards (same check, category icon, chips and badge).
         Floating(-6f, 6000, 0, Modifier.offset(8.dp, 36.dp)) {
-            Row(
-                Modifier.width(250.dp).height(60.dp).shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = HeroShadow, spotColor = HeroShadow).background(C.White, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(C.Green2), contentAlignment = Alignment.Center) { Ic(P.CHECK, 14.dp, C.OnColor, stroke = 3.2f) }
-                Column {
-                    T("Dentist check-up", ts(14f, 700, C.Muted2, decoration = TextDecoration.LineThrough))
-                    T("14:00 · Health", ts(11.5f, 600, C.Muted))
-                }
+            HeroCard(300.dp) {
+                val green = hex("#2F9E67")
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { CheckCircle(true, green, 22.dp, 2.dp, 14.dp, null, animate = false) }
+                T("Dentist", ts(15f, 650, C.Muted2, lineHeight = 20f, decoration = TextDecoration.LineThrough), Modifier.weight(1f), maxLines = 1)
+                CategoryIcon("heart", "Health", green)
+                TimeChip("14:00", P.CLOCK, done = true, overdue = false)
             }
         }
         Floating(5f, 7000, 2000, Modifier.align(Alignment.TopEnd).offset(0.dp, 128.dp)) {
-            Row(
-                Modifier.width(236.dp).height(64.dp).shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = HeroShadow, spotColor = HeroShadow).background(C.White, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            HeroCard(296.dp) {
                 val purple = hex("#7C5CDB")
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Ring(0.7f, purple, purple.a(0x26), 40.dp, 3.5.dp, animate = false)
-                    Ic(P.cat("book"), 18.dp, purple)
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    StepRing(4, purple, 34.dp, 3.dp, animate = false) { it < 3 }
+                    CheckCircle(false, purple, 22.dp, 2.dp, 14.dp, null, animate = false)
                 }
-                Column {
-                    T("Read 20 pages", ts(14f, 700))
-                    T("14 of 20 · 5 day streak", ts(11.5f, 600, C.Muted))
+                Column(Modifier.weight(1f)) {
+                    T("Read 20 pages", ts(15f, 650, lineHeight = 20f), maxLines = 1)
+                    Row(Modifier.padding(top = 2.dp)) {
+                        T("3", ts(12f, 800, lineHeight = 16f))
+                        T("/4 today", ts(12f, 600, C.Muted, lineHeight = 16f), maxLines = 1)
+                    }
                 }
+                StreakBadge(5, record = true)
+                CategoryIcon("book", "Reading", purple)
             }
         }
         Floating(-2f, 8000, 4000, Modifier.offset(22.dp, 232.dp)) {
@@ -119,6 +119,18 @@ private fun Hero(store: Store, accent: Color) {
             }
         }
     }
+}
+
+/** A card shaped like the ones on Today: 60dp tall, 16dp corners, a soft shadow. */
+@Composable
+private fun HeroCard(width: Dp, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(
+        Modifier.width(width).height(60.dp).shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = HeroShadow, spotColor = HeroShadow)
+            .background(C.White, RoundedCornerShape(16.dp)).padding(start = 4.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
 }
 
 @Composable
@@ -269,7 +281,8 @@ fun NameStep(store: Store, accent: Color) {
                 T(if (acc.provider == "google") "Signed in with Google" else "Signed in as ${acc.email}", ts(13f, 650, C.Body3), maxLines = 1)
             }
         }
-        Heading("What should we call you?", "This is how Tasko greets you each day.")
+        Heading("What should we call you?", "This is how Tasko greets you each day. Tap the circle to add a photo.")
+        Box(Modifier.padding(top = 20.dp)) { PhotoAvatar(store, 72.dp, 28f, accent, name = store.nameInput) }
         Field("Name", store.nameInput, "Your first name", if (name.isNotEmpty()) accent else C.Border, 24f, { store.nameInput = it },
             keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next), onDone = { if (name.isNotEmpty()) store.step = 3 }, focus = fr)
         Box(Modifier.weight(1f))

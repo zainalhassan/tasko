@@ -73,10 +73,13 @@ fun SettingsScreen(store: Store, accent: Color) {
             T("Settings", ts(24f, 800, lineHeight = 30f, letterSpacing = -0.02f))
         }
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).fillMaxWidth().card().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) { T(name.ifEmpty { "T" }.take(1).uppercase(), ts(23f, 800, C.OnColor)) }
-            Column {
+            PhotoAvatar(store, 56.dp, 23f, accent)
+            Column(Modifier.weight(1f)) {
                 T(name.ifEmpty { "You" }, ts(19f, 800, lineHeight = 24f, letterSpacing = -0.01f))
                 T("@" + d.uname.ifEmpty { "username" }, ts(14f, 650, C.Muted))
+                if (store.avatar != null) Box(Modifier.padding(top = 2.dp).offset(x = (-6).dp).height(32.dp).press { store.removePhoto() }.padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
+                    T("Remove photo", ts(13f, 750, C.RedText))
+                }
             }
         }
         AccountCard(store, accent)

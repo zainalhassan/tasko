@@ -19,3 +19,13 @@ expect fun UpdateSetting()
 
 @Composable
 expect fun ReminderSetting()
+
+/**
+ * Opens the system photo picker. The chosen picture arrives already cropped to a square and
+ * shrunk to avatar size, as JPEG bytes. Nothing is called if the user backs out.
+ */
+@Composable
+expect fun rememberPhotoPicker(onPicked: (ByteArray) -> Unit): () -> Unit
+
+/** Turns stored image bytes back into a picture, or null if they can't be read. */
+expect fun decodeImage(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap?

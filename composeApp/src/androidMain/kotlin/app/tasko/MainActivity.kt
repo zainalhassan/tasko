@@ -23,6 +23,17 @@ class FileStorage(private val file: File, private val onSaved: () -> Unit) : Sto
     }
 }
 
+/** The profile photo, kept as avatar.jpg next to the app data. */
+class FilePhotoStore(private val file: File) : app.tasko.core.PhotoStore {
+    override fun load(): ByteArray? = if (file.exists()) file.readBytes() else null
+    override fun save(bytes: ByteArray?) {
+        if (bytes == null) { file.delete(); return }
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(file)) { file.writeBytes(bytes); tmp.delete() }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     // Notification actions must see unsaved edits and update the same state as Compose.
     companion object {
@@ -43,6 +54,7 @@ class MainActivity : ComponentActivity() {
             lifecycleScope,
             CloudConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY),
             AndroidGoogleAuth(this, BuildConfig.GOOGLE_WEB_CLIENT_ID),
+            FilePhotoStore(File(filesDir, "avatar.jpg")),
         )
         currentStore = store
         store.onExit = { moveTaskToBack(true) }
