@@ -124,6 +124,7 @@ fun WeekStrip(store: Store, accent: Color) {
                         if (axis == 2) {
                             val vy = v.y / density / 1000f
                             val target = if (vy > 0.35f) 1f else if (vy < -0.35f) 0f else if (p.value > 0.5f) 1f else 0f
+                            if ((target == 1f) != store.expanded) store.buzz(app.tasko.core.Buzz.Tick)
                             store.expanded = target == 1f
                             scope.launch { p.animateTo(target, M.smooth()) }
                         } else {
@@ -151,6 +152,7 @@ fun WeekStrip(store: Store, accent: Color) {
                 Box(
                     Modifier.size(40.dp).tap {
                         val open = !store.expanded
+                        store.buzz(app.tasko.core.Buzz.Tick)
                         store.expanded = open
                         scope.launch { p.animateTo(if (open) 1f else 0f, M.smooth()) }
                     }.clip(RoundedCornerShape(12.dp)).background(C.Chip).semantics { contentDescription = if (store.expanded) "Show week" else "Show month" },

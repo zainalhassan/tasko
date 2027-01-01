@@ -262,8 +262,9 @@ private fun TaskCardBody(store: Store, row: LRow.TaskRow, mod: Modifier, accent:
             Column(Modifier.weight(1f)) {
                 val tc by animateColorAsState(if (done) C.Muted2 else C.Ink, if (live) tween(250) else snap(), label = "tc")
                 T(t.title, ts(15f, 650, tc, lineHeight = 20f, decoration = if (done) TextDecoration.LineThrough else null), maxLines = 1)
-                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                val hasMeta = c.id.isNotEmpty() || (t.prio != null && !done) || t.loc != null || t.subs.isNotEmpty()
+                if (hasMeta) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (c.id.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
                         T(c.name, ts(12f, 600, C.Muted, lineHeight = 16f), maxLines = 1)
                     }

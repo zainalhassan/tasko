@@ -171,7 +171,9 @@ private fun AccountCard(store: Store, accent: Color) {
 
 private fun catCount(store: Store): String {
     val cats = store.data.cats
-    return "${cats.count { it.parent == null }} categories · ${cats.count { it.parent != null }} subcategories"
+    val top = cats.count { it.parent == null }
+    val sub = cats.count { it.parent != null }
+    return "$top " + (if (top == 1) "category" else "categories") + " · $sub " + (if (sub == 1) "subcategory" else "subcategories")
 }
 
 @Composable
@@ -200,6 +202,10 @@ fun CategoriesScreen(store: Store, accent: Color) {
             }
         }
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (d.cats.isEmpty()) Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                T("No categories yet", ts(16f, 750))
+                T("Group your tasks and habits with a colour and icon. Tap New to make one.", ts(13.5f, 550, C.Muted, lineHeight = 20f).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), Modifier.padding(top = 4.dp))
+            }
             d.cats.filter { it.parent == null }.forEach { c ->
                 val subs = d.cats.filter { it.parent == c.id }
                 val isOpen = store.openCats[c.id] == true && subs.isNotEmpty()

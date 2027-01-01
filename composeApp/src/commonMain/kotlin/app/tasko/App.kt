@@ -60,12 +60,27 @@ import kotlinx.coroutines.delay
 @Composable
 fun App(store: Store) {
     app.tasko.ui.TaskoFont = taskoFontFamily()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    androidx.compose.runtime.SideEffect {
+        store.buzz = { b ->
+            haptic.performHapticFeedback(
+                when (b) {
+                    app.tasko.core.Buzz.Tick -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick
+                    app.tasko.core.Buzz.Fine -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick
+                    app.tasko.core.Buzz.On -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn
+                    app.tasko.core.Buzz.Off -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff
+                    app.tasko.core.Buzz.Confirm -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm
+                    app.tasko.core.Buzz.Reject -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject
+                },
+            )
+        }
+    }
     val accent = C.Accent
     LaunchedEffect(Unit) { while (true) { delay(20_000); store.tick() } }
 
     BackHandler(true) {
         when {
-            store.sheetOpen -> if (store.picker != null) store.pickBack() else store.closeSheet()
+            store.sheetOpen -> if (store.picker != null) store.pickBack() else if (store.catReturn) store.backFromCat() else store.closeSheet()
             store.detail != null && store.detailOpen -> store.closeDetail()
             store.sortMenu -> store.sortMenu = false
             store.step in 1..3 -> obBack(store)

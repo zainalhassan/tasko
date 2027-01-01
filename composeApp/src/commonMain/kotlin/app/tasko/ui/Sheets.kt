@@ -225,6 +225,14 @@ private fun AddView(store: Store, accent: Color) {
         // category
         FieldLabel("Category", top = 14.dp)
         Row(Modifier.bleed(20.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val noneSel = store.data.cats.none { it.id == e.cat }
+            val nBg by animateColorAsState(if (noneSel) C.Ink else C.White, tween(200), label = "nb")
+            val nFg by animateColorAsState(if (noneSel) C.White else C.Ink, tween(200), label = "nf")
+            Box(
+                Modifier.height(40.dp).press(role = Role.RadioButton) { store.setManual(listOf("cat")) { it.copy(cat = "") } }.clip(RoundedCornerShape(12.dp)).background(nBg)
+                    .border(1.5.dp, if (noneSel) C.Ink else C.Border2, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { T("None", ts(13.5f, 700, nFg)) }
             store.data.cats.forEach { c ->
                 val sel = e.cat == c.id
                 val col = hex(c.color)
@@ -239,6 +247,14 @@ private fun AddView(store: Store, accent: Color) {
                     Ic(P.cat(c.icon), 18.dp, col)
                     T(c.name, ts(13.5f, 700), maxLines = 1)
                 }
+            }
+            Row(
+                Modifier.height(40.dp).press(label = "New category") { store.newCatFromAdd() }.clip(RoundedCornerShape(12.dp)).background(accent.a(0x1F)).padding(start = 9.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Ic(P.PLUS, 18.dp, accent, stroke = 2.6f)
+                T("New", ts(13.5f, 800, accent))
             }
         }
         if (isTask) PrioritySlider(store, e.prio) else {
@@ -454,10 +470,16 @@ private fun Wheel(n: Int, sel: Int, fmt: (Int) -> String, label: String, onPick:
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val half = with(density) { 20.dp.toPx() }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(state) {
+        var first = true
         snapshotFlow { state.firstVisibleItemIndex + if (state.firstVisibleItemScrollOffset > half) 1 else 0 }
             .distinctUntilChanged()
-            .collect { onPick(it.coerceIn(0, n - 1)) }
+            .collect {
+                if (!first) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
+                first = false
+                onPick(it.coerceIn(0, n - 1))
+            }
     }
     LazyColumn(
         Modifier.width(76.dp).height(180.dp).semantics { contentDescription = label },
@@ -523,6 +545,10 @@ private fun CatSheet(store: Store, accent: Color) {
     val c = store.catDraft
     val col = hex(c.color)
     SheetBody({ PrimaryButton("Create category", accent, enabled = c.name.isNotBlank()) { store.saveCat() } }) {
+        if (store.catReturn) Row(Modifier.padding(bottom = 6.dp).offset(x = (-10).dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconBox(P.BACK, 44.dp, Color.Transparent, label = "Back") { store.backFromCat() }
+            T("New category", ts(19f, 800))
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             val tint by animateColorAsState(col.a(0x1F), tween(250), label = "ct")
             Box(Modifier.size(56.dp).clip(RoundedCornerShape(17.dp)).background(tint), contentAlignment = Alignment.Center) {

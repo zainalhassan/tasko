@@ -25,7 +25,7 @@ interface Storage {
 data class Draft(
     val type: String = "task",
     val title: String = "",
-    val cat: String = "health",
+    val cat: String = "",
     /** 0 today, 1 tomorrow, 2 next week, 3 a picked [date]. */
     val whenIdx: Int = 0,
     val date: String? = null,
@@ -92,6 +92,19 @@ interface GoogleAuth {
     suspend fun idToken(rawNonce: String): String?
 }
 
+/** The categories to keep after dropping untouched, unused 3.0.0 presets. */
+fun withoutUnusedPresets(d: AppData): List<Cat> {
+    val used = (d.tasks.map { it.cat } + d.habits.map { it.cat }).toSet()
+    val keep = d.cats.filter { c -> c !in OLD_PRESET_CATS || c.id in used || d.cats.any { it.parent == c.id && it.id in used } }
+        .map { it.id }.toMutableSet()
+    // A kept subcategory keeps its parent; a kept custom category keeps a preset parent too.
+    d.cats.filter { it.id in keep && it.parent != null }.forEach { keep += it.parent!! }
+    return d.cats.filter { it.id in keep }
+}
+
+/** The kinds of haptic feedback Tasko uses, from lightest to strongest. */
+enum class Buzz { Tick, Fine, On, Off, Confirm, Reject }
+
 class Store(
     private val storage: Storage,
     private val scope: CoroutineScope,
@@ -149,7 +162,7 @@ class Store(
     var customIds: List<String> = emptyList()
 
     // categories
-    val openCats = mutableStateMapOf("health" to true)
+    val openCats = mutableStateMapOf<String, Boolean>()
     var newCat by mutableStateOf<String?>(null)
 
     // detail
@@ -229,7 +242,10 @@ class Store(
 
     // ---------- lookups ----------
 
-    fun cat(id: String): Cat = data.cats.firstOrNull { it.id == id } ?: data.cats.first()
+    /** Plays a haptic. The app screen wires this to the phone's vibration motor. */
+    var buzz: (Buzz) -> Unit = {}
+
+    fun cat(id: String): Cat = data.cats.firstOrNull { it.id == id } ?: NO_CAT
     fun task(id: String) = data.tasks.firstOrNull { it.id == id }
     fun habit(id: String) = data.habits.firstOrNull { it.id == id }
 
@@ -332,8 +348,9 @@ class Store(
     fun toggleTask(id: String, quiet: Boolean = false) {
         val t = task(id) ?: return
         active = id
-        if (t.wont) { setTask(id) { it.copy(wont = false) }; flash(id); return }
+        if (t.wont) { buzz(Buzz.Off); setTask(id) { it.copy(wont = false) }; flash(id); return }
         if (!t.done) {
+            buzz(Buzz.Confirm)
             setTask(id) { it.copy(done = true, doneOn = today.key, doneAt = nowMs()) }
             leave(id)
             if (!quiet) snack("Completed \u201c${t.title}\u201d") {
@@ -342,7 +359,7 @@ class Store(
                 snack = null
                 flash(id)
             }
-        } else { setTask(id) { it.copy(done = false) }; flash(id) }
+        } else { buzz(Buzz.Off); setTask(id) { it.copy(done = false) }; flash(id) }
     }
 
     fun checkIn(id: String, quiet: Boolean = false) {
@@ -353,11 +370,13 @@ class Store(
         active = id
         rollFlip++
         if (c >= h.target) {
+            buzz(Buzz.Off)
             update { it.copy(counts = it.counts + (key to c - 1), doneAt = it.doneAt - (h.id + d.key)) }
             flash(id)
             return
         }
         update { it.copy(counts = it.counts + (key to c + 1)) }
+        buzz(if (c + 1 >= h.target) Buzz.Confirm else Buzz.On)
         if (c + 1 >= h.target) {
             update { it.copy(doneAt = it.doneAt + (h.id + d.key to nowMs())) }
             leave(id)
@@ -372,6 +391,7 @@ class Store(
         val c = countOf(h, sel)
         if (c <= 0) return
         if (c >= h.target) { checkIn(id, true); return }
+        buzz(Buzz.Off)
         update { it.copy(counts = it.counts + (pk(h, sel) to c - 1)) }
         active = id
         rollFlip++
@@ -472,6 +492,7 @@ class Store(
 
     fun pick(d: LocalDate) {
         if (d == sel) return
+        buzz(Buzz.Tick)
         listMove = if (d > sel) 1 else -1
         listFlip++
         sel = d
@@ -486,9 +507,9 @@ class Store(
         anchor = today
     }
 
-    fun setTab(t: String) { listMove = 0; listFlip++; update { it.copy(tab = t) } }
-    fun setSort(v: String) { listMove = 0; listFlip++; sortMenu = false; update { it.copy(sort = v) } }
-    fun toggleAny() { listMove = 0; listFlip++; sortMenu = false; update { it.copy(showAny = !it.showAny) } }
+    fun setTab(t: String) { if (t != data.tab) buzz(Buzz.Tick); listMove = 0; listFlip++; update { it.copy(tab = t) } }
+    fun setSort(v: String) { buzz(Buzz.Tick); listMove = 0; listFlip++; sortMenu = false; update { it.copy(sort = v) } }
+    fun toggleAny() { buzz(if (data.showAny) Buzz.Off else Buzz.On); listMove = 0; listFlip++; sortMenu = false; update { it.copy(showAny = !it.showAny) } }
 
     fun saveOrder(ids: List<String>, movedId: String, from: Float) {
         val order = ids + data.order.filter { it !in ids }
@@ -559,6 +580,7 @@ class Store(
     fun archiveFromDetail(h: Habit) = closeDetail { archiveHabit(h, viaFinish = false) }
 
     fun toggleSub(t: Task, i: Int) {
+        buzz(if (task(t.id)?.subs?.getOrNull(i)?.done == true) Buzz.Off else Buzz.On)
         setTask(t.id) { x -> x.copy(subs = x.subs.mapIndexed { j, s -> if (j == i) s.copy(done = !s.done) else s }) }
         subPop = t.id + i
     }
@@ -573,6 +595,7 @@ class Store(
     fun deleteSub(t: Task, i: Int) {
         val cur = task(t.id) ?: return
         val sub = cur.subs.getOrNull(i) ?: return
+        buzz(Buzz.Reject)
         setTask(t.id) { x -> x.copy(subs = x.subs.filterIndexed { j, _ -> j != i }) }
         snack("Deleted \u201c${sub.title}\u201d") {
             setTask(t.id) { x -> x.copy(subs = x.subs.toMutableList().also { it.add(i.coerceAtMost(it.size), sub) }) }
@@ -596,6 +619,7 @@ class Store(
                 else -> k
             }
         }.toSet()
+        buzz(Buzz.Reject)
         update { d -> d.copy(steps = moved, habits = d.habits.map { if (it.id == h.id) it.copy(steps = it.steps.filterIndexed { j, _ -> j != i }) else it }) }
         snack("Deleted \u201c$step\u201d") {
             update { d -> d.copy(steps = beforeSteps, habits = d.habits.map { if (it.id == h.id) it.copy(steps = it.steps.toMutableList().also { l -> l.add(i.coerceAtMost(l.size), step) }) else it }) }
@@ -605,6 +629,7 @@ class Store(
 
     fun toggleStep(h: Habit, i: Int) {
         val k = pk(h, sel) + "#" + i
+        buzz(if (k in data.steps) Buzz.Off else Buzz.On)
         update { it.copy(steps = if (k in it.steps) it.steps - k else it.steps + k) }
         subPop = h.id + i
     }
@@ -619,13 +644,32 @@ class Store(
     // ---------- sheets ----------
 
     fun openSheet(mode: String) {
+        // Every open starts fresh. Resetting here rather than on close keeps the old values
+        // from flashing away while the sheet slides down. The type follows the current tab.
+        if (mode == "add") draft = Draft(type = if (data.tab == "habits") "habit" else "task")
+        if (mode == "cat") catDraft = CatDraft()
+        catReturn = false
         sheetMode = mode
         sheetOpen = true
         snack = null
         picker = null
     }
 
-    fun closeSheet() { sheetOpen = false; picker = null }
+    fun closeSheet() { sheetOpen = false; picker = null; catReturn = false }
+
+    /** True while the category sheet was opened from the add sheet, to go back there after. */
+    var catReturn by mutableStateOf(false)
+
+    fun newCatFromAdd() {
+        catReturn = true
+        catDraft = CatDraft()
+        sheetMode = "cat"
+    }
+
+    fun backFromCat() {
+        catReturn = false
+        sheetMode = "add"
+    }
 
     fun parsed(): Parsed = smartParse(draft.title, draft.keep, data.cats, today, draft.type)
 
@@ -665,6 +709,7 @@ class Store(
     }
 
     fun setPrio(idx: Int) {
+        buzz(Buzz.Fine)
         setManual(listOf("prio")) { it.copy(prio = PRIO_KEYS[idx.coerceIn(0, 3)]) }
         prioFlip++
     }
@@ -710,6 +755,7 @@ class Store(
         if (title.isEmpty() || raw.title.isBlank()) return
         val blank = raw.copy(title = "", subs = emptyList(), subNew = "", keep = emptyList(), prio = null, type = e.type, whenIdx = 0, date = null, time = null)
         val id = "n" + nowMs()
+        buzz(Buzz.Confirm)
         if (e.type == "task") {
             val date = draftDate(e)
             update { it.copy(tasks = it.tasks + Task(id, title, e.cat, date, e.time, e.prio, e.loc, subs = e.subs.map { s -> Sub(s) })) }
@@ -733,10 +779,17 @@ class Store(
         val name = c.name.trim()
         if (name.isEmpty()) return
         val id = "c" + nowMs()
+        buzz(Buzz.Confirm)
         if (c.parent != null) openCats[c.parent] = true
         update { it.copy(cats = it.cats + Cat(id, name, c.color, c.icon, c.parent)) }
-        sheetOpen = false
         catDraft = c.copy(name = "")
+        if (catReturn) {
+            // Back to the task or habit being added, with the new category picked.
+            backFromCat()
+            setManual(listOf("cat")) { it.copy(cat = id) }
+            return
+        }
+        sheetOpen = false
         newCat = c.parent ?: id
         later(350) { snack("Created \u201c$name\u201d") }
     }
@@ -766,6 +819,12 @@ class Store(
                 }
             }
         }
+    }
+
+    init {
+        // Tasko 3.0.0 created preset categories on first run. Remove the ones that were never
+        // changed and hold nothing, so they don't clutter the app. Anything in use stays.
+        if (data.version < 2) update { d -> d.copy(version = 2, cats = withoutUnusedPresets(d)) }
     }
 
     private fun onSignedIn(acc: Account) {
@@ -925,7 +984,10 @@ class Store(
                     null -> "ok" // offline: the format is fine; the server checks again on upload
                 }
             }
-            if (unameInput == v) unameState = result
+            if (unameInput == v) {
+                unameState = result
+                if (result == "free") buzz(Buzz.On) else if (result == "taken") buzz(Buzz.Reject)
+            }
         }
     }
 

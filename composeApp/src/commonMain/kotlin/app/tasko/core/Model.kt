@@ -44,13 +44,13 @@ data class SwipeCfg(val right: List<String> = listOf("done", "postpone"), val le
 /** Everything Tasko keeps on the device. */
 @Serializable
 data class AppData(
-    val version: Int = 1,
+    val version: Int = 2,
     val onboarded: Boolean = false,
     val name: String = "",
     val uname: String = "",
     val auth: String? = null,
     val email: String = "",
-    val cats: List<Cat> = DEFAULT_CATS,
+    val cats: List<Cat> = emptyList(),
     val tasks: List<Task> = emptyList(),
     val habits: List<Habit> = emptyList(),
     /** Check-ins per habit period, keyed by [periodKey]. */
@@ -76,7 +76,11 @@ data class AppData(
     val syncUser: String? = null,
 )
 
-val DEFAULT_CATS = listOf(
+/** Shown for items that have no category. */
+val NO_CAT = Cat("", "No category", "#5B5BD6", "star")
+
+/** The categories Tasko 3.0.0 created on first run. Kept only to tidy them away on update. */
+val OLD_PRESET_CATS = listOf(
     Cat("health", "Health", "#2F9E67", "heart"),
     Cat("gym", "Gym", "#2F9E67", "dumbbell", "health"),
     Cat("nutrition", "Nutrition", "#2F9E67", "droplet", "health"),

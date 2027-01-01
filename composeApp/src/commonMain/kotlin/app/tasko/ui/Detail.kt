@@ -153,6 +153,7 @@ private fun PillButton(icon: String, label: String, onClick: () -> Unit) {
 @Composable
 private fun CatPath(store: Store, catId: String, tintAlpha: Int) {
     val c = store.cat(catId)
+    if (c.id.isEmpty()) return
     val par = c.parent?.let { store.cat(it) }
     val color = hex(c.color)
     Row(
@@ -276,9 +277,8 @@ private fun SwipeCheckRow(done: Boolean, color: Color, onToggle: () -> Unit, onD
                             val go = abs(cur) > widthPx * 0.35f || fling
                             scope.launch {
                                 when {
-                                    go && cur > 0 -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onToggle(); x.animateTo(0f, M.bouncy()) }
+                                    go && cur > 0 -> { onToggle(); x.animateTo(0f, M.bouncy()) }
                                     go && cur < 0 -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         x.animateTo(-widthPx, M.snappy())
                                         collapse.animateTo(0f, M.smooth())
                                         onDelete()
@@ -493,7 +493,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
             listOf(
                 InfoRow(P.GOAL, "Goal", "${h.target}" + (if (h.target == 1) " time " else " times ") + perWord),
                 InfoRow(P.BELL, "Reminders", rem),
-                InfoRow(P.TAG, "Category", if (par != null) par.name + " › " + c.name else c.name),
+                InfoRow(P.TAG, "Category", if (c.id.isEmpty()) "None" else if (par != null) par.name + " › " + c.name else c.name),
                 InfoRow(P.CAL, "Started", "${since.dayOfMonth} " + MONTHS[since.monthNumber - 1].take(3) + " " + since.year),
             ),
         )
