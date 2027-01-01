@@ -1,0 +1,354 @@
+package app.tasko.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.tasko.core.ACTS
+import app.tasko.core.PRIO
+import app.tasko.core.ROW_STEP
+import app.tasko.core.Row as LRow
+import app.tasko.core.SW_FULL
+import app.tasko.core.SW_W
+import app.tasko.core.Store
+import app.tasko.core.SwipeState
+import app.tasko.core.dayDiff
+import app.tasko.core.day
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sign
+
+private val CardShadow = Color(0x10161628)
+
+/** One task or habit row: swipe actions behind, the card on top, optional reorder handle. */
+@Composable
+fun ItemCard(store: Store, row: LRow, accent: Color) {
+    val isTask = row is LRow.TaskRow
+    val id = if (row is LRow.TaskRow) row.task.id else (row as LRow.HabitRow).habit.id
+    val kind = if (isTask) "task" else "habit"
+    val grip = if (row is LRow.TaskRow) row.grip else (row as LRow.HabitRow).grip
+    val dim = if (row is LRow.TaskRow) row.dim else (row as LRow.HabitRow).dim
+    val done = if (row is LRow.TaskRow) row.task.done || row.task.wont else {
+        val h = (row as LRow.HabitRow).habit
+        store.countOf(h, store.sel) >= h.target || store.skipped(h, store.sel)
+    }
+    val density = LocalDensity.current.density
+    val haptic = LocalHapticFeedback.current
+
+    // --- swipe ---
+    val w = store.swipe?.takeIf { it.id == id }
+    val target = w?.x ?: 0f
+    val sx by animateFloatAsState(target, if (w?.drag == true) snap() else M.smooth(), label = "sx")
+    val rev = abs(sx)
+    val full = abs(target) >= SW_FULL
+    val cfg = store.data.swipe
+    val primary = ACTS.getValue(if (target > 0) cfg.right[0] else cfg.left[0])
+    val layerBg by animateColorAsState(if (full) Color(primary.bg) else C.Track, tween(160), label = "layer")
+    val slop = LocalViewConfiguration.current.touchSlop
+
+    // --- reorder ---
+    val dg = store.drag
+    val dragging = dg?.id == id
+    val shiftY = when {
+        dg == null || grip == null || dragging -> 0f
+        dg.from < dg.to && grip > dg.from && grip <= dg.to -> -ROW_STEP
+        dg.to < dg.from && grip >= dg.to && grip < dg.from -> ROW_STEP
+        else -> 0f
+    }
+    val shift by animateFloatAsState(shiftY, if (dg == null) snap() else M.smooth(), label = "shift")
+    val settleY = remember { Animatable(0f) }
+    LaunchedEffect(store.settle) {
+        val s = store.settle
+        if (s != null && s.first == id) { settleY.snapTo(s.second); settleY.animateTo(0f, M.bouncy()) }
+    }
+    val lift by animateFloatAsState(if (dragging) 1.03f else 1f, M.bouncy(), label = "lift")
+    val y = if (dragging) dg!!.dy else shift + settleY.value
+
+    Box(
+        Modifier.fillMaxWidth().height(60.dp).zIndex(if (dragging) 3f else 0f).graphicsLayer { translationY = y * density }
+            .let { if (rev > 0.5f) it.clip(RoundedCornerShape(16.dp)) else it },
+    ) {
+        if (rev > 0.5f) {
+            Row(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(layerBg)) {
+                SwipeSide(store, kind, id, cfg.right, sx > 0, rev, full, 1)
+                Box(Modifier.weight(1f))
+                SwipeSide(store, kind, id, cfg.left.reversed(), sx < 0, rev, full, -1, reversed = true)
+            }
+        }
+        val cardMod = Modifier.fillMaxSize()
+            .graphicsLayer { translationX = sx * density; scaleX = lift; scaleY = lift; alpha = dim }
+            .shadow(if (dragging) 14.dp else 1.dp, RoundedCornerShape(16.dp), ambientColor = if (dragging) Color(0x60141432) else CardShadow, spotColor = if (dragging) Color(0x60141432) else CardShadow)
+            .clip(RoundedCornerShape(16.dp))
+            .background(C.White)
+            .onGloballyPositioned { store.cardRects[row.key] = it.boundsInRoot() }
+            .pointerInput(id, done) {
+                if (done) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val cur = store.swipe
+                    if (cur != null && cur.id != id && cur.x != 0f) store.swipe = cur.copy(x = 0f, drag = false)
+                    val base = if (cur?.id == id) cur.x else 0f
+                    var axis = false
+                    var tx = 0f
+                    var ty = 0f
+                    val vt = VelocityTracker()
+                    vt.addPosition(down.uptimeMillis, down.position)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        val d = ch.positionChange()
+                        tx += d.x; ty += d.y
+                        vt.addPosition(ch.uptimeMillis, ch.position)
+                        if (!axis) {
+                            if (abs(tx) < slop && abs(ty) < slop) continue
+                            if (abs(ty) > abs(tx)) return@awaitEachGesture
+                            axis = true
+                        }
+                        ch.consume()
+                        store.swipe = SwipeState(id, store.clampSwipe(base + tx / density), true)
+                    }
+                    if (!axis) return@awaitEachGesture
+                    store.lastSwipe = app.tasko.core.nowMs()
+                    val x = store.swipe?.x ?: 0f
+                    val dir = sign(x).toInt()
+                    val vx = vt.calculateVelocity().x / density / 1000f
+                    val fling = abs(vx) > 1.3f && sign(vx).toInt() == dir && abs(x) > 130f
+                    when {
+                        abs(x) >= SW_FULL || fling -> {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            store.runAct(kind, id, (if (dir > 0) cfg.right else cfg.left)[0], dir)
+                        }
+                        abs(x) < 56f -> store.swipe = SwipeState(id, 0f, false)
+                        else -> store.swipe = SwipeState(id, dir * SW_W, false)
+                    }
+                }
+            }
+        if (row is LRow.TaskRow) TaskCardBody(store, row, cardMod, accent)
+        else HabitCardBody(store, row as LRow.HabitRow, cardMod, accent)
+    }
+}
+
+@Composable
+private fun SwipeSide(store: Store, kind: String, id: String, list: List<String>, active: Boolean, rev: Float, full: Boolean, dir: Int, reversed: Boolean = false) {
+    Row(Modifier.fillMaxHeight()) {
+        list.forEachIndexed { i, a ->
+            val first = if (reversed) i == list.size - 1 else i == 0
+            val tw = if (!active) 0f else if (full) (if (first) rev else 0f) else rev / 2f
+            val wd by animateDpAsState(tw.dp, if (store.swipe?.drag == true) M.snappy() else M.smooth(), label = "aw")
+            val A = ACTS.getValue(a)
+            Column(
+                Modifier.width(wd).fillMaxHeight().background(Color(A.bg)).tap { store.runAct(kind, id, a, dir) }
+                    .semantics { contentDescription = if (kind == "task") A.task else A.habit },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            ) {
+                if (wd > 24.dp) {
+                    Ic(if (kind == "task") A.taskIcon else A.habitIcon, 20.dp, C.White, stroke = 2.3f)
+                    T(if (kind == "task") A.task else A.habit, ts(11.5f, 800, C.White), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GripHandle(store: Store, id: String, index: Int) {
+    val density = LocalDensity.current.density
+    val haptic = LocalHapticFeedback.current
+    Box(
+        Modifier.width(26.dp).fillMaxHeight().padding(end = 0.dp)
+            .semantics { contentDescription = "Reorder. Drag to move." }
+            .pointerInput(id, index) {
+                detectDragGestures(
+                    onDragStart = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        store.sortMenu = false
+                        store.drag = app.tasko.core.DragState(id, index, index, 0f)
+                    },
+                    onDrag = { ch, amt ->
+                        ch.consume()
+                        val d = store.drag ?: return@detectDragGestures
+                        val dy = d.dy + amt.y / density
+                        val to = (d.from + (dy / ROW_STEP).roundToInt()).coerceIn(0, store.customIds.size - 1)
+                        if (to != d.to) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        store.drag = d.copy(dy = dy, to = to)
+                    },
+                    onDragEnd = { store.dropDrag() },
+                    onDragCancel = { store.dropDrag() },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) { Ic(P.GRIP, 16.dp, C.Grip, fill = true) }
+}
+
+@Composable
+private fun TimeChip(text: String, icon: String, bg: Color, fg: Color) {
+    Row(
+        Modifier.height(28.dp).clip(RoundedCornerShape(9.dp)).background(bg).padding(start = 7.dp, end = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Ic(icon, 13.dp, fg, stroke = 2.3f)
+        T(text, ts(12.5f, 750, fg, lineHeight = 16f, tabular = true), maxLines = 1)
+    }
+}
+
+@Composable
+private fun TaskCardBody(store: Store, row: LRow.TaskRow, mod: Modifier, accent: Color) {
+    val t = row.task
+    val c = store.cat(t.cat)
+    val color = hex(c.color)
+    val wont = t.wont
+    val done = t.done || wont
+    val od = row.overdue && !done
+    val live = store.active == t.id
+    val popKey = if (done && live && store.justAdded != t.id) t.id + t.done + t.wont else null
+    Row(mod.padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (row.grip != null) Box(Modifier.padding(end = 0.dp)) { GripHandle(store, t.id, row.grip) }
+        Box(
+            Modifier.size(44.dp).press(label = if (done) "Mark not done" else "Complete") { store.guard { store.toggleTask(t.id) } },
+            contentAlignment = Alignment.Center,
+        ) { CheckCircle(done, color, 22.dp, 2.dp, 14.dp, popKey, fillColor = if (wont) C.Faint else color, animate = live) }
+        Row(
+            Modifier.weight(1f).fillMaxHeight().tap { store.guard { store.openDetail("task", t.id) } },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                val tc by animateColorAsState(if (done) C.Muted2 else C.Ink, if (live) tween(250) else snap(), label = "tc")
+                T(t.title, ts(15f, 650, tc, lineHeight = 20f, decoration = if (done) TextDecoration.LineThrough else null), maxLines = 1)
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+                        T(c.name, ts(12f, 600, C.Muted, lineHeight = 16f), maxLines = 1)
+                    }
+                    if (t.prio != null && !done) {
+                        val pc = Color(PRIO.getValue(t.prio).color)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Ic(P.FLAG, 12.dp, pc, stroke = 2.6f)
+                            T(PRIO.getValue(t.prio).label, ts(12f, 750, pc, lineHeight = 16f), maxLines = 1)
+                        }
+                    }
+                    if (t.loc != null) Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Ic(P.PIN, 12.dp, C.Muted, stroke = 2.4f)
+                        T(t.loc, ts(12f, 600, C.Muted, lineHeight = 16f), maxLines = 1)
+                    }
+                    if (t.subs.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Ic(P.LIST, 13.dp, C.Muted, stroke = 2.2f)
+                        T("${t.subs.count { it.done }}/${t.subs.size}", ts(12f, 600, C.Muted, lineHeight = 16f), maxLines = 1)
+                    }
+                }
+            }
+            if (t.time != null || od || wont) {
+                val text = when {
+                    wont -> "Won\u2019t do"
+                    od -> if (dayDiff(store.today, day(t.date)) == 1) "Yesterday" else "Overdue"
+                    else -> t.time!!
+                }
+                TimeChip(
+                    text, if (wont) P.XCIRC else P.CLOCK,
+                    if (od) C.RedBg else if (done) C.Bg else C.Chip,
+                    if (od) C.RedText else if (done) C.Muted2 else C.Body2,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HabitCardBody(store: Store, row: LRow.HabitRow, mod: Modifier, accent: Color) {
+    val h = row.habit
+    val c = store.cat(h.cat)
+    val color = hex(c.color)
+    val n = store.countOf(h, store.sel)
+    val skipped = store.skipped(h, store.sel)
+    val done = n >= h.target || skipped
+    val isT = store.sel == store.today
+    val per = when (h.period) { "week" -> "this week"; "month" -> "this month"; else -> if (isT) "today" else "" }
+    val ht = store.habitTime(h, isT)
+    val live = store.active == h.id
+    Row(mod.padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (row.grip != null) GripHandle(store, h.id, row.grip)
+        Row(
+            Modifier.weight(1f).fillMaxHeight().tap { store.guard { store.openDetail("habit", h.id) } },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Ring(n.toFloat() / h.target, color, color.a(0x26), 40.dp, 3.5.dp, animate = live)
+                Ic(P.cat(c.icon), 18.dp, color)
+            }
+            Column(Modifier.weight(1f)) {
+                T(h.title, ts(15f, 650, C.Ink, lineHeight = 20f), maxLines = 1)
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RollText("$n", ts(12f, 800, if (done) C.Green else C.Ink, lineHeight = 16f), animate = live && store.justAdded != h.id)
+                        T("/${h.target}" + if (per.isNotEmpty()) " $per" else "", ts(12f, 600, C.Muted, lineHeight = 16f), maxLines = 1)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Ic(P.FLAME, 13.dp, C.Flame, fill = true)
+                        T("${store.streakOf(h)}", ts(12f, 600, C.Muted, lineHeight = 16f))
+                    }
+                }
+            }
+            if (ht != null || skipped) TimeChip(
+                if (skipped) "Skipped" else ht!!,
+                if (skipped) P.SKIP else if (h.reminders.isNotEmpty()) P.BELL else P.CLOCK,
+                if (done) C.Bg else C.Chip, if (done) C.Muted2 else C.Body2,
+            )
+        }
+        val btnBg by animateColorAsState(if (skipped) C.Track else if (done) color else color.a(0x1F), tween(200), label = "hb")
+        val btnFg by animateColorAsState(if (skipped) C.Body2 else if (done) C.White else color, tween(200), label = "hf")
+        Box(
+            Modifier.size(44.dp).press(label = if (skipped) "Undo skip" else if (done) "Undo check-in" else "Check in") {
+                store.guard { if (skipped) store.unskip(h.id) else store.checkIn(h.id) }
+            }.clip(RoundedCornerShape(14.dp)).background(btnBg),
+            contentAlignment = Alignment.Center,
+        ) { Ic(if (skipped) P.UNDO else if (done) P.CHECK else P.PLUS, 20.dp, btnFg, stroke = 2.6f) }
+    }
+}

@@ -1,0 +1,265 @@
+package app.tasko.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import app.tasko.core.DAYS
+import app.tasko.core.MONTHS
+import app.tasko.core.Row as LRow
+import app.tasko.core.Store
+import app.tasko.core.dayDiff
+import app.tasko.core.nowHour
+
+@Composable
+fun TodayScreen(store: Store, accent: Color) {
+    val built = store.build()
+    val density = LocalDensity.current.density
+    val listP = remember { Animatable(1f) }
+    LaunchedEffect(store.listFlip) {
+        if (store.listFlip > 0) { listP.snapTo(0f); listP.animateTo(1f, M.smooth()) }
+    }
+    val custom = store.data.sort == "custom"
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 104.dp)) {
+        item(key = "header") { Header(store, accent) }
+        if (store.data.showStrip) item(key = "strip") { WeekStrip(store, accent) }
+        item(key = "tabs") { TabsRow(store, built.counts, accent) }
+        items(built.rows, key = { it.key }) { row ->
+            val doneIdx = (row as? LRow.TaskRow)?.doneIdx ?: (row as? LRow.HabitRow)?.doneIdx ?: -1
+            val n = built.rows.count { ((it as? LRow.TaskRow)?.doneIdx ?: (it as? LRow.HabitRow)?.doneIdx ?: -1) >= 0 }
+            val id = (row as? LRow.TaskRow)?.task?.id ?: (row as? LRow.HabitRow)?.habit?.id
+            val mod = Modifier.animateItem(
+                fadeInSpec = if (doneIdx >= 0) tween(300, delayMillis = 60 + doneIdx * 35) else null,
+                placementSpec = if (custom || (id != null && store.noPlace[id] == true)) null else spring(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = IntOffset(1, 1)),
+                fadeOutSpec = if (doneIdx >= 0) tween(200, delayMillis = (n - 1 - doneIdx) * 25) else tween(180),
+            )
+            val added = remember { Animatable(1f) }
+            LaunchedEffect(store.justAdded == id && id != null) {
+                if (id != null && store.justAdded == id) { added.snapTo(0f); added.animateTo(1f, M.smooth()) }
+            }
+            Box(
+                mod.padding(horizontal = 16.dp).graphicsLayer {
+                    val lp = listP.value
+                    val a = added.value
+                    alpha = lp * a
+                    translationX = (1 - lp) * 28f * store.listMove * density
+                    translationY = ((if (store.listMove == 0) (1 - lp) * 8f else 0f) + (1 - a) * 10f) * density
+                    val s = 0.97f + 0.03f * a
+                    scaleX = s; scaleY = s
+                },
+            ) { ListRow(store, row, accent) }
+        }
+    }
+}
+
+@Composable
+private fun LazyItemScope.ListRow(store: Store, row: LRow, accent: Color) {
+    when (row) {
+        is LRow.Header -> Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 8.dp)) {
+            SectionLabel(row.label, "${row.count}", row.color?.let { Color(it) } ?: C.Muted)
+        }
+        is LRow.DoneHeader -> {
+            val rot by animateFloatAsState(if (store.doneOpen) 180f else 0f, M.bouncy(), label = "done")
+            Row(
+                Modifier.fillMaxWidth().tap(role = Role.Button) { store.doneOpen = !store.doneOpen }.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionLabel("Completed", "${row.n}")
+                Box(Modifier.weight(1f))
+                Ic(P.CHEV_DOWN, 18.dp, C.Muted, Modifier.rotate(rot), stroke = 2.4f)
+            }
+        }
+        is LRow.Now -> Row(Modifier.fillMaxWidth().height(16.dp).padding(horizontal = 4.dp).let { it }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            T("NOW ${row.time}", ts(11f, 800, accent, letterSpacing = 0.04f))
+            Box(Modifier.weight(1f).height(2.dp).clip(RoundedCornerShape(1.dp)).background(accent.copy(alpha = 0.45f)))
+        }
+        is LRow.Hidden -> Row(
+            Modifier.padding(bottom = 8.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp))
+                .border(1.5.dp, C.Handle, RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(if (row.n == 1) "1 anytime item hidden" else "${row.n} anytime items hidden", ts(13.5f, 650, C.Muted), Modifier.weight(1f))
+            Box(Modifier.height(36.dp).press { store.toggleAny() }.clip(RoundedCornerShape(10.dp)).background(accent.a(0x1F)).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                T("Show", ts(13f, 800, accent))
+            }
+        }
+        is LRow.Empty -> Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            T(row.title, ts(16f, 750))
+            T(row.text, ts(13.5f, 550, C.Muted, lineHeight = 20f).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), Modifier.padding(top = 4.dp))
+        }
+        is LRow.TaskRow, is LRow.HabitRow -> Box(Modifier.padding(bottom = 8.dp)) { ItemCard(store, row, accent) }
+    }
+    if (row is LRow.Now) Box(Modifier.height(8.dp))
+}
+
+@Composable
+private fun Header(store: Store, accent: Color) {
+    val T = store.today
+    val sel = store.sel
+    val diff = dayDiff(sel, T)
+    val h = nowHour()
+    val greet = if (h < 12) "Good morning" else if (h < 18) "Good afternoon" else "Good evening"
+    val name = store.data.name.trim()
+    val title = if (diff == 0) "$greet, ${name.ifEmpty { "there" }}" else if (diff == 1) "Tomorrow" else if (diff == -1) "Yesterday"
+    else DAYS[sel.dayOfWeek.ordinal.let { (it + 1) % 7 }] + " " + sel.dayOfMonth + " " + MONTHS[sel.monthNumber - 1].take(3)
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.Top) {
+        T(title, ts(26f, 800, lineHeight = 32f, letterSpacing = -0.02f), Modifier.weight(1f).padding(top = 6.dp, end = 12.dp))
+        Box(
+            Modifier.size(44.dp).press(label = "Settings") { store.setNav("me") }.clip(CircleShape).background(accent),
+            contentAlignment = Alignment.Center,
+        ) { T((name.ifEmpty { "T" }).take(1).uppercase(), ts(17f, 800, C.White)) }
+    }
+}
+
+@Composable
+private fun TabsRow(store: Store, counts: Map<String, Int>, accent: Color) {
+    val ids = listOf("all", "tasks", "habits")
+    val labels = listOf("All", "Tasks", "Habits")
+    val idx = ids.indexOf(store.data.tab).coerceAtLeast(0)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BoxWithConstraints(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Track).padding(4.dp)) {
+            val tw = maxWidth / 3
+            val x by animateDpAsState(tw * idx, M.bouncy(), label = "pill")
+            Box(Modifier.offset(x = x).width(tw).height(36.dp).shadow(2.dp, RoundedCornerShape(11.dp)).background(C.White, RoundedCornerShape(11.dp)))
+            Row(Modifier.fillMaxSize()) {
+                ids.forEachIndexed { i, id ->
+                    val col by animateColorAsState(if (i == idx) C.Ink else C.Muted, tween(200), label = "tab")
+                    Row(
+                        Modifier.weight(1f).height(36.dp).tap(role = Role.Tab) { store.setTab(id) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        T(labels[i], ts(14f, 750, col))
+                        T(" ${counts[id] ?: 0}", ts(12f, 700, C.Muted2))
+                    }
+                }
+            }
+        }
+        val anyOn = store.data.showAny
+        val anyBg by animateColorAsState(if (anyOn) C.Track else C.Ink, tween(200), label = "anyBg")
+        val anyFg by animateColorAsState(if (anyOn) C.Ink else C.White, tween(200), label = "anyFg")
+        val slash by animateFloatAsState(if (anyOn) 0f else 1f, M.smooth(), label = "slash")
+        Box(
+            Modifier.size(44.dp).press(label = if (anyOn) "Hide anytime items" else "Show anytime items") { store.toggleAny() }
+                .clip(RoundedCornerShape(14.dp)).background(anyBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Ic(P.CLOCK, 20.dp, anyFg, stroke = 2.2f)
+            Canvas(Modifier.size(20.dp)) {
+                val s = size.width / 24f
+                if (slash > 0.01f) withTransform({ scale(s, s, Offset.Zero) }) {
+                    drawLine(anyFg, Offset(4.5f, 4.5f), Offset(4.5f + 15f * slash, 4.5f + 15f * slash), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                }
+            }
+        }
+        val sortOn = store.data.sort != "time" || store.sortMenu
+        val sBg by animateColorAsState(if (sortOn) C.Ink else C.Track, tween(200), label = "sBg")
+        val sFg by animateColorAsState(if (sortOn) C.White else C.Ink, tween(200), label = "sFg")
+        Box {
+            Box(
+                Modifier.size(44.dp).press(label = "Sort") { store.sortMenu = !store.sortMenu }.clip(RoundedCornerShape(14.dp)).background(sBg),
+                contentAlignment = Alignment.Center,
+            ) { Ic(P.SORT, 20.dp, sFg, stroke = 2.2f) }
+            SortMenu(store, accent)
+        }
+    }
+}
+
+@Composable
+private fun SortMenu(store: Store, accent: Color) {
+    val vis = remember { MutableTransitionState(false) }
+    vis.targetState = store.sortMenu
+    if (!vis.currentState && !vis.targetState) return
+    val density = LocalDensity.current
+    Popup(
+        alignment = Alignment.TopEnd,
+        offset = IntOffset(0, with(density) { 52.dp.roundToPx() }),
+        onDismissRequest = { store.sortMenu = false },
+        properties = PopupProperties(focusable = true),
+    ) {
+        AnimatedVisibility(
+            vis,
+            enter = scaleIn(M.bouncy(), initialScale = 0.6f, transformOrigin = TransformOrigin(1f, 0f)) + fadeIn(tween(160)),
+            exit = scaleOut(tween(160), targetScale = 0.6f, transformOrigin = TransformOrigin(1f, 0f)) + fadeOut(tween(160)),
+        ) {
+            Column(
+                Modifier.width(256.dp).shadow(18.dp, RoundedCornerShape(18.dp), ambientColor = Color(0x52141432), spotColor = Color(0x52141432))
+                    .background(C.White, RoundedCornerShape(18.dp)).padding(6.dp),
+            ) {
+                listOf(
+                    Triple("time", "Time", "Overdue first, then by time") to P.CLOCK,
+                    Triple("prio", "Priority", "High first, then by time. Habits after") to P.FLAG,
+                    Triple("custom", "Custom", "Drag the handles to set your own order") to P.LIST,
+                ).forEach { (o, icon) ->
+                    val sel = store.data.sort == o.first
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (sel) C.Bg else Color.Transparent)
+                            .tap(role = Role.RadioButton) { store.setSort(o.first) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Ic(icon, 20.dp, C.Body2, stroke = 2.2f)
+                        Column(Modifier.weight(1f)) {
+                            T(o.second, ts(14.5f, 750))
+                            T(o.third, ts(12.5f, 600, C.Muted, lineHeight = 17f))
+                        }
+                        Ic(P.CHECK, 18.dp, accent.copy(alpha = if (sel) 1f else 0f), stroke = 2.8f)
+                    }
+                }
+            }
+        }
+    }
+}

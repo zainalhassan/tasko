@@ -1,0 +1,192 @@
+package app.tasko.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Springy press feedback (scale to 0.9) plus click, like the prototype's `.press`. */
+fun Modifier.press(enabled: Boolean = true, role: Role = Role.Button, label: String? = null, onClick: () -> Unit): Modifier = composed {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed && enabled) 0.9f else 1f, M.bouncy(), label = "press")
+    this.graphicsLayer { scaleX = s; scaleY = s }
+        .clickable(src, indication = null, enabled = enabled, onClickLabel = label, role = role, onClick = onClick)
+}
+
+/** Plain click with no ripple. */
+fun Modifier.tap(enabled: Boolean = true, role: Role = Role.Button, onClick: () -> Unit): Modifier = composed {
+    clickable(remember { MutableInteractionSource() }, indication = null, enabled = enabled, role = role, onClick = onClick)
+}
+
+fun Modifier.card(radius: Dp = 18.dp, bg: Color = C.White): Modifier =
+    this.shadow(1.dp, RoundedCornerShape(radius), ambientColor = Color(0x10161628), spotColor = Color(0x10161628))
+        .clip(RoundedCornerShape(radius))
+        .background(bg)
+
+@Composable
+fun T(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    Text(text, modifier, style = style, maxLines = maxLines, overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip, softWrap = maxLines != 1)
+}
+
+@Composable
+fun SectionLabel(text: String, count: String = "", color: Color = C.Muted, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        T(text.uppercase(), Label.copy(color = color))
+        if (count.isNotEmpty()) T(" $count", Label.copy(color = C.Muted2))
+    }
+}
+
+/** Springy on/off switch, 52×32. */
+@Composable
+fun Toggle(on: Boolean, accent: Color = C.Accent) {
+    val track by animateColorAsState(if (on) accent else C.Handle, tween(220), label = "track")
+    val x by androidx.compose.animation.core.animateDpAsState(if (on) 20.dp else 0.dp, M.bouncy(), label = "knob")
+    Box(Modifier.size(52.dp, 32.dp).clip(RoundedCornerShape(16.dp)).background(track)) {
+        Box(Modifier.padding(4.dp).offset(x = x).size(24.dp).shadow(2.dp, CircleShape).background(C.White, CircleShape))
+    }
+}
+
+/** Progress ring drawn from 12 o'clock. */
+@Composable
+fun Ring(progress: Float, color: Color, track: Color, size: Dp, stroke: Dp, modifier: Modifier = Modifier, animate: Boolean = true) {
+    val p by animateFloatAsState(progress.coerceIn(0f, 1f), if (animate) M.bouncy() else tween(0), label = "ring")
+    Canvas(modifier.size(size)) {
+        val sw = stroke.toPx()
+        val d = this.size.width - sw
+        val tl = Offset(sw / 2, sw / 2)
+        drawArc(track, 0f, 360f, false, tl, Size(d, d), style = Stroke(sw))
+        if (p > 0.001f) drawArc(color, -90f, 360f * p, false, tl, Size(d, d), style = Stroke(sw, cap = StrokeCap.Round))
+    }
+}
+
+/** The pop keyframes: 0.55 → 1.18 → 1. Replays whenever [trigger] changes to a non-null value. */
+@Composable
+fun popScale(trigger: Any?, durationMs: Int = 520): Float {
+    val a = remember { Animatable(1f) }
+    LaunchedEffect(trigger) {
+        if (trigger != null) {
+            a.snapTo(0.55f)
+            a.animateTo(1f, keyframes { durationMillis = durationMs; 1.18f at (durationMs * 0.55f).toInt(); 1f at durationMs })
+        }
+    }
+    return a.value
+}
+
+/** Round checkbox used by tasks and subtasks. */
+@Composable
+fun CheckCircle(done: Boolean, color: Color, size: Dp, border: Dp, tick: Dp, popKey: Any?, fillColor: Color = color, animate: Boolean = true) {
+    val bg by animateColorAsState(if (done) fillColor else Color.Transparent, if (animate) tween(160) else tween(0), label = "check")
+    val tickA by animateFloatAsState(if (done) 1f else 0f, if (animate) tween(150) else tween(0), label = "tick")
+    val s = popScale(popKey)
+    Box(
+        Modifier.size(size).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape).background(bg).border(border, color, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Ic(P.CHECK, tick, C.White.copy(alpha = tickA), stroke = if (size > 26.dp) 3.2f else if (size < 21.dp) 3.6f else 3.2f) }
+}
+
+/** A number that rolls in from above when it changes. */
+@Composable
+fun RollText(value: String, style: TextStyle, animate: Boolean = true) {
+    AnimatedContent(
+        targetState = value,
+        transitionSpec = {
+            if (animate) (slideInVertically(M.bouncy()) { -it * 7 / 10 } + fadeIn(tween(200))) togetherWith fadeOut(tween(0))
+            else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+        },
+        label = "roll",
+    ) { T(it, style) }
+}
+
+/** Filled pill button used for primary actions. */
+@Composable
+fun PrimaryButton(text: String, bg: Color, fg: Color = C.White, enabled: Boolean = true, height: Dp = 54.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.fillMaxWidth().height(height).press(enabled) { onClick() }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .clip(RoundedCornerShape(16.dp)).background(bg),
+        contentAlignment = Alignment.Center,
+    ) { T(text, ts(16f, 800, fg)) }
+}
+
+/** Dark-or-grey choice chip (40 tall). */
+@Composable
+fun ChoiceChip(label: String, sel: Boolean, modifier: Modifier = Modifier, height: Dp = 40.dp, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (sel) C.Ink else C.Chip, tween(200), label = "chip")
+    val fg by animateColorAsState(if (sel) C.White else C.Ink, tween(200), label = "chipfg")
+    Box(
+        modifier.height(height).press { onClick() }.clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { T(label, ts(13.5f, 750, fg)) }
+}
+
+@Composable
+fun IconBox(d: String, size: Dp = 44.dp, bg: Color = C.White, fg: Color = C.Ink, iconSize: Dp = 22.dp, stroke: Float = 2.3f, radius: Dp = 14.dp, label: String? = null, onClick: () -> Unit) {
+    Box(
+        Modifier.size(size).press(label = label) { onClick() }.clip(RoundedCornerShape(radius)).background(bg),
+        contentAlignment = Alignment.Center,
+    ) { Ic(d, iconSize, fg, stroke = stroke) }
+}
+
+@Composable
+fun Handle() {
+    Box(Modifier.fillMaxWidth().padding(bottom = 10.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(C.Handle))
+    }
+}
+
+@Composable
+fun RowScope.Spacer1() = Box(Modifier.weight(1f))
+
+@Composable
+fun Gap(h: Dp) = Box(Modifier.height(h).width(1.dp))
+
+@Composable
+fun Col(modifier: Modifier = Modifier, gap: Dp = 0.dp, content: @Composable () -> Unit) =
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(gap)) { content() }

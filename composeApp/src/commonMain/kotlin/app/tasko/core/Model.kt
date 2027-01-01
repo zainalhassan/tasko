@@ -1,0 +1,112 @@
+package app.tasko.core
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Cat(val id: String, val name: String, val color: String, val icon: String, val parent: String? = null)
+
+@Serializable
+data class Sub(val title: String, val done: Boolean = false)
+
+@Serializable
+data class Task(
+    val id: String,
+    val title: String,
+    val cat: String,
+    val date: String,
+    val time: String? = null,
+    val prio: String? = null,
+    val loc: String? = null,
+    val notes: String? = null,
+    val done: Boolean = false,
+    val wont: Boolean = false,
+    val doneOn: String? = null,
+    val doneAt: Long = 0,
+    val subs: List<Sub> = emptyList(),
+)
+
+@Serializable
+data class Habit(
+    val id: String,
+    val title: String,
+    val cat: String,
+    val target: Int = 1,
+    val period: String = "day",
+    val time: String? = null,
+    val reminders: List<String> = emptyList(),
+    val steps: List<String> = emptyList(),
+    val since: String,
+)
+
+@Serializable
+data class SwipeCfg(val right: List<String> = listOf("done", "postpone"), val left: List<String> = listOf("wont", "delete"))
+
+/** Everything Tasko keeps on the device. */
+@Serializable
+data class AppData(
+    val version: Int = 1,
+    val onboarded: Boolean = false,
+    val name: String = "",
+    val uname: String = "",
+    val auth: String? = null,
+    val email: String = "",
+    val cats: List<Cat> = DEFAULT_CATS,
+    val tasks: List<Task> = emptyList(),
+    val habits: List<Habit> = emptyList(),
+    /** Check-ins per habit period, keyed by [periodKey]. */
+    val counts: Map<String, Int> = emptyMap(),
+    /** Periods a habit was skipped (rest days keep the streak). */
+    val skips: Set<String> = emptySet(),
+    /** Ticked habit steps, "periodKey#index". */
+    val steps: Set<String> = emptySet(),
+    /** When a habit was finished on a day, "habitId" + day key. */
+    val doneAt: Map<String, Long> = emptyMap(),
+    val tab: String = "all",
+    val sort: String = "time",
+    val order: List<String> = emptyList(),
+    val showAny: Boolean = true,
+    val swipe: SwipeCfg = SwipeCfg(),
+    val showStrip: Boolean = true,
+    val weekStart: Int = 1,
+    /** Sync: items changed on this phone and not yet uploaded ("t:id", "h:id", "c:id", "m:key", "p"). */
+    val pending: Set<String> = emptySet(),
+    /** Sync: per table, the server time of the newest change already downloaded. */
+    val cursor: Map<String, String> = emptyMap(),
+    /** Sync: the account this phone's data was last synced with. */
+    val syncUser: String? = null,
+)
+
+val DEFAULT_CATS = listOf(
+    Cat("health", "Health", "#2F9E67", "heart"),
+    Cat("gym", "Gym", "#2F9E67", "dumbbell", "health"),
+    Cat("nutrition", "Nutrition", "#2F9E67", "droplet", "health"),
+    Cat("work", "Work", "#2E7CF6", "briefcase"),
+    Cat("admin", "Admin", "#2E7CF6", "send", "work"),
+    Cat("home", "Home", "#E5670F", "home"),
+    Cat("errands", "Errands", "#E5670F", "cart", "home"),
+    Cat("learning", "Learning", "#7C5CDB", "bulb"),
+    Cat("reading", "Reading", "#7C5CDB", "book", "learning"),
+    Cat("mind", "Mind", "#0E948B", "leaf"),
+    Cat("money", "Money", "#B27B0A", "wallet"),
+)
+
+val PALETTE = listOf(
+    "#E5484D" to "Red", "#E5670F" to "Orange", "#B27B0A" to "Gold", "#2F9E67" to "Green",
+    "#0E948B" to "Teal", "#0894B3" to "Cyan", "#2E7CF6" to "Blue", "#5B5BD6" to "Indigo",
+    "#7C5CDB" to "Violet", "#C2409A" to "Pink", "#9A6B4A" to "Brown", "#667085" to "Slate",
+)
+
+class Prio(val label: String, val color: Long, val bg: Long)
+
+val PRIO = mapOf(
+    "high" to Prio("High", 0xFFC9372C, 0xFFFCEBEA),
+    "med" to Prio("Medium", 0xFFB86A00, 0xFFFDF1DE),
+    "low" to Prio("Low", 0xFF2E6FD9, 0xFFE8F0FD),
+)
+val PRIO_KEYS = listOf(null, "low", "med", "high")
+
+class Act(val task: String, val habit: String, val taskIcon: String, val habitIcon: String, val bg: Long)
+
+val ACT_IDS = listOf("done", "postpone", "wont", "delete", "open")
+
+val TAKEN_NAMES = setOf("admin", "tasko", "support", "help")
