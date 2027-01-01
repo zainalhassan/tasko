@@ -1,5 +1,10 @@
 package app.tasko.ui
 
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -129,6 +134,14 @@ fun DetailLayer(store: Store, accent: Color) {
                 if (d.kind == "task") store.task(d.id)?.let { TaskDetail(store, it, accent) }
                 else store.habit(d.id)?.let { HabitDetail(store, it, accent) }
             }
+            // Until the view has opened (and while it closes), swallow touches: otherwise a quick
+            // second tap on the card lands on a subtask that is still invisible and ticks it.
+            val ready = store.detailOpen && p > 0.92f && content.value > 0.6f
+            if (!ready) Box(
+                Modifier.matchParentSize().pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
+                },
+            )
         }
     }
 }
@@ -192,13 +205,27 @@ private fun DetailLabel(text: String, count: String) {
 }
 
 @Composable
-private fun CheckList(store: Store, items: List<Pair<String, Boolean>>, color: Color, popPrefix: String, placeholder: String, onToggle: (Int) -> Unit, onDelete: (Int) -> Unit, onAdd: () -> Unit) {
+private fun CheckList(store: Store, items: List<Pair<String, Boolean>>, color: Color, popPrefix: String, placeholder: String, onToggle: (Int) -> Unit, onDelete: (Int) -> Unit, onRename: (Int, String) -> Unit, onAdd: () -> Unit) {
+    // Which row is being renamed (tap its text); tapping the circle ticks it.
+    var editing by remember(popPrefix) { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth().card()) {
         items.forEachIndexed { i, (title, done) ->
             key(popPrefix, i) {
                 SwipeCheckRow(done, color, { onToggle(i) }, { onDelete(i) }, showLine = i > 0) {
-                    CheckCircle(done, color, 20.dp, 2.dp, 12.dp, if (done && store.subPop == popPrefix + i) popPrefix + i else null)
-                    T(title, ts(14.5f, 650, if (done) C.Muted2 else C.Ink, lineHeight = 20f, decoration = if (done) TextDecoration.LineThrough else null), Modifier.weight(1f).padding(vertical = 14.dp))
+                    Box(
+                        Modifier.offset(x = (-12).dp).size(44.dp).tap(role = Role.Checkbox) { onToggle(i) }
+                            .semantics { contentDescription = if (done) "Mark \u201c$title\u201d not done" else "Complete \u201c$title\u201d" },
+                        contentAlignment = Alignment.Center,
+                    ) { CheckCircle(done, color, 20.dp, 2.dp, 12.dp, if (done && store.subPop == popPrefix + i) popPrefix + i else null) }
+                    Box(Modifier.weight(1f).offset(x = (-24).dp)) {
+                        if (editing == i) RenameField(title, color, Modifier.fillMaxWidth().padding(vertical = 14.dp)) { v ->
+                            editing = null
+                            if (v.isNotBlank() && v.trim() != title) onRename(i, v.trim())
+                        } else T(
+                            title, ts(14.5f, 650, if (done) C.Muted2 else C.Ink, lineHeight = 20f, decoration = if (done) TextDecoration.LineThrough else null),
+                            Modifier.fillMaxWidth().tap { editing = i }.padding(vertical = 14.dp).semantics { contentDescription = "Rename \u201c$title\u201d" },
+                        )
+                    }
                 }
             }
         }
@@ -294,7 +321,6 @@ private fun SwipeCheckRow(done: Boolean, color: Color, onToggle: () -> Unit, onD
                             }
                         }
                     }
-                    .tap(role = Role.Checkbox) { onToggle() }
                     .heightIn(min = 50.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -302,6 +328,24 @@ private fun SwipeCheckRow(done: Boolean, color: Color, onToggle: () -> Unit, onD
             )
         }
     }
+}
+
+/** Renames a checklist item in place. Enter or leaving the field saves; an empty name is ignored. */
+@Composable
+private fun RenameField(initial: String, color: Color, modifier: Modifier, onDone: (String) -> Unit) {
+    var v by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))) }
+    val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
+    fun finish() { if (!finished) { finished = true; onDone(v.text) } }
+    LaunchedEffect(Unit) { fr.requestFocus() }
+    androidx.compose.foundation.text.BasicTextField(
+        v, { v = it },
+        modifier.focusRequester(fr).onFocusChanged { if (focused && !it.isFocused) finish(); focused = it.isFocused },
+        textStyle = ts(14.5f, 650, lineHeight = 20f), cursorBrush = androidx.compose.ui.graphics.SolidColor(color), singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done, capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { finish() }),
+    )
 }
 
 /** "+ Add a subtask" input row: type and press Enter (or Add). */
@@ -326,6 +370,10 @@ fun AddRow(value: String, placeholder: String, color: Color, onChange: (String) 
 
 @Composable
 private fun Footer(content: @Composable () -> Unit) {
+    // While typing (keyboard up), the list already lifts above the keyboard; the footer would
+    // only leave an empty band between them, so it steps aside until the keyboard closes.
+    val imeOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    if (imeOpen) return
     Column(Modifier.fillMaxWidth().background(C.Bg)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp).navigationBarsPadding()) { content() }
@@ -338,8 +386,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.TaskDetail(store: Sto
     val c = store.cat(t.cat)
     val color = hex(c.color)
     val done = t.done
-    val od = !done && t.date < T.toString()
-    val nd = (if (day(t.date) < T) T else day(t.date)).addDays(1)
+    val od = !done && t.date.isNotEmpty() && t.date < T.toString()
+    val nd = (if (t.date.isEmpty() || day(t.date) < T) T else day(t.date)).addDays(1)
     TopBar(store) {
         IconBox(P.EDIT, label = "Edit task") { store.editTask(t) }
         PillButton(P.POSTPONE, if (dayDiff(nd, T) == 1) "Tomorrow" else "Next day") { store.postponeFromDetail(t) }
@@ -360,7 +408,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.TaskDetail(store: Sto
         Box(Modifier.height(20.dp))
         InfoCard(
             listOf(
-                InfoRow(P.CAL, "Date", if (od) "Overdue · " + relTail(t.date, T) else relDay(t.date, T), if (od) C.RedText else C.Ink),
+                InfoRow(P.CAL, "Date", if (t.date.isEmpty()) "No date" else if (od) "Overdue · " + relTail(t.date, T) else relDay(t.date, T), if (od) C.RedText else C.Ink),
                 InfoRow(P.CLOCK, "Time", t.time ?: "Anytime"),
                 InfoRow(P.BELL, "Reminders", reminderSummary(t.time, t.reminderMinutes)),
             ) + listOfNotNull(
@@ -369,7 +417,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.TaskDetail(store: Sto
             ),
         )
         DetailLabel("Subtasks", if (t.subs.isNotEmpty()) "${t.subs.count { it.done }}/${t.subs.size}" else "")
-        CheckList(store, t.subs.map { it.title to it.done }, color, t.id, "Add a subtask", { store.toggleSub(t, it) }, { store.deleteSub(t, it) }) { store.addSubToTask(t) }
+        CheckList(store, t.subs.map { it.title to it.done }, color, t.id, "Add a subtask", { store.toggleSub(t, it) }, { store.deleteSub(t, it) }, { i, v -> store.renameSub(t, i, v) }) { store.addSubToTask(t) }
         DetailLabel("Notes", "")
         Box(Modifier.fillMaxWidth().card().padding(horizontal = 16.dp, vertical = 14.dp)) {
             val notes = t.notes ?: ""
@@ -438,7 +486,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
         val spk = store.pk(h, store.sel)
         val steps = h.steps.mapIndexed { i, s -> s to ((spk + "#" + i) in store.data.steps) }
         DetailLabel("Steps", if (steps.isNotEmpty()) "${steps.count { it.second }}/${steps.size}" else "")
-        CheckList(store, steps, color, h.id, "Add a step", { store.toggleStep(h, it) }, { store.deleteStep(h, it) }) { store.addStepToHabit(h) }
+        CheckList(store, steps, color, h.id, "Add a step", { store.toggleStep(h, it) }, { store.deleteStep(h, it) }, { i, v -> store.renameStep(h, i, v) }) { store.addStepToHabit(h) }
         val selected = store.sel
         DetailLabel("Check-ins", "${selected.dayOfMonth} ${MONTHS[selected.monthNumber - 1].take(3)} ${selected.year}")
         Row(Modifier.fillMaxWidth().card().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {

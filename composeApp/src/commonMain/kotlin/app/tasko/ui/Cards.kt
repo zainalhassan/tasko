@@ -327,7 +327,7 @@ private fun TaskCardBody(store: Store, row: LRow.TaskRow, mod: Modifier, accent:
                     }
                 }
             }
-            CategoryIcon(c.icon, c.name, color)
+            if (c.id.isNotEmpty()) CategoryIcon(c.icon, c.name, color)
             if (t.time != null || od || wont) {
                 val text = when {
                     wont -> "Won\u2019t do"
@@ -385,7 +385,7 @@ private fun HabitCardBody(store: Store, row: LRow.HabitRow, mod: Modifier, accen
                 store.bestOf(h)
             } == streak
             StreakBadge(streak, record)
-            CategoryIcon(c.icon, c.name, color)
+            if (c.id.isNotEmpty()) CategoryIcon(c.icon, c.name, color)
             if (ht != null || skipped) TimeChip(
                 if (skipped) "Skipped" else ht!!,
                 if (skipped) P.SKIP else if (h.reminders.isNotEmpty()) P.BELL else P.CLOCK,

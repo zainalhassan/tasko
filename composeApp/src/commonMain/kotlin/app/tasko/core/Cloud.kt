@@ -59,7 +59,8 @@ data class TaskRow(
     val id: String,
     val title: String = "",
     val cat: String = "",
-    val date: String = "",
+    /** Null for a task with no date. */
+    val date: String? = null,
     val time: String? = null,
     val prio: String? = null,
     val loc: String? = null,

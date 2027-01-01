@@ -366,19 +366,28 @@ private fun AddView(store: Store, accent: Color) {
         // date & time / reminder
         FieldLabel(if (isTask) "Date & time" else "Habit time")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val text = if (isTask) relHead(store.draftDate(e), store.today) + (e.time?.let { ", $it" } ?: " · Anytime") else e.time ?: "Set a time"
+            val noDate = isTask && e.whenIdx < 0
+            val text = if (noDate) "No date" else if (isTask) relHead(store.draftDate(e), store.today) + (e.time?.let { ", $it" } ?: " · Anytime") else e.time ?: "Set a time"
             Row(
                 Modifier.weight(1f).height(52.dp).press { store.openPicker(isTask) }.clip(RoundedCornerShape(14.dp)).background(C.Chip).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Ic(if (isTask) P.CAL else P.CLOCK, 20.dp, C.Body2, stroke = 2.2f)
-                T(text, ts(15f, 750, if (isTask || e.time != null) C.Ink else C.Muted), Modifier.weight(1f))
+                T(text, ts(15f, 750, if ((isTask && !noDate) || (!isTask && e.time != null)) C.Ink else C.Muted), Modifier.weight(1f))
                 Ic(P.NEXT, 18.dp, C.Muted, stroke = 2.2f)
             }
-            val clearable = if (isTask) e.time != null || e.whenIdx != 0 else e.time != null
-            if (clearable) IconBox(P.CLOSE, 52.dp, C.Chip, iconSize = 18.dp, stroke = 2.4f, label = if (isTask) "Reset to today, anytime" else "Remove reminder") {
-                if (isTask) store.setManual(listOf("date", "time")) { it.copy(whenIdx = 0, date = null, time = null) } else store.setManual(listOf("time")) { it.copy(time = null) }
+            // The × clears the date and time entirely, so a task can have neither.
+            val clearable = if (isTask) !noDate else e.time != null
+            androidx.compose.animation.AnimatedVisibility(
+                clearable,
+                enter = androidx.compose.animation.scaleIn(M.bouncy()) + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.scaleOut(M.snappy()) + androidx.compose.animation.fadeOut(),
+            ) {
+                IconBox(P.CLOSE, 52.dp, C.Chip, iconSize = 18.dp, stroke = 2.4f, label = if (isTask) "Clear date and time" else "Remove reminder") {
+                    store.buzz(app.tasko.core.Buzz.Off)
+                    if (isTask) store.setManual(listOf("date", "time")) { it.copy(whenIdx = -1, date = null, time = null) } else store.setManual(listOf("time")) { it.copy(time = null) }
+                }
             }
         }
         if (e.time != null) {

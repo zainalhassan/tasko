@@ -547,7 +547,7 @@ class Store(
                 "done" -> finish({ setTask(id) { it.copy(done = true, doneOn = tk, doneAt = nowMs()) } }, "Completed \u201c${t.title}\u201d", { setTask(id) { it.copy(done = false) } }, true)
                 "wont" -> finish({ setTask(id) { it.copy(wont = true, doneOn = tk, doneAt = nowMs()) } }, "Marked \u201c${t.title}\u201d as won\u2019t do", { setTask(id) { it.copy(wont = false) } }, true)
                 "postpone" -> {
-                    val from = if (day(t.date) < today) today else day(t.date)
+                    val from = if (t.date.isEmpty() || day(t.date) < today) today else day(t.date)
                     val nd = from.addDays(1).key
                     val before = t.date
                     finish({ setTask(id) { it.copy(date = nd) } }, "Moved to " + relHead(nd, today).lowercase(), { setTask(id) { it.copy(date = before) } }, false)
@@ -684,7 +684,7 @@ class Store(
     }
 
     fun postponeFromDetail(t: Task) {
-        val from = if (day(t.date) < today) today else day(t.date)
+        val from = if (t.date.isEmpty() || day(t.date) < today) today else day(t.date)
         val nd = from.addDays(1).key
         val before = t.date
         closeDetail {
@@ -712,6 +712,13 @@ class Store(
         setTask(t.id) { x -> x.copy(subs = x.subs.mapIndexed { j, s -> if (j == i) s.copy(done = !s.done) else s }) }
         subPop = t.id + i
     }
+
+    fun renameSub(t: Task, i: Int, title: String) =
+        setTask(t.id) { x -> x.copy(subs = x.subs.mapIndexed { j, s -> if (j == i) s.copy(title = title) else s }) }
+
+    /** Renames a habit step. Check-ins are kept by position, so they stay on it. */
+    fun renameStep(h: Habit, i: Int, title: String) =
+        setHabit(h.id) { x -> x.copy(steps = x.steps.mapIndexed { j, s -> if (j == i) title else s }) }
 
     fun addSubToTask(t: Task) {
         val v = newSub.trim()
@@ -786,7 +793,7 @@ class Store(
     fun editTask(t: Task) {
         openSheet("add")
         draft = Draft(
-            editId = t.id, reminderMinutes = t.reminderMinutes, title = t.title, cat = t.cat, whenIdx = 3, date = t.date,
+            editId = t.id, reminderMinutes = t.reminderMinutes, title = t.title, cat = t.cat, whenIdx = if (t.date.isEmpty()) -1 else 3, date = t.date.ifEmpty { null },
             time = t.time, prio = t.prio, loc = t.loc, subs = t.subs.map { it.title },
             originalRows = t.subs.indices.toList(),
         )
@@ -844,7 +851,12 @@ class Store(
         return e to p
     }
 
-    fun draftDate(e: Draft): String = if (e.whenIdx == 3 && e.date != null) e.date else today.addDays(listOf(0, 1, 7)[e.whenIdx.coerceIn(0, 2)]).key
+    /** The draft's date key, or "" for a task with no date (whenIdx -1). */
+    fun draftDate(e: Draft): String = when {
+        e.whenIdx < 0 -> ""
+        e.whenIdx == 3 && e.date != null -> e.date
+        else -> today.addDays(listOf(0, 1, 7)[e.whenIdx.coerceIn(0, 2)]).key
+    }
 
     /** A manual pick wins: the matching typed words are removed from the title. */
     fun setManual(kinds: List<String>, fn: (Draft) -> Draft) {
@@ -870,7 +882,7 @@ class Store(
 
     fun openPicker(withCal: Boolean) {
         val e = effDraft().first
-        val date = draftDate(e)
+        val date = draftDate(e).ifEmpty { today.key }
         val base = e.time ?: run {
             val m = ((nowMin() + 30 + 14) / 15) * 15
             pad((m / 60) % 24) + ":" + pad(m % 60 - (m % 60) % 5)
@@ -995,8 +1007,10 @@ class Store(
             sheetOpen = false
             draft = blank
             if (date != sel.key) later(350) {
-                val where = if (e.whenIdx == 3) relTail(date, today) else listOf("today", "tomorrow", "next week")[e.whenIdx]
-                snack("Added to $where" + (e.time?.let { " at $it" } ?: ""))
+                if (date.isEmpty()) snack("Added with no date") else {
+                    val where = if (e.whenIdx == 3) relTail(date, today) else listOf("today", "tomorrow", "next week")[e.whenIdx]
+                    snack("Added to $where" + (e.time?.let { " at $it" } ?: ""))
+                }
             }
         } else {
             update { it.copy(habits = it.habits + Habit(id, title, e.cat, e.target, e.period, e.time, reminderMinutes = e.reminderMinutes, steps = e.subs, since = minOf(sel, today).key)) }
@@ -1243,7 +1257,10 @@ class Store(
         for (t in d.tasks) {
             val l = leaving.containsKey(t.id)
             val res = t.done || t.wont
-            if (t.date == sk) (if (res && !l) doneT else openT).add(t)
+            if (t.date.isEmpty()) {
+                // No date: shown on today until done (then under Completed on the day it was done).
+                if (isT) { if (!res || l) openT.add(t) else if (t.doneOn == tk) doneT.add(t) }
+            } else if (t.date == sk) (if (res && !l) doneT else openT).add(t)
             else if (isT && t.date < tk) { if (!res || l) overdue.add(t) else if (t.doneOn == tk) doneT.add(t) }
         }
         for (h in d.habits) {

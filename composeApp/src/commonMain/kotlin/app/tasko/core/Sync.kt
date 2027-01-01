@@ -133,7 +133,7 @@ class Sync(private val cloud: Cloud, private val store: Store, private val scope
 
         val taskIds = ids("t")
         val tasks = snap.tasks.filter { it.id in taskIds }.map { t ->
-            TaskRow(uid, t.id, t.title, t.cat, t.date, t.time, t.prio, t.loc, t.notes, t.done, t.wont, t.doneOn, t.doneAt, t.subs, reminderMinutes = t.reminderMinutes)
+            TaskRow(uid, t.id, t.title, t.cat, t.date.ifEmpty { null }, t.time, t.prio, t.loc, t.notes, t.done, t.wont, t.doneOn, t.doneAt, t.subs, reminderMinutes = t.reminderMinutes)
         }
         cloud.upsertTasks(tasks)
         cloud.markDeleted("tasks", uid, taskIds - tasks.map { it.id }.toSet())
@@ -222,7 +222,7 @@ class Sync(private val cloud: Cloud, private val store: Store, private val scope
                     val i = list.indexOfFirst { it.id == r.id }
                     if (r.deleted) { if (i >= 0) list.removeAt(i) }
                     else {
-                        val t = Task(r.id, r.title, r.cat, r.date, r.time, r.prio, r.loc, r.notes, r.done, r.wont, r.doneOn, r.doneAt ?: 0, r.subs, reminderMinutes = r.reminderMinutes)
+                        val t = Task(r.id, r.title, r.cat, r.date.orEmpty(), r.time, r.prio, r.loc, r.notes, r.done, r.wont, r.doneOn, r.doneAt ?: 0, r.subs, reminderMinutes = r.reminderMinutes)
                         if (i >= 0) list[i] = t else list.add(t)
                     }
                 }
