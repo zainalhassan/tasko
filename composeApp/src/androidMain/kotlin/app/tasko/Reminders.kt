@@ -1,0 +1,148 @@
+package app.tasko
+
+import android.app.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import app.tasko.ui.*
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import app.tasko.core.*
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+
+private const val CHANNEL = "reminders"
+private const val FIRE = "app.tasko.REMIND"
+private val json = Json { ignoreUnknownKeys = true }
+
+internal fun Context.exactAllowed() = Build.VERSION.SDK_INT < 31 ||
+    getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+private data class Reminder(val tag: String, val title: String, val kind: String, val at: Long)
+
+private fun AppData.reminders(from: Long): List<Reminder> = buildList {
+    val zone = ZoneId.systemDefault()
+    val today = java.time.Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
+    fun timestamp(date: java.time.LocalDate, time: String): Long? = runCatching {
+        LocalDateTime.of(date, LocalTime.parse(time)).atZone(zone).toInstant().toEpochMilli()
+    }.getOrNull()
+    for (task in tasks) {
+        if (task.done || task.wont || task.time == null) continue
+        val date = runCatching { java.time.LocalDate.parse(task.date) }.getOrNull() ?: continue
+        val at = timestamp(date, task.time) ?: continue
+        if (at >= from) add(Reminder("task:${task.id}", task.title, "Task", at))
+    }
+    for (habit in habits) {
+        val times = (habit.reminders + listOfNotNull(habit.time)).distinct()
+        if (times.isEmpty()) continue
+        val start = runCatching { java.time.LocalDate.parse(habit.since) }.getOrNull() ?: continue
+        var date = maxOf(start, today)
+        // Completed and skipped periods suppress every remaining reminder in that period.
+        for (offset in 0..31) {
+            val key = periodKey(habit, day(date.toString()), weekStart)
+            if (key !in skips && (counts[key] ?: 0) < habit.target) {
+                val next = times.mapNotNull { timestamp(date, it) }.filter { it >= from }
+                if (next.isNotEmpty()) {
+                    for (at in next) add(Reminder("habit:${habit.id}", habit.title, "Habit", at))
+                    break
+                }
+            }
+            date = date.plusDays(1)
+        }
+    }
+}
+
+private fun Context.postReminder(item: Reminder) {
+    val manager = getSystemService(NotificationManager::class.java)
+    if (!manager.areNotificationsEnabled()) return
+    val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    val notification = Notification.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_reminder)
+        .setContentTitle(item.title)
+        .setContentText("${item.kind} reminder")
+        .setCategory(Notification.CATEGORY_REMINDER)
+        .setVisibility(Notification.VISIBILITY_PRIVATE)
+        .setContentIntent(open)
+        .setAutoCancel(true)
+        .build()
+    manager.notify(item.tag, 1, notification)
+}
+
+// Keep one wake-up for the next batch, and recheck the saved state before delivery.
+@Synchronized
+internal fun Context.scheduleReminders(due: Long? = null) {
+    val file = File(filesDir, "tasko.json")
+    if (!file.exists()) return
+    val data = runCatching { json.decodeFromString<AppData>(file.readText()) }.getOrNull() ?: return
+    val now = System.currentTimeMillis()
+    val items = data.reminders(due ?: (now + 1))
+    val manager = getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(NotificationChannel(CHANNEL, "Task and habit reminders", NotificationManager.IMPORTANCE_HIGH))
+    val alarms = getSystemService(AlarmManager::class.java)
+    val next = items.filter { it.at > now }.minOfOrNull { it.at }
+    val intent = Intent(this, ReminderReceiver::class.java).setAction(FIRE).putExtra("due", next ?: 0L)
+    val alarm = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    if (next == null) {
+        alarms.cancel(alarm)
+    } else {
+        try {
+            if (exactAllowed()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm)
+            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm)
+        } catch (_: SecurityException) {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm)
+        }
+    }
+    if (due != null) items.filter { it.at <= now }.distinctBy { it.tag }.forEach { postReminder(it) }
+}
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val due = if (intent.action == FIRE) intent.getLongExtra("due", 0L).takeIf { it > 0 } else null
+        context.scheduleReminders(due)
+    }
+}
+
+@Composable
+actual fun ReminderSetting() {
+    val context = LocalContext.current
+    // Re-read system permissions when returning from Android Settings.
+    key(LocalWindowInfo.current.isWindowFocused) { ReminderOptions(context) }
+}
+
+@Composable
+private fun ReminderOptions(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val enabled = manager.areNotificationsEnabled() &&
+        manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    val exact = context.exactAllowed()
+    val status = when {
+        !enabled -> "Notifications off · Tap to enable"
+        !exact -> "Reminders may be delayed · Allow precise alarms"
+        else -> "Task and habit notifications on"
+    }
+    Column(Modifier.fillMaxWidth().tap {
+        val intent = if (!manager.areNotificationsEnabled()) {
+            Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+        } else if (enabled && !exact) {
+            Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:${context.packageName}"))
+        } else {
+            Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, CHANNEL)
+        }
+        context.startActivity(intent)
+    }.padding(16.dp)) {
+        T("Reminders", ts(15f, 750))
+        T(status, ts(13f, 600, C.Muted, lineHeight = 18f))
+    }
+}

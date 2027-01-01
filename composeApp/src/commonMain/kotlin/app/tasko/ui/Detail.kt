@@ -337,6 +337,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.TaskDetail(store: Sto
     val od = !done && t.date < T.toString()
     val nd = (if (day(t.date) < T) T else day(t.date)).addDays(1)
     TopBar(store) {
+        IconBox(P.EDIT, label = "Edit task") { store.editTask(t) }
         PillButton(P.POSTPONE, if (dayDiff(nd, T) == 1) "Tomorrow" else "Next day") { store.postponeFromDetail(t) }
         Box(Modifier.size(44.dp).press(label = "Delete task") { store.deleteFromDetail(t) }.clip(RoundedCornerShape(14.dp)).background(C.White), contentAlignment = Alignment.Center) {
             Ic(P.TRASH, 20.dp, C.RedText, stroke = 2.2f)
@@ -345,7 +346,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.TaskDetail(store: Sto
     Column(Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 24.dp)) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.offset((-8).dp, (-7).dp).size(44.dp).press(label = if (done) "Mark not done" else "Mark complete") { store.toggleTask(t.id, true) }, contentAlignment = Alignment.Center) {
-                CheckCircle(done, color, 30.dp, 2.5.dp, 18.dp, if (done && store.active == t.id) "d" + t.id else null)
+                TaskCheck(t, color, if (done && store.active == t.id) "d" + t.id else null, large = true)
             }
             Column(Modifier.weight(1f)) {
                 T(t.title, ts(24f, 800, if (done) C.Muted2 else C.Ink, lineHeight = 30f, letterSpacing = -0.02f, decoration = if (done) TextDecoration.LineThrough else null))
@@ -385,8 +386,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
     val color = hex(c.color)
     val n = store.countOf(h, store.sel)
     val done = n >= h.target
-    val isT = store.sel == T
-    val per = when (h.period) { "week" -> "this week"; "month" -> "this month"; else -> if (isT) "today" else "on this day" }
+    val removable = store.canRemove(h)
+    val per = store.periodLabel(h)
     val unit = when (h.period) { "week" -> "wk"; "month" -> "mo"; else -> "days" }
     val daily = h.period == "day"
     val since = day(h.since)
@@ -396,7 +397,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
         else { for (i in 0 until 8) { val d = T.addDays(-7 * i); s += min(store.countOf(h, d).toFloat() / h.target, 1f) }; (s / 8 * 100).roundToInt() }
     }
     val live = store.active == h.id
-    TopBar(store) { PillButton(P.ARCHIVE, "Archive") { store.archiveFromDetail(h) } }
+    TopBar(store) {
+        PillButton(P.EDIT, "Edit") { store.editHabit(h) }
+        PillButton(P.ARCHIVE, "Archive") { store.archiveFromDetail(h) }
+    }
     Column(Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 24.dp)) {
         Row(Modifier.fillMaxWidth().card().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
@@ -431,6 +435,26 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
         val steps = h.steps.mapIndexed { i, s -> s to ((spk + "#" + i) in store.data.steps) }
         DetailLabel("Steps", if (steps.isNotEmpty()) "${steps.count { it.second }}/${steps.size}" else "")
         CheckList(store, steps, color, h.id, "Add a step", { store.toggleStep(h, it) }, { store.deleteStep(h, it) }) { store.addStepToHabit(h) }
+        val selected = store.sel
+        DetailLabel("Check-ins", "${selected.dayOfMonth} ${MONTHS[selected.monthNumber - 1].take(3)} ${selected.year}")
+        Row(Modifier.fillMaxWidth().card().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            val start = weekStartOf(selected, store.data.weekStart)
+            for (offset in 0..6) {
+                val date = start.addDays(offset)
+                val logged = store.loggedOn(h, date)
+                val selectedDay = date == selected
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                        .background(if (selectedDay) C.Ink else Color.Transparent)
+                        .tap(enabled = date <= T) { store.pick(date) }.padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val fg = if (selectedDay) C.White else if (date > T) C.Muted2 else C.Ink
+                    T("${date.dayOfMonth}", ts(13f, 750, fg))
+                    T(if (logged > 0) "✓ $logged" else "–", ts(12f, 700, fg))
+                }
+            }
+        }
         DetailLabel("History", if (daily) "Last 5 weeks" else "Last 8 weeks")
         Column(Modifier.fillMaxWidth().card().padding(14.dp)) {
             fun cell(frac: Float, future: Boolean): Triple<Color, Color, Boolean> = when {
@@ -456,7 +480,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
                                 var m = Modifier.weight(1f).aspectRatio(1f)
                                 if (d == T) m = m.border(2.dp, C.White, RoundedCornerShape(10.dp)).border(4.dp, C.Ink, RoundedCornerShape(12.dp)).padding(2.dp)
                                 Box(
-                                    m.clip(RoundedCornerShape(10.dp)).background(bg).let { if (outline) it.border(1.5.dp, C.Border2, RoundedCornerShape(10.dp)) else it },
+                                    m.tap(enabled = !future) { store.pick(d) }.clip(RoundedCornerShape(10.dp)).background(bg).let { if (outline) it.border(1.5.dp, C.Border2, RoundedCornerShape(10.dp)) else it },
                                     contentAlignment = Alignment.Center,
                                 ) { T("${d.dayOfMonth}", ts(11.5f, 700, fg)) }
                             }
@@ -475,7 +499,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
                                 val (bg, fg, _) = cell(cnt.toFloat() / h.target, false)
                                 var m = Modifier.weight(1f).height(58.dp)
                                 if (i == 0) m = m.border(4.dp, C.Ink, RoundedCornerShape(14.dp)).padding(2.dp)
-                                Column(m.clip(RoundedCornerShape(12.dp)).background(bg), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)) {
+                                Column(m.tap { store.pick(d) }.clip(RoundedCornerShape(12.dp)).background(bg), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)) {
                                     T("$cnt/${h.target}", ts(14f, 800, fg))
                                     T("${d.dayOfMonth} " + MONTHS[d.monthNumber - 1].take(3), ts(11f, 650, if (fg == C.OnColor) Color.White.copy(alpha = 0.85f) else C.Muted))
                                 }
@@ -501,7 +525,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
     Footer {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
-                Modifier.size(54.dp).press(enabled = n > 0, label = "Remove a check-in") { store.removeCheckIn(h.id) }.graphicsLayer { alpha = if (n == 0) 0.45f else 1f }
+                Modifier.size(54.dp).press(enabled = removable, label = "Remove a check-in") { store.removeCheckIn(h.id) }.graphicsLayer { alpha = if (!removable) 0.45f else 1f }
                     .clip(RoundedCornerShape(16.dp)).background(C.White),
                 contentAlignment = Alignment.Center,
             ) { Ic(P.MINUS, 20.dp, C.Ink, stroke = 2.6f) }

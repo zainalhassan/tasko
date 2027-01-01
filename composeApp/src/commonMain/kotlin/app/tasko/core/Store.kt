@@ -23,6 +23,9 @@ interface Storage {
 }
 
 data class Draft(
+    val editId: String? = null,
+    // Original positions keep checkmarks attached to renamed rows, including duplicate titles.
+    val originalRows: List<Int> = emptyList(),
     val type: String = "task",
     val title: String = "",
     val cat: String = "",
@@ -249,11 +252,7 @@ class Store(
     fun task(id: String) = data.tasks.firstOrNull { it.id == id }
     fun habit(id: String) = data.habits.firstOrNull { it.id == id }
 
-    fun pk(h: Habit, d: LocalDate): String = when (h.period) {
-        "week" -> h.id + "|w" + weekStartOf(d, data.weekStart).key
-        "month" -> h.id + "|m" + d.year + "-" + d.monthNumber
-        else -> h.id + "|" + d.key
-    }
+    fun pk(h: Habit, d: LocalDate): String = periodKey(h, d, data.weekStart)
 
     fun countOf(h: Habit, d: LocalDate): Int = data.counts[pk(h, d)] ?: 0
     fun skipped(h: Habit, d: LocalDate): Boolean = data.skips.contains(pk(h, d))
@@ -276,8 +275,11 @@ class Store(
         for (t in data.tasks) if (t.date == k) { n++; if (t.done || t.wont) s++ }
         for (h in data.habits) {
             if (h.since > k || skipped(h, d)) continue
+            // A weekly or monthly goal doesn't make every day a workout day.
+            val logged = loggedOn(h, d)
+            if (h.period != "day" && logged == 0) continue
             n++
-            s += min(countOf(h, d).toFloat() / h.target, 1f)
+            s += if (h.period == "day") min(logged.toFloat() / h.target, 1f) else 1f
         }
         return if (n > 0) s / n else null
     }
@@ -351,7 +353,7 @@ class Store(
         if (t.wont) { buzz(Buzz.Off); setTask(id) { it.copy(wont = false) }; flash(id); return }
         if (!t.done) {
             buzz(Buzz.Confirm)
-            setTask(id) { it.copy(done = true, doneOn = today.key, doneAt = nowMs()) }
+            setTask(id) { it.copy(done = true, doneOn = minOf(sel, today).key, doneAt = nowMs()) }
             leave(id)
             if (!quiet) snack("Completed \u201c${t.title}\u201d") {
                 leaving.remove(id)
@@ -362,25 +364,68 @@ class Store(
         } else { buzz(Buzz.Off); setTask(id) { it.copy(done = false) }; flash(id) }
     }
 
+    fun loggedOn(h: Habit, d: LocalDate): Int =
+        if (h.period == "day") countOf(h, d) else data.counts[pk(h, d) + "@" + d.key] ?: 0
+
+    fun periodLabel(h: Habit): String {
+        val current = pk(h, sel) == pk(h, today)
+        return when (h.period) {
+            "week" -> if (current) "this week" else "that week"
+            "month" -> if (current) "this month" else "that month"
+            else -> if (sel == today) "today" else "on this day"
+        }
+    }
+
+    // Keep the original period total for streaks, reminders and older synced records.
+    private fun AppData.record(h: Habit, d: LocalDate, delta: Int): AppData {
+        val key = pk(h, d)
+        val total = (counts[key] ?: 0) + delta
+        val dailyKey = key + "@" + d.key
+        val dated = (counts[dailyKey] ?: 0) + delta
+        val updated = counts.toMutableMap()
+        if (total > 0) updated[key] = total else updated.remove(key)
+        if (h.period != "day") {
+            if (dated > 0) updated[dailyKey] = dated else updated.remove(dailyKey)
+        }
+        val earlier = delta > 0 && d.key < h.since
+        return copy(
+            counts = updated,
+            habits = if (earlier) habits.map { if (it.id == h.id) it.copy(since = d.key) else it } else habits,
+            doneAt = if (total >= h.target) doneAt + (h.id + d.key to nowMs()) else doneAt - (h.id + d.key),
+        )
+    }
+
+    fun canRemove(h: Habit): Boolean {
+        if (loggedOn(h, sel) > 0) return true
+        // Older versions saved totals without a day. Keep those editable.
+        val prefix = pk(h, sel) + "@"
+        val total = countOf(h, sel)
+        if (total == 0) return false
+        val dated = data.counts.entries.sumOf { if (it.key.startsWith(prefix)) it.value else 0 }
+        return total > dated
+    }
+
     fun checkIn(id: String, quiet: Boolean = false) {
         val h = habit(id) ?: return
         val d = sel
-        val key = pk(h, d)
         val c = countOf(h, d)
         active = id
         rollFlip++
         if (c >= h.target) {
+            if (!canRemove(h)) {
+                snack("Select a day you checked in to undo it")
+                return
+            }
             buzz(Buzz.Off)
-            update { it.copy(counts = it.counts + (key to c - 1), doneAt = it.doneAt - (h.id + d.key)) }
+            update { it.record(h, d, -1) }
             flash(id)
             return
         }
-        update { it.copy(counts = it.counts + (key to c + 1)) }
+        update { it.record(h, d, 1) }
         buzz(if (c + 1 >= h.target) Buzz.Confirm else Buzz.On)
         if (c + 1 >= h.target) {
-            update { it.copy(doneAt = it.doneAt + (h.id + d.key to nowMs())) }
             leave(id)
-            val st = streakOf(h)
+            val st = streakOf(habit(id) ?: h)
             val unit = when (h.period) { "week" -> " week"; "month" -> " month"; else -> " day" }
             if (!quiet) later(300) { snack("${h.title} done · $st$unit streak") }
         }
@@ -389,10 +434,10 @@ class Store(
     fun removeCheckIn(id: String) {
         val h = habit(id) ?: return
         val c = countOf(h, sel)
-        if (c <= 0) return
+        if (c <= 0 || !canRemove(h)) return
         if (c >= h.target) { checkIn(id, true); return }
         buzz(Buzz.Off)
-        update { it.copy(counts = it.counts + (pk(h, sel) to c - 1)) }
+        update { it.record(h, sel, -1) }
         active = id
         rollFlip++
     }
@@ -421,7 +466,7 @@ class Store(
         }
         if (kind == "task") {
             val t = task(id) ?: return
-            val tk = today.key
+            val tk = minOf(sel, today).key
             when (act) {
                 "done" -> finish({ setTask(id) { it.copy(done = true, doneOn = tk, doneAt = nowMs()) } }, "Completed \u201c${t.title}\u201d", { setTask(id) { it.copy(done = false) } }, true)
                 "wont" -> finish({ setTask(id) { it.copy(wont = true, doneOn = tk, doneAt = nowMs()) } }, "Marked \u201c${t.title}\u201d as won\u2019t do", { setTask(id) { it.copy(wont = false) } }, true)
@@ -445,9 +490,10 @@ class Store(
         val dayKey = h.id + sel.key
         when (act) {
             "done" -> {
-                val before = countOf(h, sel)
-                finish({ update { it.copy(counts = it.counts + (key to h.target), doneAt = it.doneAt + (dayKey to nowMs())) } }, "${h.title} done",
-                    { update { it.copy(counts = it.counts + (key to before), doneAt = it.doneAt - dayKey) } }, true)
+                val date = sel
+                val remaining = h.target - countOf(h, date)
+                finish({ update { it.record(h, date, remaining) } }, "${h.title} done",
+                    { update { it.record(h, date, -remaining) } }, true)
             }
             "postpone", "wont" -> finish({ update { it.copy(skips = it.skips + key, doneAt = it.doneAt + (dayKey to nowMs())) } }, "Skipped ${h.title} · streak kept",
                 { update { it.copy(skips = it.skips - key) } }, true)
@@ -655,6 +701,24 @@ class Store(
         picker = null
     }
 
+    fun editTask(t: Task) {
+        openSheet("add")
+        draft = Draft(
+            editId = t.id, title = t.title, cat = t.cat, whenIdx = 3, date = t.date,
+            time = t.time, prio = t.prio, loc = t.loc, subs = t.subs.map { it.title },
+            originalRows = t.subs.indices.toList(),
+        )
+    }
+
+    fun editHabit(h: Habit) {
+        openSheet("add")
+        draft = Draft(
+            editId = h.id, type = "habit", title = h.title, cat = h.cat,
+            time = h.time, target = h.target, period = h.period, subs = h.steps,
+            originalRows = h.steps.indices.toList(),
+        )
+    }
+
     fun closeSheet() { sheetOpen = false; picker = null; catReturn = false }
 
     /** True while the category sheet was opened from the add sheet, to go back there after. */
@@ -671,12 +735,13 @@ class Store(
         sheetMode = "add"
     }
 
-    fun parsed(): Parsed = smartParse(draft.title, draft.keep, data.cats, today, draft.type)
+    fun parsed(): Parsed = if (draft.editId != null) Parsed(draft.title, emptyList()) else smartParse(draft.title, draft.keep, data.cats, today, draft.type)
 
     /** The draft as it will be saved: manual choices plus whatever smart add found. */
     fun effDraft(): Pair<Draft, Parsed> {
         val d = draft
         val p = parsed()
+        if (d.editId != null) return d to p
         var e = d.copy(title = p.clean.ifEmpty { d.title.trim() }, loc = null)
         val presets = listOf(0, 1, 7).map { today.addDays(it).key }
         for (t in p.toks) {
@@ -701,6 +766,7 @@ class Store(
 
     /** A manual pick wins: the matching typed words are removed from the title. */
     fun setManual(kinds: List<String>, fn: (Draft) -> Draft) {
+        if (draft.editId != null) { draft = fn(draft); return }
         val p = parsed()
         var title = draft.title
         p.toks.filter { it.kind in kinds }.forEach { title = title.replaceFirst(it.raw, " ") }
@@ -748,11 +814,96 @@ class Store(
         sheetDir = "pop"
     }
 
+    /** Regroup dated check-ins when the goal changes between daily, weekly and monthly. */
+    private fun AppData.changePeriod(before: Habit, after: Habit): AppData {
+        if (before.period == after.period) return this
+        val prefix = before.id + "|"
+        fun start(key: String): LocalDate {
+            val stamp = key.removePrefix(prefix).substringBefore('#')
+            return when (stamp.first()) {
+                'w' -> day(stamp.drop(1))
+                'm' -> LocalDate(stamp.substring(1, 5).toInt(), stamp.substringAfter('-').toInt(), 1)
+                else -> day(stamp)
+            }.coerceAtLeast(day(before.since))
+        }
+        val totals = counts.filterKeys { !it.startsWith(prefix) }.toMutableMap()
+        fun add(date: LocalDate, count: Int, dated: Boolean) {
+            val key = periodKey(after, date, weekStart)
+            totals[key] = (totals[key] ?: 0) + count
+            if (dated && after.period != "day") {
+                val daily = key + "@" + date.key
+                totals[daily] = (totals[daily] ?: 0) + count
+            }
+        }
+        val remaining = counts.filterKeys { it.startsWith(prefix) && '@' !in it }.toMutableMap()
+        for ((key, count) in counts) {
+            if (!key.startsWith(prefix) || '@' !in key) continue
+            val period = key.substringBefore('@')
+            add(day(key.substringAfter('@')), count, true)
+            remaining[period] = (remaining[period] ?: 0) - count
+        }
+        // Legacy totals without dates belong to the first eligible day of their old period.
+        for ((key, count) in remaining) {
+            if (count > 0) add(start(key), count, before.period == "day")
+        }
+        fun remap(key: String): String =
+            if (key.startsWith(prefix)) periodKey(after, start(key), weekStart) else key
+        return copy(
+            counts = totals,
+            skips = skips.mapNotNullTo(mutableSetOf()) { key ->
+                remap(key).takeUnless { key.startsWith(prefix) && it in totals }
+            },
+            steps = steps.mapTo(mutableSetOf()) { remap(it.substringBeforeLast('#')) + "#" + it.substringAfterLast('#') },
+        )
+    }
+
+    private fun saveEdit(id: String, e: Draft) {
+        val rows = e.subs.map { it.trim() } + listOfNotNull(e.subNew.trim().ifEmpty { null })
+        val origins = e.originalRows
+        if (e.type == "task") {
+            setTask(id) { task ->
+                val subs = rows.mapIndexed { i, title ->
+                    val old = origins.getOrNull(i)?.let { task.subs.getOrNull(it) }
+                    Sub(title, done = old?.done == true)
+                }
+                task.copy(
+                    title = e.title.trim(), cat = e.cat, date = draftDate(e), time = e.time,
+                    prio = e.prio, loc = e.loc?.trim()?.ifEmpty { null }, subs = subs,
+                )
+            }
+        } else {
+            val habit = habit(id) ?: return
+            update { data ->
+                val edited = habit.copy(
+                    title = e.title.trim(), cat = e.cat, target = e.target, period = e.period,
+                    time = e.time, steps = rows,
+                )
+                val steps = if (origins.size == habit.steps.size) data.steps else {
+                    data.steps.mapNotNullTo(mutableSetOf()) { key ->
+                        if (!key.startsWith("$id|")) return@mapNotNullTo key
+                        val oldIndex = key.substringAfterLast('#').toIntOrNull() ?: return@mapNotNullTo key
+                        val newIndex = origins.indexOf(oldIndex)
+                        if (newIndex < 0) null else key.substringBeforeLast('#') + "#" + newIndex
+                    }
+                }
+                data.copy(habits = data.habits.map { if (it.id == id) edited else it }, steps = steps)
+                    .changePeriod(habit, edited)
+            }
+        }
+        buzz(Buzz.Confirm)
+        closeSheet()
+    }
+
     fun submit() {
         val raw = draft
         val e = effDraft().first
         val title = e.title.trim()
         if (title.isEmpty() || raw.title.isBlank()) return
+        if (e.editId != null) {
+            if (e.subs.any { it.isBlank() }) return
+            saveEdit(e.editId, e)
+            return
+        }
         val blank = raw.copy(title = "", subs = emptyList(), subNew = "", keep = emptyList(), prio = null, type = e.type, whenIdx = 0, date = null, time = null)
         val id = "n" + nowMs()
         buzz(Buzz.Confirm)
@@ -766,7 +917,7 @@ class Store(
                 snack("Added to $where" + (e.time?.let { " at $it" } ?: ""))
             }
         } else {
-            update { it.copy(habits = it.habits + Habit(id, title, e.cat, e.target, e.period, e.time, steps = e.subs, since = today.key)) }
+            update { it.copy(habits = it.habits + Habit(id, title, e.cat, e.target, e.period, e.time, steps = e.subs, since = minOf(sel, today).key)) }
             sheetOpen = false
             draft = blank
         }
@@ -1012,7 +1163,7 @@ class Store(
             else if (isT && t.date < tk) { if (!res || l) overdue.add(t) else if (t.doneOn == tk) doneT.add(t) }
         }
         for (h in d.habits) {
-            if (h.since > sk) continue
+            if (h.since > sk && sel >= today) continue
             val l = leaving.containsKey(h.id)
             ((if ((countOf(h, sel) >= h.target || skipped(h, sel)) && !l) doneH else openH)).add(h)
         }

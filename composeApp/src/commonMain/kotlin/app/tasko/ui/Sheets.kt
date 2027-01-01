@@ -14,6 +14,18 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -99,16 +111,67 @@ fun Modifier.bleed(by: Dp): Modifier = layout { m, c ->
 @Composable
 fun SheetLayer(store: Store, accent: Color) {
     val open = store.sheetOpen
-    val scrim by animateFloatAsState(if (open) 1f else 0f, tween(320), label = "scrim")
-    val y by animateFloatAsState(if (open) 0f else 1.05f, M.smooth(), label = "sheetY")
+    val density = LocalDensity.current.density
+    var height by remember { mutableFloatStateOf(1f) }
+    var drag by remember(open) { mutableFloatStateOf(0f) }
+    val y by animateFloatAsState(
+        targetValue = if (open) drag / height else 1.05f,
+        animationSpec = if (drag > 0f) snap() else M.smooth(),
+        label = "sheetY",
+    )
     if (!open && y >= 1.04f) return
+
+    fun pull(delta: Float): Float {
+        val previous = drag
+        drag = (drag + delta).coerceIn(0f, height)
+        return drag - previous
+    }
+
+    fun settle(velocity: Float) {
+        if (drag == 0f) return
+        val farEnough = drag >= minOf(height * 0.3f, 120f * density)
+        if (velocity > 900f * density || (farEnough && velocity > -900f * density)) {
+            store.closeSheet()
+        } else {
+            drag = 0f
+        }
+    }
+
+    // Let the body scroll to the top before pulling the sheet down.
+    val scroll = remember(open, density) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!open || drag == 0f || source != NestedScrollSource.UserInput) return Offset.Zero
+                return Offset(0f, pull(available.y))
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!open || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                return Offset(0f, pull(available.y))
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (drag == 0f) return Velocity.Zero
+                settle(available.y)
+                return Velocity(0f, available.y)
+            }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = scrim }.background(Color(0x610E0E18)).tap(enabled = open) { store.closeSheet() }.semantics { contentDescription = "Close" })
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - y).coerceIn(0f, 1f) }.background(Color(0x610E0E18)).tap(enabled = open) { store.closeSheet() }.semantics { contentDescription = "Close" })
         // The sheet never rises above the status bar, and sits on top of the keyboard.
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp).imePadding(), contentAlignment = Alignment.BottomCenter) {
         Column(
             Modifier.fillMaxWidth()
+                .onSizeChanged { height = it.height.coerceAtLeast(1).toFloat() }
                 .graphicsLayer { translationY = size.height * y }
+                .nestedScroll(scroll)
+                .draggable(
+                    state = rememberDraggableState { pull(it) },
+                    orientation = Orientation.Vertical,
+                    enabled = open,
+                    onDragStopped = { settle(it) },
+                )
                 .shadow(40.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), ambientColor = Color(0x24000000), spotColor = Color(0x24000000))
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(C.White)
@@ -155,9 +218,15 @@ private fun AddView(store: Store, accent: Color) {
     val (e, parsed) = store.effDraft()
     val d = store.draft
     val isTask = e.type == "task"
-    SheetBody({ PrimaryButton(if (isTask) "Add task" else "Add habit", accent, enabled = e.title.isNotBlank()) { store.submit() } }) {
-        // type toggle
-        BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Chip).padding(4.dp)) {
+    val editing = d.editId != null
+    val action = if (editing) "Save changes" else if (isTask) "Add task" else "Add habit"
+    SheetBody({ PrimaryButton(action, accent, enabled = e.title.isNotBlank() && d.subs.none { it.isBlank() }) { store.submit() } }) {
+        if (editing) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                T(if (isTask) "Edit task" else "Edit habit", ts(19f, 800), Modifier.weight(1f))
+                T("Cancel", ts(15f, 700, C.AccentText), Modifier.tap { store.closeSheet() }.padding(10.dp))
+            }
+        } else BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Chip).padding(4.dp)) {
             val half = maxWidth / 2
             val x by animateDpAsState(if (isTask) 0.dp else half, M.bouncy(), label = "type")
             Box(Modifier.offset(x = x).width(half).height(36.dp).shadow(2.dp, RoundedCornerShape(11.dp)).background(C.White, RoundedCornerShape(11.dp)))
@@ -187,7 +256,7 @@ private fun AddView(store: Store, accent: Color) {
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(C.Underline))
         // smart chips
-        FlowRow(Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!editing) FlowRow(Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             parsed.toks.forEach { t ->
                 val c = if (t.kind == "cat") store.data.cats.firstOrNull { it.id == t.cat } else null
                 val pr = if (t.kind == "prio") PRIO[t.prio] else null
@@ -275,6 +344,10 @@ private fun AddView(store: Store, accent: Color) {
                 }
             }
         }
+        if (editing && !isTask && store.habit(d.editId!!)?.period != e.period) {
+            T("Check-ins will be grouped by the new schedule. Older totals without dates use the start of their original period.",
+                ts(13f, 600, C.Muted, lineHeight = 18f), Modifier.padding(top = 8.dp))
+        }
         // date & time / reminder
         FieldLabel(if (isTask) "Date & time" else "Reminder")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -293,14 +366,35 @@ private fun AddView(store: Store, accent: Color) {
                 if (isTask) store.setManual(listOf("date", "time")) { it.copy(whenIdx = 0, date = null, time = null) } else store.setManual(listOf("time")) { it.copy(time = null) }
             }
         }
+        if (editing && isTask) {
+            FieldLabel("Location")
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Field).padding(14.dp)) {
+                if (d.loc.isNullOrEmpty()) T("Add a location", ts(15f, 600, C.Muted))
+                BasicTextField(
+                    d.loc.orEmpty(), { store.draft = store.draft.copy(loc = it) },
+                    Modifier.fillMaxWidth().semantics { contentDescription = "Location" },
+                    textStyle = ts(15f, 650), cursorBrush = SolidColor(accent), singleLine = true,
+                )
+            }
+        }
         // subtasks / steps
         FieldLabel(if (isTask) "Subtasks" else "Steps", if (d.subs.isNotEmpty()) "${d.subs.size}" else "")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Field)) {
             d.subs.forEachIndexed { i, s ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(16.dp).border(2.dp, C.Faint, if (isTask) CircleShape else RoundedCornerShape(5.dp)))
-                    T(s, ts(14.5f, 650), Modifier.weight(1f), maxLines = 1)
-                    IconBox(P.CLOSE, 40.dp, Color.Transparent, C.Muted, 15.dp, 2.6f, 12.dp, "Remove $s") { store.draft = store.draft.copy(subs = store.draft.subs.filterIndexed { j, _ -> j != i }) }
+                    if (editing) BasicTextField(
+                        s, { value ->
+                            val current = store.draft
+                            store.draft = current.copy(subs = current.subs.mapIndexed { index, text -> if (index == i) value else text })
+                        },
+                        Modifier.weight(1f).semantics { contentDescription = if (isTask) "Subtask ${i + 1}" else "Step ${i + 1}" },
+                        textStyle = ts(14.5f, 650), cursorBrush = SolidColor(accent), singleLine = true,
+                    ) else T(s, ts(14.5f, 650), Modifier.weight(1f), maxLines = 1)
+                    IconBox(P.CLOSE, 40.dp, Color.Transparent, C.Muted, 15.dp, 2.6f, 12.dp, "Remove $s") { store.draft = store.draft.copy(
+                            subs = store.draft.subs.filterIndexed { j, _ -> j != i },
+                            originalRows = store.draft.originalRows.filterIndexed { j, _ -> j != i },
+                        ) }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(C.Track))
             }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import app.tasko.UpdateSetting
+import app.tasko.ReminderSetting
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -131,6 +132,8 @@ fun SettingsScreen(store: Store, accent: Color) {
             }
         }
         Group {
+            ReminderSetting()
+            Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
             UpdateSetting()
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
             Row(Modifier.fillMaxWidth().tap { store.step = 0 }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

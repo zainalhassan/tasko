@@ -21,6 +21,7 @@ private fun circ(cx: Float, cy: Float, r: Float): String =
 
 /** Stroke icon paths on a 24-unit grid, copied from the prototype. */
 object P {
+    const val EDIT = "M14 5l5 5M3 21l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16z"
     const val CHECK = "M5 12.5l4.5 4.5L19 7.5"
     const val PLUS = "M12 5v14M5 12h14"
     const val MINUS = "M5 12h14"

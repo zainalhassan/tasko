@@ -239,6 +239,21 @@ private fun TimeChip(text: String, icon: String, bg: Color, fg: Color) {
 }
 
 @Composable
+internal fun TaskCheck(task: app.tasko.core.Task, color: Color, popKey: Any?, large: Boolean = false, animate: Boolean = true) {
+    val done = task.done || task.wont
+    Box(contentAlignment = Alignment.Center) {
+        if (task.subs.isNotEmpty()) {
+            val progress = task.subs.count { it.done }.toFloat() / task.subs.size
+            Ring(progress, color, color.a(0x26), if (large) 42.dp else 34.dp, 3.dp, animate = animate)
+        }
+        CheckCircle(
+            done, color, if (large) 30.dp else 22.dp, if (large) 2.5.dp else 2.dp,
+            if (large) 18.dp else 14.dp, popKey, fillColor = if (task.wont) C.Faint else color, animate = animate,
+        )
+    }
+}
+
+@Composable
 private fun TaskCardBody(store: Store, row: LRow.TaskRow, mod: Modifier, accent: Color) {
     val t = row.task
     val c = store.cat(t.cat)
@@ -253,7 +268,7 @@ private fun TaskCardBody(store: Store, row: LRow.TaskRow, mod: Modifier, accent:
         Box(
             Modifier.size(44.dp).press(label = if (done) "Mark not done" else "Complete") { store.guard { store.toggleTask(t.id) } },
             contentAlignment = Alignment.Center,
-        ) { CheckCircle(done, color, 22.dp, 2.dp, 14.dp, popKey, fillColor = if (wont) C.Faint else color, animate = live) }
+        ) { TaskCheck(t, color, popKey, animate = live) }
         Row(
             Modifier.weight(1f).fillMaxHeight().tap { store.guard { store.openDetail("task", t.id) } },
             verticalAlignment = Alignment.CenterVertically,
@@ -310,20 +325,27 @@ private fun HabitCardBody(store: Store, row: LRow.HabitRow, mod: Modifier, accen
     val skipped = store.skipped(h, store.sel)
     val done = n >= h.target || skipped
     val isT = store.sel == store.today
-    val per = when (h.period) { "week" -> "this week"; "month" -> "this month"; else -> if (isT) "today" else "" }
+    val per = store.periodLabel(h)
     val ht = store.habitTime(h, isT)
     val live = store.active == h.id
-    Row(mod.padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(mod.padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (row.grip != null) GripHandle(store, h.id, row.grip)
+        val label = if (skipped) "Undo skip" else if (done) "Undo check-in" else "Check in"
+        Box(
+            Modifier.size(44.dp).press(label = label) {
+                store.guard { if (skipped) store.unskip(h.id) else store.checkIn(h.id) }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            Ring(n.toFloat() / h.target, color, color.a(0x26), 34.dp, 3.dp, animate = live)
+            if (skipped) Ic(P.UNDO, 18.dp, C.Body2, stroke = 2.6f)
+            else CheckCircle(done, color, 22.dp, 2.dp, 14.dp, if (done && live) h.id else null, animate = live)
+        }
         Row(
             Modifier.weight(1f).fillMaxHeight().tap { store.guard { store.openDetail("habit", h.id) } },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Ring(n.toFloat() / h.target, color, color.a(0x26), 40.dp, 3.5.dp, animate = live)
-                Ic(P.cat(c.icon), 18.dp, color)
-            }
             Column(Modifier.weight(1f)) {
                 T(h.title, ts(15f, 650, C.Ink, lineHeight = 20f), maxLines = 1)
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -342,14 +364,9 @@ private fun HabitCardBody(store: Store, row: LRow.HabitRow, mod: Modifier, accen
                 if (skipped) P.SKIP else if (h.reminders.isNotEmpty()) P.BELL else P.CLOCK,
                 if (done) C.Bg else C.Chip, if (done) C.Muted2 else C.Body2,
             )
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(color.a(0x1F)), contentAlignment = Alignment.Center) {
+                Ic(P.cat(c.icon), 20.dp, color)
+            }
         }
-        val btnBg by animateColorAsState(if (skipped) C.Track else if (done) color else color.a(0x1F), tween(200), label = "hb")
-        val btnFg by animateColorAsState(if (skipped) C.Body2 else if (done) C.OnColor else color, tween(200), label = "hf")
-        Box(
-            Modifier.size(44.dp).press(label = if (skipped) "Undo skip" else if (done) "Undo check-in" else "Check in") {
-                store.guard { if (skipped) store.unskip(h.id) else store.checkIn(h.id) }
-            }.clip(RoundedCornerShape(14.dp)).background(btnBg),
-            contentAlignment = Alignment.Center,
-        ) { Ic(if (skipped) P.UNDO else if (done) P.CHECK else P.PLUS, 20.dp, btnFg, stroke = 2.6f) }
     }
 }

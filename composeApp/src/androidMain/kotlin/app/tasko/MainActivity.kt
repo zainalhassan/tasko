@@ -13,12 +13,13 @@ import io.github.jan.supabase.auth.handleDeeplinks
 import java.io.File
 
 /** Saves the whole app state as one JSON file in the app's private storage. */
-class FileStorage(private val file: File) : Storage {
+class FileStorage(private val file: File, private val onSaved: () -> Unit) : Storage {
     override fun load(): String? = if (file.exists()) file.readText() else null
     override fun save(json: String) {
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(json)
         if (!tmp.renameTo(file)) { file.writeText(json); tmp.delete() }
+        onSaved()
     }
 }
 
@@ -29,7 +30,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         store = Store(
-            FileStorage(File(filesDir, "tasko.json")),
+            FileStorage(File(filesDir, "tasko.json")) {
+                scheduleReminders()
+                requestReminderPermission()
+            },
             lifecycleScope,
             CloudConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY),
             AndroidGoogleAuth(this, BuildConfig.GOOGLE_WEB_CLIENT_ID),
@@ -50,6 +54,29 @@ class MainActivity : ComponentActivity() {
         store.cloud?.client?.handleDeeplinks(intent) { store.snack("You\u2019re signed in") }
     }
 
-    override fun onResume() { super.onResume(); store.tick(); store.syncNow() }
+    private fun requestReminderPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33 || isFinishing || !hasWindowFocus()) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("reminders", MODE_PRIVATE)
+        if (prefs.getBoolean("asked", false)) return
+        val data = store.data
+        if (data.tasks.any { it.time != null && !it.done && !it.wont } ||
+            data.habits.any { it.time != null || it.reminders.isNotEmpty() }) {
+            prefs.edit().putBoolean("asked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 45)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::store.isInitialized) requestReminderPermission()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        store.tick()
+        store.syncNow()
+        scheduleReminders()
+    }
     override fun onPause() { store.flushSave(); super.onPause() }
 }

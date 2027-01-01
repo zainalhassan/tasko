@@ -86,3 +86,9 @@ fun relDay(k: String, today: LocalDate): String {
 
 fun relHead(k: String, today: LocalDate): String = relDay(k, today).split(" · ").first()
 fun relTail(k: String, today: LocalDate): String = relDay(k, today).split(" · ").last()
+
+fun periodKey(h: Habit, d: LocalDate, weekStart: Int): String = when (h.period) {
+    "week" -> h.id + "|w" + weekStartOf(d, weekStart).key
+    "month" -> h.id + "|m" + d.year + "-" + d.monthNumber
+    else -> h.id + "|" + d.key
+}

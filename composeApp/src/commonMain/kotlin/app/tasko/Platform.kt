@@ -16,3 +16,6 @@ expect fun taskoFontFamily(): androidx.compose.ui.text.font.FontFamily
 
 @Composable
 expect fun UpdateSetting()
+
+@Composable
+expect fun ReminderSetting()

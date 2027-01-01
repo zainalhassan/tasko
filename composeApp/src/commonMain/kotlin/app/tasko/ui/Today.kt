@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
@@ -173,6 +174,7 @@ private fun TabsRow(store: Store, counts: Map<String, Int>, accent: Color) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BoxWithConstraints(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).background(C.Track).padding(4.dp)) {
             val tw = maxWidth / 3
+            val compact = tw < 80.dp
             val x by animateDpAsState(tw * idx, M.bouncy(), label = "pill")
             Box(Modifier.offset(x = x).width(tw).height(36.dp).shadow(2.dp, RoundedCornerShape(11.dp)).background(C.White, RoundedCornerShape(11.dp)))
             Row(Modifier.fillMaxSize()) {
@@ -183,8 +185,18 @@ private fun TabsRow(store: Store, counts: Map<String, Int>, accent: Color) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        T(labels[i], ts(14f, 750, col))
-                        T(" ${counts[id] ?: 0}", ts(12f, 700, C.Muted2))
+                        val badgeBg by animateColorAsState(if (i == idx) accent else C.White, tween(200), label = "countBg")
+                        val badgeFg by animateColorAsState(if (i == idx) C.OnColor else C.Muted, tween(200), label = "countFg")
+                        T(labels[i], ts(if (compact) 12f else 14f, 750, col), maxLines = 1)
+                        val size = if (compact) 17.dp else 20.dp
+                        Box(
+                            Modifier.padding(start = if (compact) 3.dp else 6.dp)
+                                .height(size).widthIn(min = size).clip(CircleShape).background(badgeBg)
+                                .padding(horizontal = if (compact) 3.dp else 5.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            T((counts[id] ?: 0).toString(), ts(if (compact) 10f else 11.5f, 800, badgeFg, tabular = true), maxLines = 1)
+                        }
                     }
                 }
             }
