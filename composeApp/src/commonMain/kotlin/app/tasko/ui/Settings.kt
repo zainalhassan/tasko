@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.tasko.core.ACTS
+import app.tasko.core.Buzz
 import app.tasko.core.Store
 
 @Composable
@@ -110,7 +111,7 @@ fun SettingsScreen(store: Store, accent: Color) {
                 Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (k, label) ->
                         ChoiceChip(label, d.theme == k, Modifier.weight(1f)) {
-                            if (d.theme != k) { store.buzz(app.tasko.core.Buzz.Tick); store.update { it.copy(theme = k) } }
+                            if (d.theme != k) { store.buzz(Buzz.Tick); store.update { it.copy(theme = k) } }
                         }
                     }
                 }
@@ -238,7 +239,11 @@ fun CategoriesScreen(store: Store, accent: Color) {
                     }.card(),
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().tap(enabled = subs.isNotEmpty()) { store.openCats[c.id] = !(store.openCats[c.id] ?: false); store.newCat = null }.padding(14.dp, 12.dp),
+                        Modifier.fillMaxWidth().tap(enabled = subs.isNotEmpty()) {
+                            store.buzz(Buzz.Tick)
+                            store.openCats[c.id] = !isOpen
+                            store.newCat = null
+                        }.padding(14.dp, 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {

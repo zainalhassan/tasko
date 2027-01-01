@@ -153,7 +153,7 @@ class Store(
     val leaving = mutableStateMapOf<String, String>()
     var active by mutableStateOf<String?>(null)
     var justAdded by mutableStateOf<String?>(null)
-    var doneOpen by mutableStateOf(true)
+    var doneOpen by mutableStateOf(false)
     var snack by mutableStateOf<Snack?>(null)
     var sortMenu by mutableStateOf(false)
     var drag by mutableStateOf<DragState?>(null)
@@ -571,7 +571,13 @@ class Store(
         anchor = today
     }
 
-    fun setTab(t: String) { if (t != data.tab) buzz(Buzz.Tick); listMove = 0; listFlip++; update { it.copy(tab = t) } }
+    fun setTab(t: String, direction: Int = 0) {
+        if (t == data.tab) return
+        buzz(Buzz.Tick)
+        listMove = direction
+        listFlip++
+        update { it.copy(tab = t) }
+    }
     fun setSort(v: String) { buzz(Buzz.Tick); listMove = 0; listFlip++; sortMenu = false; update { it.copy(sort = v) } }
     fun toggleAny() { buzz(if (data.showAny) Buzz.Off else Buzz.On); listMove = 0; listFlip++; sortMenu = false; update { it.copy(showAny = !it.showAny) } }
 

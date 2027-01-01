@@ -2,6 +2,10 @@ package app.tasko.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -55,8 +59,10 @@ import app.tasko.core.SW_FULL
 import app.tasko.core.SW_W
 import app.tasko.core.Store
 import app.tasko.core.SwipeState
+import app.tasko.core.mins
 import app.tasko.core.dayDiff
 import app.tasko.core.day
+import app.tasko.core.key
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -226,9 +232,22 @@ private fun GripHandle(store: Store, id: String, index: Int) {
 }
 
 @Composable
-private fun TimeChip(text: String, icon: String, bg: Color, fg: Color) {
+private fun TimeChip(text: String, icon: String, done: Boolean, overdue: Boolean) {
+    val bg = if (overdue) C.RedBg else if (done) C.Bg else C.Chip
+    val fg = if (overdue) C.RedText else if (done) C.Muted2 else C.Body2
+    val pulse = if (overdue) {
+        rememberInfiniteTransition(label = "overdue").animateFloat(
+            initialValue = 1f, targetValue = 1.035f,
+            animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+            label = "timePulse",
+        )
+    } else null
     Row(
-        Modifier.height(28.dp).clip(RoundedCornerShape(9.dp)).background(bg).padding(start = 7.dp, end = 9.dp),
+        Modifier.height(28.dp).graphicsLayer {
+            val scale = pulse?.value ?: 1f
+            scaleX = scale
+            scaleY = scale
+        }.clip(RoundedCornerShape(9.dp)).background(bg).padding(start = 7.dp, end = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -254,10 +273,10 @@ internal fun TaskCheck(task: app.tasko.core.Task, color: Color, popKey: Any?, la
 @Composable
 private fun CategoryIcon(icon: String, name: String, color: Color) {
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(color.a(0x1F))
+        Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(color.a(0x1F))
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
-    ) { Ic(P.cat(icon), 20.dp, color) }
+    ) { Ic(P.cat(icon), 14.dp, color) }
 }
 
 @Composable
@@ -312,8 +331,8 @@ private fun TaskCardBody(store: Store, row: LRow.TaskRow, mod: Modifier, accent:
                 }
                 TimeChip(
                     text, if (wont) P.XCIRC else P.CLOCK,
-                    if (od) C.RedBg else if (done) C.Bg else C.Chip,
-                    if (od) C.RedText else if (done) C.Muted2 else C.Body2,
+                    done = done,
+                    overdue = od || (!done && t.date == store.today.key && t.time != null && mins(t.time) < store.minuteTick),
                 )
             }
         }
@@ -366,7 +385,8 @@ private fun HabitCardBody(store: Store, row: LRow.HabitRow, mod: Modifier, accen
             if (ht != null || skipped) TimeChip(
                 if (skipped) "Skipped" else ht!!,
                 if (skipped) P.SKIP else if (h.reminders.isNotEmpty()) P.BELL else P.CLOCK,
-                if (done) C.Bg else C.Chip, if (done) C.Muted2 else C.Body2,
+                done = done,
+                overdue = !done && isT && ht != null && mins(ht) < store.minuteTick,
             )
         }
     }

@@ -29,7 +29,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -61,9 +65,12 @@ import androidx.compose.ui.window.PopupProperties
 import app.tasko.core.DAYS
 import app.tasko.core.MONTHS
 import app.tasko.core.Row as LRow
+import app.tasko.core.Buzz
 import app.tasko.core.Store
 import app.tasko.core.dayDiff
 import app.tasko.core.nowHour
+
+private val tabIds = listOf("all", "tasks", "habits")
 
 @Composable
 fun TodayScreen(store: Store, accent: Color) {
@@ -75,11 +82,59 @@ fun TodayScreen(store: Store, accent: Color) {
     }
     val tab = store.data.tab
     val custom = store.data.sort == "custom"
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 104.dp)) {
+    val list = rememberLazyListState()
+    val swipeTabs = Modifier.pointerInput(store, list) {
+        val threshold = 48.dp.toPx()
+        val gutter = 16.dp.toPx()
+        val gap = 8.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val start = down.position
+            val item = list.layoutInfo.visibleItemsInfo.firstOrNull {
+                start.y >= it.offset && start.y < it.offset + it.size
+            }
+            // Only empty space, including the margins and gaps around cards.
+            if (item != null) {
+                val blank = when (item.contentType) {
+                    "empty" -> true
+                    "card" -> start.x < gutter || start.x >= size.width - gutter ||
+                        start.y >= item.offset + item.size - gap
+                    else -> false
+                }
+                if (!blank) return@awaitEachGesture
+            }
+            var horizontal = false
+            while (true) {
+                val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                if (change.isConsumed || change.id != down.id) break
+                val delta = change.position - start
+                if (!horizontal && delta.getDistance() > viewConfiguration.touchSlop) {
+                    if (kotlin.math.abs(delta.x) <= kotlin.math.abs(delta.y)) break
+                    horizontal = true
+                }
+                if (horizontal) change.consume()
+                if (!change.pressed) {
+                    if (horizontal && kotlin.math.abs(delta.x) >= threshold) {
+                        val direction = if (delta.x < 0f) 1 else -1
+                        val index = tabIds.indexOf(store.data.tab) + direction
+                        tabIds.getOrNull(index)?.let { store.setTab(it, direction) }
+                    }
+                    break
+                }
+            }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().then(swipeTabs), state = list, contentPadding = PaddingValues(bottom = 104.dp)) {
         item(key = "header") { Header(store, accent) }
         if (store.data.showStrip) item(key = "strip") { WeekStrip(store, accent) }
         item(key = "tabs") { TabsRow(store, built.counts, accent) }
-        items(built.rows, key = { "$tab:${it.key}" }) { row ->
+        items(built.rows, key = { "$tab:${it.key}" }, contentType = {
+            when (it) {
+                is LRow.TaskRow, is LRow.HabitRow -> "card"
+                is LRow.Empty -> "empty"
+                else -> null
+            }
+        }) { row ->
             val doneIdx = (row as? LRow.TaskRow)?.doneIdx ?: (row as? LRow.HabitRow)?.doneIdx ?: -1
             val n = built.rows.count { ((it as? LRow.TaskRow)?.doneIdx ?: (it as? LRow.HabitRow)?.doneIdx ?: -1) >= 0 }
             val id = (row as? LRow.TaskRow)?.task?.id ?: (row as? LRow.HabitRow)?.habit?.id
@@ -116,7 +171,10 @@ private fun LazyItemScope.ListRow(store: Store, row: LRow, accent: Color) {
         is LRow.DoneHeader -> {
             val rot by animateFloatAsState(if (store.doneOpen) 180f else 0f, M.bouncy(), label = "done")
             Row(
-                Modifier.fillMaxWidth().tap(role = Role.Button) { store.doneOpen = !store.doneOpen }.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().tap(role = Role.Button) {
+                    store.buzz(Buzz.Tick)
+                    store.doneOpen = !store.doneOpen
+                }.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SectionLabel("Completed", "${row.n}")
@@ -172,7 +230,7 @@ private fun Header(store: Store, accent: Color) {
 
 @Composable
 private fun TabsRow(store: Store, counts: Map<String, Int>, accent: Color) {
-    val ids = listOf("all", "tasks", "habits")
+    val ids = tabIds
     val labels = listOf("All", "Tasks", "Habits")
     val idx = ids.indexOf(store.data.tab).coerceAtLeast(0)
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
