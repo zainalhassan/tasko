@@ -40,6 +40,7 @@ data class Draft(
     val subs: List<String> = emptyList(),
     val subNew: String = "",
     val keep: List<String> = emptyList(),
+    val reminderMinutes: List<Int> = listOf(0),
 )
 
 data class CatDraft(val name: String = "", val color: String = "#5B5BD6", val icon: String = "star", val parent: String? = null, val pop: Int = 0)
@@ -405,6 +406,23 @@ class Store(
         return total > dated
     }
 
+    /** A notification can refer to another date, independent of the open calendar. */
+    fun completeReminder(tag: String, date: LocalDate) {
+        val id = tag.substringAfter(':')
+        when (tag.substringBefore(':')) {
+            "task" -> {
+                val task = task(id) ?: return
+                if (task.done || task.wont || task.date != date.key) return
+                setTask(id) { it.copy(done = true, doneOn = today().key, doneAt = nowMs()) }
+            }
+            "habit" -> {
+                val habit = habit(id) ?: return
+                if (date.key < habit.since || skipped(habit, date) || countOf(habit, date) >= habit.target) return
+                update { it.record(habit, date, 1) }
+            }
+        }
+    }
+
     fun checkIn(id: String, quiet: Boolean = false) {
         val h = habit(id) ?: return
         val d = sel
@@ -704,7 +722,7 @@ class Store(
     fun editTask(t: Task) {
         openSheet("add")
         draft = Draft(
-            editId = t.id, title = t.title, cat = t.cat, whenIdx = 3, date = t.date,
+            editId = t.id, reminderMinutes = t.reminderMinutes, title = t.title, cat = t.cat, whenIdx = 3, date = t.date,
             time = t.time, prio = t.prio, loc = t.loc, subs = t.subs.map { it.title },
             originalRows = t.subs.indices.toList(),
         )
@@ -713,7 +731,7 @@ class Store(
     fun editHabit(h: Habit) {
         openSheet("add")
         draft = Draft(
-            editId = h.id, type = "habit", title = h.title, cat = h.cat,
+            editId = h.id, reminderMinutes = h.reminderMinutes, type = "habit", title = h.title, cat = h.cat,
             time = h.time, target = h.target, period = h.period, subs = h.steps,
             originalRows = h.steps.indices.toList(),
         )
@@ -867,7 +885,7 @@ class Store(
                     Sub(title, done = old?.done == true)
                 }
                 task.copy(
-                    title = e.title.trim(), cat = e.cat, date = draftDate(e), time = e.time,
+                    title = e.title.trim(), cat = e.cat, date = draftDate(e), time = e.time, reminderMinutes = e.reminderMinutes,
                     prio = e.prio, loc = e.loc?.trim()?.ifEmpty { null }, subs = subs,
                 )
             }
@@ -876,7 +894,7 @@ class Store(
             update { data ->
                 val edited = habit.copy(
                     title = e.title.trim(), cat = e.cat, target = e.target, period = e.period,
-                    time = e.time, steps = rows,
+                    time = e.time, reminderMinutes = e.reminderMinutes, steps = rows,
                 )
                 val steps = if (origins.size == habit.steps.size) data.steps else {
                     data.steps.mapNotNullTo(mutableSetOf()) { key ->
@@ -904,12 +922,12 @@ class Store(
             saveEdit(e.editId, e)
             return
         }
-        val blank = raw.copy(title = "", subs = emptyList(), subNew = "", keep = emptyList(), prio = null, type = e.type, whenIdx = 0, date = null, time = null)
+        val blank = raw.copy(reminderMinutes = listOf(0), title = "", subs = emptyList(), subNew = "", keep = emptyList(), prio = null, type = e.type, whenIdx = 0, date = null, time = null)
         val id = "n" + nowMs()
         buzz(Buzz.Confirm)
         if (e.type == "task") {
             val date = draftDate(e)
-            update { it.copy(tasks = it.tasks + Task(id, title, e.cat, date, e.time, e.prio, e.loc, subs = e.subs.map { s -> Sub(s) })) }
+            update { it.copy(tasks = it.tasks + Task(id, title, e.cat, date, e.time, e.prio, e.loc, reminderMinutes = e.reminderMinutes, subs = e.subs.map { s -> Sub(s) })) }
             sheetOpen = false
             draft = blank
             if (date != sel.key) later(350) {
@@ -917,7 +935,7 @@ class Store(
                 snack("Added to $where" + (e.time?.let { " at $it" } ?: ""))
             }
         } else {
-            update { it.copy(habits = it.habits + Habit(id, title, e.cat, e.target, e.period, e.time, steps = e.subs, since = minOf(sel, today).key)) }
+            update { it.copy(habits = it.habits + Habit(id, title, e.cat, e.target, e.period, e.time, reminderMinutes = e.reminderMinutes, steps = e.subs, since = minOf(sel, today).key)) }
             sheetOpen = false
             draft = blank
         }

@@ -24,6 +24,12 @@ class FileStorage(private val file: File, private val onSaved: () -> Unit) : Sto
 }
 
 class MainActivity : ComponentActivity() {
+    // Notification actions must see unsaved edits and update the same state as Compose.
+    companion object {
+        internal var currentStore: Store? = null
+            private set
+    }
+
     private lateinit var store: Store
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,9 +44,15 @@ class MainActivity : ComponentActivity() {
             CloudConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY),
             AndroidGoogleAuth(this, BuildConfig.GOOGLE_WEB_CLIENT_ID),
         )
+        currentStore = store
         store.onExit = { moveTaskToBack(true) }
         handleAuthLink(intent)
         setContent { App(store) }
+    }
+
+    override fun onDestroy() {
+        if (currentStore === store) currentStore = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -60,8 +72,8 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("reminders", MODE_PRIVATE)
         if (prefs.getBoolean("asked", false)) return
         val data = store.data
-        if (data.tasks.any { it.time != null && !it.done && !it.wont } ||
-            data.habits.any { it.time != null || it.reminders.isNotEmpty() }) {
+        if (data.tasks.any { it.time != null && it.reminderMinutes.isNotEmpty() && !it.done && !it.wont } ||
+            data.habits.any { (it.time != null && it.reminderMinutes.isNotEmpty()) || it.reminders.isNotEmpty() }) {
             prefs.edit().putBoolean("asked", true).apply()
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 45)
         }

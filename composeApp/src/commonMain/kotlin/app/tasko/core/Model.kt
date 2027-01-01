@@ -23,6 +23,7 @@ data class Task(
     val doneOn: String? = null,
     val doneAt: Long = 0,
     val subs: List<Sub> = emptyList(),
+    val reminderMinutes: List<Int> = listOf(0),
 )
 
 @Serializable
@@ -36,6 +37,7 @@ data class Habit(
     val reminders: List<String> = emptyList(),
     val steps: List<String> = emptyList(),
     val since: String,
+    val reminderMinutes: List<Int> = listOf(0),
 )
 
 @Serializable
@@ -116,3 +118,18 @@ class Act(val task: String, val habit: String, val taskIcon: String, val habitIc
 val ACT_IDS = listOf("done", "postpone", "wont", "delete", "open")
 
 val TAKEN_NAMES = setOf("admin", "tasko", "support", "help")
+
+fun reminderLabel(minutes: Int): String = when {
+    minutes == 0 -> "On time"
+    minutes == 60 -> "1 hour before"
+    minutes % 60 == 0 -> "${minutes / 60} hours before"
+    minutes == 1 -> "1 min before"
+    else -> "$minutes min before"
+}
+
+fun reminderSummary(time: String?, offsets: List<Int>, extraTimes: List<String> = emptyList()): String {
+    val labels = if (time == null) emptyList() else offsets.sortedDescending().map {
+        if (it == 0) "At $time" else reminderLabel(it)
+    }
+    return (labels + extraTimes.map { "At $it" }).distinct().joinToString("\n").ifEmpty { "None" }
+}

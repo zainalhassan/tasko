@@ -19,6 +19,9 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.input.KeyboardType
+import app.tasko.core.reminderLabel
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -114,12 +117,15 @@ fun SheetLayer(store: Store, accent: Color) {
     val density = LocalDensity.current.density
     var height by remember { mutableFloatStateOf(1f) }
     var drag by remember(open) { mutableFloatStateOf(0f) }
+    var releasedAtBottom by remember { mutableStateOf(false) }
     val y by animateFloatAsState(
         targetValue = if (open) drag / height else 1.05f,
-        animationSpec = if (drag > 0f) snap() else M.smooth(),
+        animationSpec = if (drag > 0f || (!open && releasedAtBottom)) snap() else M.smooth(),
         label = "sheetY",
     )
-    if (!open && y >= 1.04f) return
+    if (!open && (releasedAtBottom || y >= 1f)) return
+
+    LaunchedEffect(open) { if (open) releasedAtBottom = false }
 
     fun pull(delta: Float): Float {
         val previous = drag
@@ -131,6 +137,8 @@ fun SheetLayer(store: Store, accent: Color) {
         if (drag == 0f) return
         val farEnough = drag >= minOf(height * 0.3f, 120f * density)
         if (velocity > 900f * density || (farEnough && velocity > -900f * density)) {
+            // Once only the footer remains, release its hit area with the gesture.
+            releasedAtBottom = height - drag <= 96f * density
             store.closeSheet()
         } else {
             drag = 0f
@@ -158,7 +166,14 @@ fun SheetLayer(store: Store, accent: Color) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - y).coerceIn(0f, 1f) }.background(Color(0x610E0E18)).tap(enabled = open) { store.closeSheet() }.semantics { contentDescription = "Close" })
+        // A disabled clickable still intercepts taps. Release the background as soon as dismissal starts.
+        val dismiss = if (open) {
+            Modifier.tap { store.closeSheet() }.semantics { contentDescription = "Close" }
+        } else Modifier
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = (1f - y).coerceIn(0f, 1f) }
+                .background(Color(0x610E0E18)).then(dismiss),
+        )
         // The sheet never rises above the status bar, and sits on top of the keyboard.
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 24.dp).imePadding(), contentAlignment = Alignment.BottomCenter) {
         Column(
@@ -349,9 +364,9 @@ private fun AddView(store: Store, accent: Color) {
                 ts(13f, 600, C.Muted, lineHeight = 18f), Modifier.padding(top = 8.dp))
         }
         // date & time / reminder
-        FieldLabel(if (isTask) "Date & time" else "Reminder")
+        FieldLabel(if (isTask) "Date & time" else "Habit time")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val text = if (isTask) relHead(store.draftDate(e), store.today) + (e.time?.let { ", $it" } ?: " · Anytime") else e.time ?: "No reminder"
+            val text = if (isTask) relHead(store.draftDate(e), store.today) + (e.time?.let { ", $it" } ?: " · Anytime") else e.time ?: "Set a time"
             Row(
                 Modifier.weight(1f).height(52.dp).press { store.openPicker(isTask) }.clip(RoundedCornerShape(14.dp)).background(C.Chip).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -365,6 +380,9 @@ private fun AddView(store: Store, accent: Color) {
             if (clearable) IconBox(P.CLOSE, 52.dp, C.Chip, iconSize = 18.dp, stroke = 2.4f, label = if (isTask) "Reset to today, anytime" else "Remove reminder") {
                 if (isTask) store.setManual(listOf("date", "time")) { it.copy(whenIdx = 0, date = null, time = null) } else store.setManual(listOf("time")) { it.copy(time = null) }
             }
+        }
+        if (e.time != null) {
+            ReminderChoices(e.reminderMinutes, accent) { store.draft = store.draft.copy(reminderMinutes = it) }
         }
         if (editing && isTask) {
             FieldLabel("Location")
@@ -400,6 +418,47 @@ private fun AddView(store: Store, accent: Color) {
             }
             AddRow(d.subNew, if (isTask) "Add a subtask" else "Add a step", accent, { store.draft = store.draft.copy(subNew = it) }, { store.addDraftSub() }, Modifier.padding(start = 12.dp, end = 4.dp).heightIn(min = 46.dp))
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReminderChoices(selected: List<Int>, accent: Color, onChange: (List<Int>) -> Unit) {
+    val presets = listOf(0, 30, 60)
+    var custom by remember { mutableStateOf(false) }
+    var minutes by remember { mutableStateOf("") }
+    FieldLabel("Reminders", if (selected.isEmpty()) "Off" else selected.size.toString())
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        (presets + selected).distinct().sorted().forEach { offset ->
+            ChoiceChip(reminderLabel(offset), offset in selected, height = 36.dp) {
+                onChange(if (offset in selected) selected - offset else (selected + offset).sorted())
+            }
+        }
+        ChoiceChip("+ Custom", custom, height = 36.dp) { custom = !custom }
+    }
+    if (custom) {
+        val value = minutes.toIntOrNull()
+        val valid = value != null && value in 1..1439
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.width(76.dp).clip(RoundedCornerShape(12.dp)).background(C.Field).padding(12.dp)) {
+                if (minutes.isEmpty()) T("15", ts(15f, 600, C.Muted))
+                BasicTextField(
+                    minutes, { if (it.length <= 4 && it.all(Char::isDigit)) minutes = it },
+                    Modifier.fillMaxWidth().semantics { contentDescription = "Minutes before" },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = ts(15f, 700), cursorBrush = SolidColor(accent), singleLine = true,
+                )
+            }
+            T("minutes before", ts(14f, 600, C.Body2), Modifier.weight(1f))
+            T("Add", ts(15f, 750, if (valid) C.AccentText else C.Muted2),
+                Modifier.tap(enabled = valid) {
+                    onChange((selected + requireNotNull(value)).distinct().sorted())
+                    custom = false
+                    minutes = ""
+                }.padding(12.dp))
+        }
+        if (minutes.isNotEmpty() && !valid) T("Enter 1 to 1,439 minutes.", ts(13f, 600, C.RedText))
     }
 }
 

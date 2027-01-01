@@ -70,6 +70,9 @@ data class TaskRow(
     val subs: List<Sub> = emptyList(),
     val deleted: Boolean = false,
     @SerialName("updated_at") val updatedAt: String? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault
+    @SerialName("reminder_minutes") val reminderMinutes: List<Int> = listOf(0),
 )
 
 @Serializable
@@ -86,6 +89,9 @@ data class HabitRow(
     val since: String = "",
     val deleted: Boolean = false,
     @SerialName("updated_at") val updatedAt: String? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault
+    @SerialName("reminder_minutes") val reminderMinutes: List<Int> = listOf(0),
 )
 
 @Serializable

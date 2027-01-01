@@ -1,6 +1,10 @@
 package app.tasko.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -21,7 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -243,14 +247,46 @@ internal fun TaskCheck(task: app.tasko.core.Task, color: Color, popKey: Any?, la
     val done = task.done || task.wont
     Box(contentAlignment = Alignment.Center) {
         if (task.subs.isNotEmpty()) {
-            val progress = task.subs.count { it.done }.toFloat() / task.subs.size
-            Ring(progress, color, color.a(0x26), if (large) 42.dp else 34.dp, 3.dp, animate = animate)
+            val segments = task.subs.map { sub ->
+                animateColorAsState(
+                    if (sub.done) color else color.a(0x26),
+                    if (animate) tween(200) else snap(),
+                    label = "subtask",
+                )
+            }
+            Canvas(Modifier.size(if (large) 42.dp else 34.dp)) {
+                val stroke = 3.dp.toPx()
+                val diameter = size.minDimension - stroke
+                val sector = 360f / segments.size
+                // Keep gaps visible without crowding short segments on long lists.
+                val gap = if (segments.size == 1) 0f else minOf(8f, sector * 0.25f)
+                segments.forEachIndexed { index, tint ->
+                    drawArc(
+                        color = tint.value,
+                        startAngle = -90f + sector * index + gap / 2,
+                        sweepAngle = sector - gap,
+                        useCenter = false,
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(diameter, diameter),
+                        style = Stroke(stroke),
+                    )
+                }
+            }
         }
         CheckCircle(
             done, color, if (large) 30.dp else 22.dp, if (large) 2.5.dp else 2.dp,
             if (large) 18.dp else 14.dp, popKey, fillColor = if (task.wont) C.Faint else color, animate = animate,
         )
     }
+}
+
+@Composable
+private fun CategoryIcon(icon: String, name: String, color: Color) {
+    Box(
+        Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(color.a(0x1F))
+            .semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) { Ic(P.cat(icon), 20.dp, color) }
 }
 
 @Composable
@@ -277,12 +313,8 @@ private fun TaskCardBody(store: Store, row: LRow.TaskRow, mod: Modifier, accent:
             Column(Modifier.weight(1f)) {
                 val tc by animateColorAsState(if (done) C.Muted2 else C.Ink, if (live) tween(250) else snap(), label = "tc")
                 T(t.title, ts(15f, 650, tc, lineHeight = 20f, decoration = if (done) TextDecoration.LineThrough else null), maxLines = 1)
-                val hasMeta = c.id.isNotEmpty() || (t.prio != null && !done) || t.loc != null || t.subs.isNotEmpty()
+                val hasMeta = (t.prio != null && !done) || t.loc != null || t.subs.isNotEmpty()
                 if (hasMeta) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (c.id.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-                        T(c.name, ts(12f, 600, C.Muted, lineHeight = 16f), maxLines = 1)
-                    }
                     if (t.prio != null && !done) {
                         val pc = Color(PRIO.getValue(t.prio).color)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -300,6 +332,7 @@ private fun TaskCardBody(store: Store, row: LRow.TaskRow, mod: Modifier, accent:
                     }
                 }
             }
+            CategoryIcon(c.icon, c.name, color)
             if (t.time != null || od || wont) {
                 val text = when {
                     wont -> "Won\u2019t do"
@@ -348,25 +381,38 @@ private fun HabitCardBody(store: Store, row: LRow.HabitRow, mod: Modifier, accen
         ) {
             Column(Modifier.weight(1f)) {
                 T(h.title, ts(15f, 650, C.Ink, lineHeight = 20f), maxLines = 1)
-                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RollText("$n", ts(12f, 800, if (done) C.Green else C.Ink, lineHeight = 16f), animate = live && store.justAdded != h.id)
-                        T("/${h.target}" + if (per.isNotEmpty()) " $per" else "", ts(12f, 600, C.Muted, lineHeight = 16f), maxLines = 1)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Ic(P.FLAME, 13.dp, C.Flame, fill = true)
-                        T("${store.streakOf(h)}", ts(12f, 600, C.Muted, lineHeight = 16f))
-                    }
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RollText("$n", ts(12f, 800, if (done) C.Green else C.Ink, lineHeight = 16f), animate = live && store.justAdded != h.id)
+                    T("/${h.target}" + if (per.isNotEmpty()) " $per" else "", ts(12f, 600, C.Muted, lineHeight = 16f), maxLines = 1)
                 }
             }
+            val streak = store.streakOf(h)
+            val record = streak > 0 && remember(h, store.today, store.data.counts, store.data.skips, store.data.weekStart) {
+                store.bestOf(h)
+            } == streak
+            StreakBadge(streak, record)
+            CategoryIcon(c.icon, c.name, color)
             if (ht != null || skipped) TimeChip(
                 if (skipped) "Skipped" else ht!!,
                 if (skipped) P.SKIP else if (h.reminders.isNotEmpty()) P.BELL else P.CLOCK,
                 if (done) C.Bg else C.Chip, if (done) C.Muted2 else C.Body2,
             )
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(color.a(0x1F)), contentAlignment = Alignment.Center) {
-                Ic(P.cat(c.icon), 20.dp, color)
-            }
         }
+    }
+}
+
+@Composable
+private fun StreakBadge(streak: Int, record: Boolean) {
+    val tint = if (record) C.Gold else if (streak > 0) C.Flame else C.Muted
+    val label = "Streak: $streak" + if (record) ", personal best" else ""
+    Column(
+        Modifier.widthIn(min = 40.dp).height(40.dp).clip(RoundedCornerShape(13.dp))
+            .background(tint.a(if (record) 0x32 else 0x1F)).padding(horizontal = 5.dp)
+            .semantics { contentDescription = label },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Ic(P.FLAME, 16.dp, tint, fill = true)
+        T("$streak", ts(12f, 800, if (record) C.Gold else C.Body2, lineHeight = 15f, tabular = true), maxLines = 1)
     }
 }

@@ -50,6 +50,7 @@ object C {
     val Snack get() = pick(0xFF1B1C22, 0xFF2C2D36)
     val SnackAction = Color(0xFFB5B5FF)
     val Grip = Color(0xFF7D8196)
+    val Gold get() = pick(0xFF996000, 0xFFFFCE52)
     val Flame = Color(0xFFF0792B)
     val RingTrack get() = pick(0xFFE8E8EE, 0xFF2D2E37)
     val Accent get() = pick(0xFF5B5BD6, 0xFF6060D8)

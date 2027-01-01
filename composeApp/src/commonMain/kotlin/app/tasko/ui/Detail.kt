@@ -71,6 +71,7 @@ import app.tasko.core.Habit
 import app.tasko.core.MONTHS
 import app.tasko.core.PRIO
 import app.tasko.core.Store
+import app.tasko.core.reminderSummary
 import app.tasko.core.Task
 import app.tasko.core.addDays
 import app.tasko.core.day
@@ -176,7 +177,7 @@ private fun InfoCard(rows: List<InfoRow>) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Ic(r.icon, 20.dp, C.Muted)
                 T(r.label, ts(14.5f, 650, C.Body2), Modifier.weight(1f))
-                T(r.value, ts(14.5f, 750, r.color, lineHeight = 20f).copy(textAlign = TextAlign.End), Modifier.padding(vertical = 14.dp))
+                T(r.value, ts(14.5f, 750, r.color, lineHeight = 20f).copy(textAlign = TextAlign.End), Modifier.weight(1.8f, fill = false).padding(vertical = 14.dp))
             }
         }
     }
@@ -358,7 +359,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.TaskDetail(store: Sto
             listOf(
                 InfoRow(P.CAL, "Date", if (od) "Overdue · " + relTail(t.date, T) else relDay(t.date, T), if (od) C.RedText else C.Ink),
                 InfoRow(P.CLOCK, "Time", t.time ?: "Anytime"),
-                InfoRow(P.BELL, "Reminder", t.time?.let { "At $it" } ?: "None"),
+                InfoRow(P.BELL, "Reminders", reminderSummary(t.time, t.reminderMinutes)),
             ) + listOfNotNull(
                 t.prio?.let { InfoRow(P.FLAG, "Priority", PRIO.getValue(it).label, Color(PRIO.getValue(it).color)) },
                 t.loc?.let { InfoRow(P.PIN, "Location", it) },
@@ -510,7 +511,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
             }
         }
         DetailLabel("Schedule", "")
-        val rem = if (h.reminders.isNotEmpty()) h.reminders.first() + "–" + h.reminders.last() + " · " + h.reminders.size + " reminders" else h.time?.let { "At $it" } ?: "None"
+        val rem = reminderSummary(h.time, h.reminderMinutes, h.reminders)
         val perWord = when (h.period) { "week" -> "a week"; "month" -> "a month"; else -> "a day" }
         val par = c.parent?.let { store.cat(it) }
         InfoCard(
