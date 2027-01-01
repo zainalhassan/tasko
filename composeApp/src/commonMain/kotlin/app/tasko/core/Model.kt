@@ -68,6 +68,8 @@ data class AppData(
     val swipe: SwipeCfg = SwipeCfg(),
     val showStrip: Boolean = true,
     val weekStart: Int = 1,
+    /** "system", "light" or "dark". */
+    val theme: String = "system",
     /** Sync: items changed on this phone and not yet uploaded ("t:id", "h:id", "c:id", "m:key", "p"). */
     val pending: Set<String> = emptySet(),
     /** Sync: per table, the server time of the newest change already downloaded. */

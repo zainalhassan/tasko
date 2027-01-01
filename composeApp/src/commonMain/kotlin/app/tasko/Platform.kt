@@ -6,6 +6,13 @@ import androidx.compose.runtime.Composable
 @Composable
 expect fun BackHandler(enabled: Boolean, onBack: () -> Unit)
 
+/** Matches the status and navigation bar icons (and the window behind the app) to the theme. */
+@Composable
+expect fun SystemBars(dark: Boolean, bg: androidx.compose.ui.graphics.Color)
+
 /** The app font (Plus Jakarta Sans) for this platform. */
 @Composable
 expect fun taskoFontFamily(): androidx.compose.ui.text.font.FontFamily
+
+@Composable
+expect fun UpdateSetting()

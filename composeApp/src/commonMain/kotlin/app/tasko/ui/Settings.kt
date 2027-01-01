@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import app.tasko.UpdateSetting
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +71,7 @@ fun SettingsScreen(store: Store, accent: Color) {
             T("Settings", ts(24f, 800, lineHeight = 30f, letterSpacing = -0.02f))
         }
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).fillMaxWidth().card().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) { T(name.ifEmpty { "T" }.take(1).uppercase(), ts(23f, 800, C.White)) }
+            Box(Modifier.size(56.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) { T(name.ifEmpty { "T" }.take(1).uppercase(), ts(23f, 800, C.OnColor)) }
             Column {
                 T(name.ifEmpty { "You" }, ts(19f, 800, lineHeight = 24f, letterSpacing = -0.01f))
                 T("@" + d.uname.ifEmpty { "username" }, ts(14f, 650, C.Muted))
@@ -102,6 +103,19 @@ fun SettingsScreen(store: Store, accent: Color) {
             }
         }
         Group {
+            Column(Modifier.padding(16.dp, 14.dp)) {
+                T("Appearance", ts(15f, 750))
+                T("System follows your phone's dark mode", ts(13f, 600, C.Muted, lineHeight = 18f))
+                Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (k, label) ->
+                        ChoiceChip(label, d.theme == k, Modifier.weight(1f)) {
+                            if (d.theme != k) { store.buzz(app.tasko.core.Buzz.Tick); store.update { it.copy(theme = k) } }
+                        }
+                    }
+                }
+            }
+        }
+        Group {
             listOf(
                 Triple("Week strip", "Show the calendar strip on Today", d.showStrip) to { store.update { it.copy(showStrip = !it.showStrip) } },
                 Triple("Start week on Monday", "Turn off to start on Sunday", d.weekStart == 1) to { store.update { it.copy(weekStart = if (it.weekStart == 1) 0 else 1) } },
@@ -117,6 +131,8 @@ fun SettingsScreen(store: Store, accent: Color) {
             }
         }
         Group {
+            UpdateSetting()
+            Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
             Row(Modifier.fillMaxWidth().tap { store.step = 0 }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 T("Replay onboarding", ts(15f, 750), Modifier.weight(1f))
                 Chevron()
@@ -198,7 +214,7 @@ fun CategoriesScreen(store: Store, accent: Color) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Ic(P.PLUS, 18.dp, accent, stroke = 2.6f)
-                T("New", ts(14f, 800, accent))
+                T("New", ts(14f, 800, C.AccentText))
             }
         }
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

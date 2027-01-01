@@ -242,7 +242,7 @@ private fun SwipeCheckRow(done: Boolean, color: Color, onToggle: () -> Unit, onD
             ) {
                 val s by animateFloatAsState(if (armed) 1.15f else 0.9f, M.bouncy(), label = "subIcon")
                 Row(Modifier.graphicsLayer { scaleX = s; scaleY = s }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val fg = if (armed) C.White else C.Muted
+                    val fg = if (armed) C.OnColor else C.Muted
                     Ic(if (right) (if (done) P.UNDO else P.CHECK) else P.TRASH, 18.dp, fg, stroke = 2.4f)
                     T(if (right) (if (done) "Not done" else "Done") else "Delete", ts(13f, 800, fg))
                 }
@@ -315,7 +315,7 @@ fun AddRow(value: String, placeholder: String, color: Color, onChange: (String) 
             )
         }
         if (value.isNotBlank()) Box(Modifier.height(34.dp).press { onAdd() }.clip(RoundedCornerShape(10.dp)).background(color).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            T("Add", ts(13f, 800, C.White))
+            T("Add", ts(13f, 800, C.OnColor))
         }
     }
 }
@@ -323,7 +323,7 @@ fun AddRow(value: String, placeholder: String, color: Color, onChange: (String) 
 @Composable
 private fun Footer(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().background(C.Bg)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x0F161628)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp).navigationBarsPadding()) { content() }
     }
 }
@@ -374,7 +374,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.TaskDetail(store: Sto
     }
     Footer {
         val bg = animateColorAsState(if (done) C.Track else accent, tween(200), label = "dp").value
-        PrimaryButton(if (done) "Mark as not done" else "Mark complete", bg, if (done) C.Ink else C.White) { store.toggleTask(t.id, true) }
+        PrimaryButton(if (done) "Mark as not done" else "Mark complete", bg, if (done) C.Ink else C.OnColor) { store.toggleTask(t.id, true) }
     }
 }
 
@@ -435,9 +435,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
         Column(Modifier.fillMaxWidth().card().padding(14.dp)) {
             fun cell(frac: Float, future: Boolean): Triple<Color, Color, Boolean> = when {
                 future -> Triple(Color.Transparent, C.Muted2, true)
-                frac >= 1f -> Triple(color, C.White, false)
+                frac >= 1f -> Triple(color, C.OnColor, false)
                 frac > 0f -> Triple(color.a(0x4D), C.Ink, false)
-                else -> Triple(Color(0xFFEFEFF3), C.Muted, false)
+                else -> Triple(C.Chip, C.Muted, false)
             }
             if (daily) {
                 val dow = if (store.data.weekStart == 1) listOf("M", "T", "W", "T", "F", "S", "S") else listOf("S", "M", "T", "W", "T", "F", "S")
@@ -477,7 +477,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
                                 if (i == 0) m = m.border(4.dp, C.Ink, RoundedCornerShape(14.dp)).padding(2.dp)
                                 Column(m.clip(RoundedCornerShape(12.dp)).background(bg), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)) {
                                     T("$cnt/${h.target}", ts(14f, 800, fg))
-                                    T("${d.dayOfMonth} " + MONTHS[d.monthNumber - 1].take(3), ts(11f, 650, if (fg == C.White) Color.White.copy(alpha = 0.85f) else C.Muted))
+                                    T("${d.dayOfMonth} " + MONTHS[d.monthNumber - 1].take(3), ts(11f, 650, if (fg == C.OnColor) Color.White.copy(alpha = 0.85f) else C.Muted))
                                 }
                             }
                         }
@@ -512,8 +512,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
-                Ic(if (done) P.CHECK else P.PLUS, 20.dp, if (done) C.Ink else C.White, stroke = 2.6f)
-                T(if (done) "Done $per" else "Check in", ts(16f, 800, if (done) C.Ink else C.White))
+                Ic(if (done) P.CHECK else P.PLUS, 20.dp, if (done) C.Ink else C.OnColor, stroke = 2.6f)
+                T(if (done) "Done $per" else "Check in", ts(16f, 800, if (done) C.Ink else C.OnColor))
             }
         }
     }

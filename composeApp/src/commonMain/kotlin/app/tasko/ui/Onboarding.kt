@@ -81,7 +81,7 @@ private fun Hero(store: Store, accent: Color) {
                 Modifier.width(250.dp).height(60.dp).shadow(14.dp, RoundedCornerShape(16.dp), ambientColor = HeroShadow, spotColor = HeroShadow).background(C.White, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(C.Green2), contentAlignment = Alignment.Center) { Ic(P.CHECK, 14.dp, C.White, stroke = 3.2f) }
+                Box(Modifier.size(22.dp).clip(CircleShape).background(C.Green2), contentAlignment = Alignment.Center) { Ic(P.CHECK, 14.dp, C.OnColor, stroke = 3.2f) }
                 Column {
                     T("Dentist check-up", ts(14f, 700, C.Muted2, decoration = TextDecoration.LineThrough))
                     T("14:00 · Health", ts(11.5f, 600, C.Muted))
@@ -112,7 +112,7 @@ private fun Hero(store: Store, accent: Color) {
                 listOf(0.9f, 1f, 0.6f, 1f, 0.75f, 0.3f, 0f).forEachIndexed { i, v ->
                     val mid = i == 3
                     Box(Modifier.size(32.dp).clip(CircleShape).background(if (mid) C.Ink else Color.Transparent), contentAlignment = Alignment.Center) {
-                        Ring(v, if (mid) C.White else if (v >= 1f) C.Green2 else accent, if (mid) Color.White.copy(alpha = 0.22f) else C.RingTrack, 32.dp, 2.5.dp, animate = false)
+                        Ring(v, if (mid) C.White else if (v >= 1f) C.Green2 else accent, if (mid) C.White.copy(alpha = 0.22f) else C.RingTrack, 32.dp, 2.5.dp, animate = false)
                         T("${store.today.addDays(i - 3).dayOfMonth}", ts(12.5f, 700, if (mid) C.White else C.Ink))
                     }
                 }
@@ -137,8 +137,8 @@ fun Welcome(store: Store, accent: Color) {
         Box(Modifier.weight(1f)) { Hero(store, accent) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(accent), contentAlignment = Alignment.Center) {
-                Ic(P.LOGO_RING, 30.dp, C.White.copy(alpha = 0.45f), stroke = 2.4f)
-                Ic(P.LOGO_TICK, 30.dp, C.White, stroke = 2.8f)
+                Ic(P.LOGO_RING, 30.dp, C.OnColor.copy(alpha = 0.45f), stroke = 2.4f)
+                Ic(P.LOGO_TICK, 30.dp, C.OnColor, stroke = 2.8f)
             }
             T("Tasko", ts(36f, 800, lineHeight = 40f, letterSpacing = -0.03f))
         }
@@ -238,7 +238,7 @@ fun EmailStep(store: Store, accent: Color) {
         }
         T(msg, ts(13.5f, 650, if (store.emNote.isNotEmpty() && store.emError.isEmpty()) C.Green else C.RedText, lineHeight = 19f), Modifier.padding(top = 10.dp).heightIn(min = 20.dp))
         if (!create) Box(Modifier.offset(x = (-8).dp).height(40.dp).press { store.forgotPassword() }.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-            T("Forgot password?", ts(14f, 750, accent))
+            T("Forgot password?", ts(14f, 750, C.AccentText))
         }
         Box(Modifier.weight(1f))
         PrimaryButton(
@@ -250,7 +250,7 @@ fun EmailStep(store: Store, accent: Color) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
         ) {
             T(if (create) "Already have an account? " else "New to Tasko? ", ts(14.5f, 650, C.Body3))
-            T(if (create) "Sign in" else "Create an account", ts(14.5f, 800, accent))
+            T(if (create) "Sign in" else "Create an account", ts(14.5f, 800, C.AccentText))
         }
     }
 }

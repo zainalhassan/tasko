@@ -44,9 +44,10 @@ private data class Settings(
     val swipe: SwipeCfg = SwipeCfg(),
     val showStrip: Boolean = true,
     val weekStart: Int = 1,
+    val theme: String = "system",
 )
 
-private fun settingsOf(d: AppData) = Settings(d.tab, d.sort, d.order, d.showAny, d.swipe, d.showStrip, d.weekStart)
+private fun settingsOf(d: AppData) = Settings(d.tab, d.sort, d.order, d.showAny, d.swipe, d.showStrip, d.weekStart, d.theme)
 
 private fun <T> diffById(a: List<T>, b: List<T>, id: (T) -> String, prefix: String, out: MutableSet<String>, ordered: Boolean = false) {
     val am = a.withIndex().associate { id(it.value) to it }
@@ -229,7 +230,7 @@ class Sync(private val cloud: Cloud, private val store: Store, private val scope
                     uname = profile.username ?: d.uname,
                 )
                 if (s != null && profile.settings.isNotEmpty()) {
-                    d = d.copy(tab = s.tab, sort = s.sort, order = s.order, showAny = s.showAny, swipe = s.swipe, showStrip = s.showStrip, weekStart = s.weekStart)
+                    d = d.copy(tab = s.tab, sort = s.sort, order = s.order, showAny = s.showAny, swipe = s.swipe, showStrip = s.showStrip, weekStart = s.weekStart, theme = s.theme)
                 }
             }
             val cursor = d.cursor.toMutableMap()

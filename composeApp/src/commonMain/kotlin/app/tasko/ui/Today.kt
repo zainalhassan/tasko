@@ -68,23 +68,24 @@ import app.tasko.core.nowHour
 fun TodayScreen(store: Store, accent: Color) {
     val built = store.build()
     val density = LocalDensity.current.density
-    val listP = remember { Animatable(1f) }
+    val listP = remember(store.listFlip) { Animatable(if (store.listFlip > 0) 0f else 1f) }
     LaunchedEffect(store.listFlip) {
-        if (store.listFlip > 0) { listP.snapTo(0f); listP.animateTo(1f, M.smooth()) }
+        if (store.listFlip > 0) listP.animateTo(1f, M.smooth())
     }
+    val tab = store.data.tab
     val custom = store.data.sort == "custom"
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 104.dp)) {
         item(key = "header") { Header(store, accent) }
         if (store.data.showStrip) item(key = "strip") { WeekStrip(store, accent) }
         item(key = "tabs") { TabsRow(store, built.counts, accent) }
-        items(built.rows, key = { it.key }) { row ->
+        items(built.rows, key = { "$tab:${it.key}" }) { row ->
             val doneIdx = (row as? LRow.TaskRow)?.doneIdx ?: (row as? LRow.HabitRow)?.doneIdx ?: -1
             val n = built.rows.count { ((it as? LRow.TaskRow)?.doneIdx ?: (it as? LRow.HabitRow)?.doneIdx ?: -1) >= 0 }
             val id = (row as? LRow.TaskRow)?.task?.id ?: (row as? LRow.HabitRow)?.habit?.id
             val mod = Modifier.animateItem(
                 fadeInSpec = if (doneIdx >= 0) tween(300, delayMillis = 60 + doneIdx * 35) else null,
                 placementSpec = if (custom || (id != null && store.noPlace[id] == true)) null else spring(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = IntOffset(1, 1)),
-                fadeOutSpec = if (doneIdx >= 0) tween(200, delayMillis = (n - 1 - doneIdx) * 25) else tween(180),
+                fadeOutSpec = if (doneIdx >= 0) tween(200, delayMillis = (n - 1 - doneIdx) * 25) else null,
             )
             val added = remember { Animatable(1f) }
             LaunchedEffect(store.justAdded == id && id != null) {
@@ -133,7 +134,7 @@ private fun LazyItemScope.ListRow(store: Store, row: LRow, accent: Color) {
         ) {
             T(if (row.n == 1) "1 anytime item hidden" else "${row.n} anytime items hidden", ts(13.5f, 650, C.Muted), Modifier.weight(1f))
             Box(Modifier.height(36.dp).press { store.toggleAny() }.clip(RoundedCornerShape(10.dp)).background(accent.a(0x1F)).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                T("Show", ts(13f, 800, accent))
+                T("Show", ts(13f, 800, C.AccentText))
             }
         }
         is LRow.Empty -> Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -160,7 +161,7 @@ private fun Header(store: Store, accent: Color) {
         Box(
             Modifier.size(44.dp).press(label = "Settings") { store.setNav("me") }.clip(CircleShape).background(accent),
             contentAlignment = Alignment.Center,
-        ) { T((name.ifEmpty { "T" }).take(1).uppercase(), ts(17f, 800, C.White)) }
+        ) { T((name.ifEmpty { "T" }).take(1).uppercase(), ts(17f, 800, C.OnColor)) }
     }
 }
 

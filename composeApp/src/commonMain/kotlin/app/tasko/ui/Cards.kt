@@ -188,8 +188,8 @@ private fun SwipeSide(store: Store, kind: String, id: String, list: List<String>
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             ) {
                 if (wd > 24.dp) {
-                    Ic(if (kind == "task") A.taskIcon else A.habitIcon, 20.dp, C.White, stroke = 2.3f)
-                    T(if (kind == "task") A.task else A.habit, ts(11.5f, 800, C.White), maxLines = 1)
+                    Ic(if (kind == "task") A.taskIcon else A.habitIcon, 20.dp, C.OnColor, stroke = 2.3f)
+                    T(if (kind == "task") A.task else A.habit, ts(11.5f, 800, C.OnColor), maxLines = 1)
                 }
             }
         }
@@ -344,7 +344,7 @@ private fun HabitCardBody(store: Store, row: LRow.HabitRow, mod: Modifier, accen
             )
         }
         val btnBg by animateColorAsState(if (skipped) C.Track else if (done) color else color.a(0x1F), tween(200), label = "hb")
-        val btnFg by animateColorAsState(if (skipped) C.Body2 else if (done) C.White else color, tween(200), label = "hf")
+        val btnFg by animateColorAsState(if (skipped) C.Body2 else if (done) C.OnColor else color, tween(200), label = "hf")
         Box(
             Modifier.size(44.dp).press(label = if (skipped) "Undo skip" else if (done) "Undo check-in" else "Check in") {
                 store.guard { if (skipped) store.unskip(h.id) else store.checkIn(h.id) }

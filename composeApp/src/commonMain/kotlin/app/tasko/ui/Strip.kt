@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -144,7 +145,7 @@ fun WeekStrip(store: Store, accent: Color) {
                     Box(
                         Modifier.padding(end = 4.dp).height(32.dp).press { store.goToday() }.clip(RoundedCornerShape(10.dp)).background(accent.a(0x1F)).padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,
-                    ) { T("Today", ts(13f, 800, accent)) }
+                    ) { T("Today", ts(13f, 800, C.AccentText)) }
                 }
                 IconBox(P.BACK, 40.dp, Color.Transparent, iconSize = 20.dp, stroke = 2.2f, radius = 12.dp, label = if (store.expanded) "Previous month" else "Previous week") { shift(-1) }
                 IconBox(P.NEXT, 40.dp, Color.Transparent, iconSize = 20.dp, stroke = 2.2f, radius = 12.dp, label = if (store.expanded) "Next month" else "Next week") { shift(1) }
@@ -170,7 +171,12 @@ fun WeekStrip(store: Store, accent: Color) {
             else listOf(store.anchor.addDays(-7), store.anchor, store.anchor.addDays(7))
             val openDates = remember(store.data.tasks) { store.data.tasks.filter { !it.done && !it.wont }.map { it.date }.toSet() }
             Box(Modifier.fillMaxWidth().height(h.dp).clipToBounds()) {
-                Row(Modifier.requiredWidth((sw * 3).dp).graphicsLayer { translationX = dx.value * density }) {
+                // Measure every week before translating the selected one into the viewport.
+                Row(
+                    Modifier.requiredWidth((sw * 3).dp)
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
+                        .graphicsLayer { translationX = dx.value * density }
+                ) {
                     anchors.forEach { a ->
                         val g = grid(a, ws)
                         Column(Modifier.requiredWidth(sw.dp).graphicsLayer { translationY = -g.rowIdx * ROW * (1 - pc) * density }) {
@@ -202,7 +208,7 @@ private fun DayCell(store: Store, d: kotlinx.datetime.LocalDate, month: Int, pc:
     val prog = store.progress(d)
     val dot = k > T.toString() && k in openDates
     val bg by animateColorAsState(if (isSel) C.Ink else Color.Transparent, if (still) snap() else tween(260), label = "dbg")
-    val fg by animateColorAsState(if (isSel) C.White else if (isToday) accent else C.Ink, if (still) snap() else tween(260), label = "dfg")
+    val fg by animateColorAsState(if (isSel) C.White else if (isToday) C.AccentText else C.Ink, if (still) snap() else tween(260), label = "dfg")
     Box(
         modifier.height(44.dp).graphicsLayer { alpha = if (outside) 1f - 0.7f * pc else 1f }
             .tap { store.pick(d) }
@@ -210,7 +216,7 @@ private fun DayCell(store: Store, d: kotlinx.datetime.LocalDate, month: Int, pc:
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-            if (prog != null) Ring(prog, if (isSel) C.White else if (prog >= 0.999f) C.Green2 else accent, if (isSel) Color.White.copy(alpha = 0.22f) else C.RingTrack, 36.dp, 2.5.dp, animate = !still)
+            if (prog != null) Ring(prog, if (isSel) C.White else if (prog >= 0.999f) C.Green2 else accent, if (isSel) C.White.copy(alpha = 0.22f) else C.RingTrack, 36.dp, 2.5.dp, animate = !still)
             T("${d.dayOfMonth}", ts(14f, if (isSel || isToday) 800 else 600, fg))
             if (dot) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp).clip(CircleShape).background(if (isSel) C.White else accent))
         }

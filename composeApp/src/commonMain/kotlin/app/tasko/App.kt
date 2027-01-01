@@ -60,6 +60,9 @@ import kotlinx.coroutines.delay
 @Composable
 fun App(store: Store) {
     app.tasko.ui.TaskoFont = taskoFontFamily()
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    app.tasko.ui.DarkMode = when (store.data.theme) { "dark" -> true; "light" -> false; else -> systemDark }
+    SystemBars(app.tasko.ui.DarkMode, C.Bg)
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.compose.runtime.SideEffect {
         store.buzz = { b ->
@@ -159,7 +162,7 @@ private fun Fab(store: Store, accent: Color, modifier: Modifier) {
             .shadow(14.dp, RoundedCornerShape(19.dp), ambientColor = Color(0x8C282878), spotColor = Color(0x8C282878))
             .clip(RoundedCornerShape(19.dp)).background(accent),
         contentAlignment = Alignment.Center,
-    ) { Ic(P.PLUS, 26.dp, C.White, stroke = 2.6f) }
+    ) { Ic(P.PLUS, 26.dp, C.OnColor, stroke = 2.6f) }
 }
 
 @Composable
@@ -182,7 +185,7 @@ private fun SnackBar(store: Store, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        T(shown.text, ts(14f, 650, C.White, lineHeight = 19f), Modifier.weight(1f).padding(vertical = 14.dp))
+        T(shown.text, ts(14f, 650, C.OnColor, lineHeight = 19f), Modifier.weight(1f).padding(vertical = 14.dp))
         val undo = shown.undo
         if (undo != null) Box(Modifier.height(40.dp).press { undo() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
             T("Undo", ts(14f, 800, C.SnackAction))

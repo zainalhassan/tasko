@@ -128,7 +128,7 @@ fun CheckCircle(done: Boolean, color: Color, size: Dp, border: Dp, tick: Dp, pop
     Box(
         Modifier.size(size).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape).background(bg).border(border, color, CircleShape),
         contentAlignment = Alignment.Center,
-    ) { Ic(P.CHECK, tick, C.White.copy(alpha = tickA), stroke = if (size > 26.dp) 3.2f else if (size < 21.dp) 3.6f else 3.2f) }
+    ) { Ic(P.CHECK, tick, C.OnColor.copy(alpha = tickA), stroke = if (size > 26.dp) 3.2f else if (size < 21.dp) 3.6f else 3.2f) }
 }
 
 /** A number that rolls in from above when it changes. */
@@ -146,7 +146,7 @@ fun RollText(value: String, style: TextStyle, animate: Boolean = true) {
 
 /** Filled pill button used for primary actions. */
 @Composable
-fun PrimaryButton(text: String, bg: Color, fg: Color = C.White, enabled: Boolean = true, height: Dp = 54.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun PrimaryButton(text: String, bg: Color, fg: Color = C.OnColor, enabled: Boolean = true, height: Dp = 54.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.fillMaxWidth().height(height).press(enabled) { onClick() }
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }

@@ -139,7 +139,7 @@ private fun SheetBody(footer: @Composable () -> Unit, content: @Composable Colum
     Column {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) { content() }
         Box(
-            Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0f), 0.2f to Color.White))
+            Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to C.White.copy(alpha = 0f), 0.2f to C.White))
                 .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp).navigationBarsPadding(),
         ) { footer() }
     }
@@ -200,8 +200,8 @@ private fun AddView(store: Store, accent: Color) {
                     else -> t.label ?: ""
                 }
                 val icon = when (t.kind) { "date" -> P.CAL; "time" -> P.CLOCK; "prio" -> P.FLAG; "cat" -> P.cat(c!!.icon); "loc" -> P.PIN; else -> P.REPEAT }
-                val bg = pr?.let { Color(it.bg) } ?: c?.let { hex(it.color).a(0x1F) } ?: Color(0xFFEEEEFB)
-                val fg = pr?.let { Color(it.color) } ?: c?.let { hex(it.color) } ?: Color(0xFF3F3FB0)
+                val bg = pr?.let { if (DarkMode) Color(it.color).a(0x33) else Color(it.bg) } ?: c?.let { hex(it.color).a(0x1F) } ?: C.AccentTint
+                val fg = pr?.let { Color(it.color) } ?: c?.let { hex(it.color) } ?: C.Accent
                 val s = popScale(t.kind + t.raw, 380)
                 Row(
                     Modifier.graphicsLayer { scaleX = s; scaleY = s }.height(32.dp).clip(RoundedCornerShape(10.dp)).background(bg).padding(start = 9.dp, end = 4.dp),
@@ -254,7 +254,7 @@ private fun AddView(store: Store, accent: Color) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Ic(P.PLUS, 18.dp, accent, stroke = 2.6f)
-                T("New", ts(13.5f, 800, accent))
+                T("New", ts(13.5f, 800, C.AccentText))
             }
         }
         if (isTask) PrioritySlider(store, e.prio) else {
@@ -295,14 +295,14 @@ private fun AddView(store: Store, accent: Color) {
         }
         // subtasks / steps
         FieldLabel(if (isTask) "Subtasks" else "Steps", if (d.subs.isNotEmpty()) "${d.subs.size}" else "")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFF6F6F9))) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Field)) {
             d.subs.forEachIndexed { i, s ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(16.dp).border(2.dp, Color(0xFFB9BBC7), if (isTask) CircleShape else RoundedCornerShape(5.dp)))
+                    Box(Modifier.size(16.dp).border(2.dp, C.Faint, if (isTask) CircleShape else RoundedCornerShape(5.dp)))
                     T(s, ts(14.5f, 650), Modifier.weight(1f), maxLines = 1)
                     IconBox(P.CLOSE, 40.dp, Color.Transparent, C.Muted, 15.dp, 2.6f, 12.dp, "Remove $s") { store.draft = store.draft.copy(subs = store.draft.subs.filterIndexed { j, _ -> j != i }) }
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFECECF1)))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(C.Track))
             }
             AddRow(d.subNew, if (isTask) "Add a subtask" else "Add a step", accent, { store.draft = store.draft.copy(subNew = it) }, { store.addDraftSub() }, Modifier.padding(start = 12.dp, end = 4.dp).heightIn(min = 46.dp))
         }
@@ -354,10 +354,10 @@ private fun PrioritySlider(store: Store, prio: String?) {
                         }
                     },
             ) {
-                Box(Modifier.padding(top = 19.dp).fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFECECF1)))
+                Box(Modifier.padding(top = 19.dp).fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(C.Track))
                 Box(Modifier.padding(top = 19.dp).width(fill.dp).height(10.dp).clip(RoundedCornerShape(5.dp)).background(fillCol))
                 (0..3).forEach { i ->
-                    if (i > 0) Box(Modifier.offset(x = (16f + i * step - 3f).dp, y = 21.dp).size(6.dp).clip(CircleShape).background(if (i <= idx) C.White else Color(0xFFC9CAD4)))
+                    if (i > 0) Box(Modifier.offset(x = (16f + i * step - 3f).dp, y = 21.dp).size(6.dp).clip(CircleShape).background(if (i <= idx) C.OnColor else C.Faint))
                 }
                 Box(
                     Modifier.offset(x = (thumb - 16f).dp, y = 8.dp).size(32.dp).graphicsLayer { scaleX = sc; scaleY = sc }
@@ -432,7 +432,7 @@ private fun PickerView(store: Store, accent: Color) {
                                         Modifier.size(36.dp).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape).background(bg)
                                             .let { if (today && !sel) it.border(1.5.dp, accent, CircleShape) else it },
                                         contentAlignment = Alignment.Center,
-                                    ) { T("${d.dayOfMonth}", ts(14f, if (sel || today) 800 else 600, if (sel) C.White else if (today) accent else C.Ink)) }
+                                    ) { T("${d.dayOfMonth}", ts(14f, if (sel || today) 800 else 600, if (sel) C.OnColor else if (today) C.AccentText else C.Ink)) }
                                 }
                             }
                         }
@@ -512,8 +512,8 @@ private fun SwipeSheet(store: Store, accent: Color) {
                 (if (side == "left") cfg.reversed() else cfg).forEach { a ->
                     val A = ACTS.getValue(a)
                     Column(Modifier.width(80.dp).height(48.dp).background(Color(A.bg)), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
-                        Ic(A.taskIcon, 17.dp, C.White, stroke = 2.3f)
-                        T(A.task, ts(11f, 800, C.White), maxLines = 1)
+                        Ic(A.taskIcon, 17.dp, C.OnColor, stroke = 2.3f)
+                        T(A.task, ts(11f, 800, C.OnColor), maxLines = 1)
                     }
                 }
             }
