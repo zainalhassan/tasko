@@ -8,6 +8,7 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.providers.builtin.IDToken
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.storage.storage
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
@@ -113,6 +114,9 @@ data class ProfileRow(
     @SerialName("updated_at") val updatedAt: String? = null,
 )
 
+@Serializable
+data class AvatarRow(@SerialName("avatar_version") val version: Long? = null)
+
 /** A friendly message for a failed sign-in or sync call. */
 fun authMessage(e: Throwable, email: String = ""): String {
     val m = (e.message ?: "").lowercase()
@@ -137,6 +141,7 @@ class Cloud(config: CloudConfig) {
         }
         install(Postgrest)
         install(Realtime)
+        install(io.github.jan.supabase.storage.Storage)
     }
 
     val status: StateFlow<SessionStatus> get() = client.auth.sessionStatus
@@ -188,6 +193,35 @@ class Cloud(config: CloudConfig) {
     suspend fun upsertHabits(rows: List<HabitRow>) { if (rows.isNotEmpty()) client.from("habits").upsert(rows) { onConflict = "user_id,id" } }
     suspend fun upsertMarks(rows: List<MarkRow>) { if (rows.isNotEmpty()) client.from("habit_marks").upsert(rows) { onConflict = "user_id,key" } }
     suspend fun upsertProfile(row: ProfileRow) { client.from("profiles").upsert(row) { onConflict = "id" } }
+
+    // ---------- profile photo ----------
+
+    private fun avatarPath(uid: String) = "$uid/avatar.jpg"
+    private val avatars get() = client.storage.from("avatars")
+
+    /** The account's photo version, or null if it has no photo. */
+    suspend fun avatarVersion(uid: String): Long? =
+        client.from("profiles").select(io.github.jan.supabase.postgrest.query.Columns.list("avatar_version")) { filter { eq("id", uid) } }
+            .decodeSingleOrNull<AvatarRow>()?.version
+
+    /** Uploads the photo, then records its version so other devices fetch it. */
+    suspend fun uploadAvatar(uid: String, bytes: ByteArray, version: Long) {
+        avatars.upload(avatarPath(uid), bytes) { upsert = true; contentType = io.ktor.http.ContentType.Image.JPEG }
+        setAvatarVersion(uid, version)
+    }
+
+    /** Deletes the photo and clears its version. */
+    suspend fun deleteAvatar(uid: String) {
+        runCatching { avatars.delete(avatarPath(uid)) }
+        setAvatarVersion(uid, null)
+    }
+
+    suspend fun downloadAvatar(uid: String): ByteArray = avatars.downloadAuthenticated(avatarPath(uid))
+
+    private suspend fun setAvatarVersion(uid: String, version: Long?) {
+        // Upsert only these two columns, so the name and settings are left alone.
+        client.from("profiles").upsert(buildJsonObject { put("id", uid); put("avatar_version", version) }) { onConflict = "id" }
+    }
 
     /** Marks rows as deleted, so other devices remove them too. */
     suspend fun markDeleted(table: String, uid: String, ids: List<String>) {

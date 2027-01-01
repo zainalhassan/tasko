@@ -131,6 +131,19 @@ class Store(
         photos?.save(bytes)
         avatar = img
         buzz(Buzz.Confirm)
+        update { it.copy(avatarVersion = nowMs()) } // syncs when signed in
+    }
+
+    /** The photo's bytes, for uploading. */
+    fun photoBytes(): ByteArray? = photos?.load()
+
+    /** A photo change that arrived from another device. */
+    fun applyRemotePhoto(bytes: ByteArray?, version: Long?) {
+        val img = bytes?.let { app.tasko.decodeImage(it) }
+        if (bytes != null && img == null) return
+        photos?.save(bytes)
+        avatar = img
+        applyRemote { it.copy(avatarVersion = version) }
     }
 
     fun removePhoto() {
@@ -138,6 +151,7 @@ class Store(
         photos.save(null)
         avatar = null
         buzz(Buzz.Reject)
+        update { it.copy(avatarVersion = null) }
         snack("Photo removed") { setPhoto(before); snack = null }
     }
 
@@ -1044,6 +1058,8 @@ class Store(
         // Tasko 3.0.0 created preset categories on first run. Remove the ones that were never
         // changed and hold nothing, so they don't clutter the app. Anything in use stays.
         if (data.version < 2) update { d -> d.copy(version = 2, cats = withoutUnusedPresets(d)) }
+        // A photo chosen before photo sync existed has no version yet: give it one so it uploads.
+        if (data.avatarVersion == null && photos?.load() != null) update { it.copy(avatarVersion = nowMs()) }
     }
 
     private fun onSignedIn(acc: Account) {

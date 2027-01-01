@@ -72,6 +72,8 @@ data class AppData(
     val weekStart: Int = 1,
     /** "system", "light" or "dark". */
     val theme: String = "system",
+    /** When the profile photo last changed (the sync version); null when there is none. */
+    val avatarVersion: Long? = null,
     /** Sync: items changed on this phone and not yet uploaded ("t:id", "h:id", "c:id", "m:key", "p"). */
     val pending: Set<String> = emptySet(),
     /** Sync: per table, the server time of the newest change already downloaded. */

@@ -69,13 +69,16 @@ fun changedKeys(a: AppData, b: AppData): Set<String> {
         (ma.keys + mb.keys).forEach { if (ma[it] != mb[it]) out += "m:$it" }
     }
     if (a.name != b.name || a.uname != b.uname || settingsOf(a) != settingsOf(b)) out += "p"
+    if (a.avatarVersion != b.avatarVersion) out += "a"
     return out
 }
 
 /** Every item, for the first sync of this phone's data with an account. */
 fun allKeys(d: AppData): Set<String> =
     d.cats.map { "c:${it.id}" }.toSet() + d.tasks.map { "t:${it.id}" } + d.habits.map { "h:${it.id}" } +
-        marks(d).keys.map { "m:$it" } + "p"
+        marks(d).keys.map { "m:$it" } + "p" +
+        // Only a photo is uploaded on first sync; a phone without one leaves the account's alone.
+        (if (d.avatarVersion != null) setOf("a") else emptySet())
 
 // ---------- the engine ----------
 
@@ -154,10 +157,33 @@ class Sync(private val cloud: Cloud, private val store: Store, private val scope
             }
         }
 
+        // The photo goes after the profile, so its row exists.
+        var avatarError: Throwable? = null
+        if ("a" in pend) {
+            try {
+                val v = snap.avatarVersion
+                val bytes = if (v != null) store.photoBytes() else null
+                if (v != null && bytes != null) cloud.uploadAvatar(uid, bytes, v) else cloud.deleteAvatar(uid)
+            } catch (e: Throwable) {
+                avatarError = e
+            }
+        }
+
         // Only clear what was uploaded and hasn't changed again since.
-        val sent = pend - (if (profileError != null) setOf("p") else emptySet())
+        val sent = pend - (if (profileError != null) setOf("p") else emptySet()) - (if (avatarError != null) setOf("a") else emptySet())
         store.applyRemote { cur -> cur.copy(pending = cur.pending - (sent - changedKeys(snap, cur))) }
         profileError?.let { throw it }
+        avatarError?.let { throw it }
+    }
+
+    /** Fetches a photo changed on another device (or removes one deleted there). */
+    private suspend fun pullAvatar(uid: String) {
+        if ("a" in store.data.pending) return
+        val remote = cloud.avatarVersion(uid)
+        if (remote == store.data.avatarVersion) return
+        val bytes = if (remote != null) cloud.downloadAvatar(uid) else null
+        if ("a" in store.data.pending) return // changed here while downloading: this phone wins
+        store.applyRemotePhoto(bytes, remote)
     }
 
     private fun since(cursor: String?): String? = cursor?.let {
@@ -172,6 +198,7 @@ class Sync(private val cloud: Cloud, private val store: Store, private val scope
         val habits = cloud.habits(since(cur0["habits"]))
         val marksIn = cloud.marks(since(cur0["habit_marks"]))
         val profile = cloud.profile(uid)
+        pullAvatar(uid)
 
         store.applyRemote { d0 ->
             var d = d0

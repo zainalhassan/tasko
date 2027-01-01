@@ -135,7 +135,16 @@
     // The maximum file size allowed (e.g. "5MB", "500KB").
     "file_size_limit": "50MiB",
 
-    // Uncomment to configure local storage buckets
+    // Profile photos: private, one small JPEG per person at avatars/<user id>/avatar.jpg.
+    // Created on the hosted project with `supabase seed buckets --remote`.
+    "buckets": {
+      "avatars": {
+        "public": false,
+        "file_size_limit": "1MiB",
+        "allowed_mime_types": ["image/jpeg"]
+      }
+    },
+    // More bucket options:
     // "buckets": {
     //   "images": {
     //     "public": false,
