@@ -56,7 +56,8 @@ data class Picker(
     val dir: Int = 0,
 )
 
-class Snack(val text: String, val undo: (() -> Unit)?, val id: Long)
+/** A short message at the bottom; [undo] runs from its button, labelled [action]. */
+class Snack(val text: String, val undo: (() -> Unit)?, val id: Long, val action: String = "Undo")
 
 class Detail(val kind: String, val id: String, val rect: Rect)
 
@@ -384,11 +385,11 @@ class Store(
 
     // ---------- feedback ----------
 
-    fun snack(text: String, undo: (() -> Unit)? = null) {
+    fun snack(text: String, action: String = "Undo", ms: Long = 4200, undo: (() -> Unit)? = null) {
         val id = nowMs()
-        snack = Snack(text, undo, id)
+        snack = Snack(text, undo, id, action)
         snackJob?.cancel()
-        snackJob = later(4200) { if (snack?.id == id) snack = null }
+        snackJob = later(ms) { if (snack?.id == id) snack = null }
     }
 
     fun flash(id: String) {
@@ -536,7 +537,7 @@ class Store(
                 swipe = null
                 apply()
                 if (toCompleted) justAdded = id
-                if (msg != null) snack(msg, undo?.let { u -> { u(); snack = null; flash(id) } })
+                if (msg != null) snack(msg, undo = undo?.let { u -> { u(); snack = null; flash(id) } })
                 later(700) { noPlace.remove(id); if (justAdded == id) justAdded = null }
             }
         }
@@ -1258,8 +1259,9 @@ class Store(
             val l = leaving.containsKey(t.id)
             val res = t.done || t.wont
             if (t.date.isEmpty()) {
-                // No date: shown on today until done (then under Completed on the day it was done).
-                if (isT) { if (!res || l) openT.add(t) else if (t.doneOn == tk) doneT.add(t) }
+                // No date: shown on today and every future day until done; once done, it sits
+                // under Completed on the day it was finished. Past days don't show it.
+                if (!res || l) { if (sk >= tk) openT.add(t) } else if (t.doneOn == sk) doneT.add(t)
             } else if (t.date == sk) (if (res && !l) doneT else openT).add(t)
             else if (isT && t.date < tk) { if (!res || l) overdue.add(t) else if (t.doneOn == tk) doneT.add(t) }
         }

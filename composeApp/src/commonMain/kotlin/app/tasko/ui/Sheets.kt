@@ -365,7 +365,7 @@ private fun AddView(store: Store, accent: Color) {
         }
         // date & time / reminder
         FieldLabel(if (isTask) "Date & time" else "Habit time")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             val noDate = isTask && e.whenIdx < 0
             val text = if (noDate) "No date" else if (isTask) relHead(store.draftDate(e), store.today) + (e.time?.let { ", $it" } ?: " · Anytime") else e.time ?: "Set a time"
             Row(
@@ -379,15 +379,21 @@ private fun AddView(store: Store, accent: Color) {
             }
             // The × clears the date and time entirely, so a task can have neither.
             val clearable = if (isTask) !noDate else e.time != null
+            // The button's width (and the gap before it) animates, so the field grows into the
+            // space as it leaves and shrinks back when it returns.
             androidx.compose.animation.AnimatedVisibility(
                 clearable,
-                enter = androidx.compose.animation.scaleIn(M.bouncy()) + androidx.compose.animation.fadeIn(),
-                exit = androidx.compose.animation.scaleOut(M.snappy()) + androidx.compose.animation.fadeOut(),
+                enter = androidx.compose.animation.expandHorizontally(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = androidx.compose.ui.unit.IntSize(1, 1)), expandFrom = Alignment.Start) +
+                    androidx.compose.animation.fadeIn(tween(180, delayMillis = 60)) +
+                    androidx.compose.animation.scaleIn(M.bouncy(), initialScale = 0.6f),
+                exit = androidx.compose.animation.shrinkHorizontally(androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = androidx.compose.ui.unit.IntSize(1, 1)), shrinkTowards = Alignment.End) +
+                    androidx.compose.animation.fadeOut(tween(120)) +
+                    androidx.compose.animation.scaleOut(tween(160), targetScale = 0.6f),
             ) {
-                IconBox(P.CLOSE, 52.dp, C.Chip, iconSize = 18.dp, stroke = 2.4f, label = if (isTask) "Clear date and time" else "Remove reminder") {
+                Box(Modifier.padding(start = 8.dp)) { IconBox(P.CLOSE, 52.dp, C.Chip, iconSize = 18.dp, stroke = 2.4f, label = if (isTask) "Clear date and time" else "Remove reminder") {
                     store.buzz(app.tasko.core.Buzz.Off)
                     if (isTask) store.setManual(listOf("date", "time")) { it.copy(whenIdx = -1, date = null, time = null) } else store.setManual(listOf("time")) { it.copy(time = null) }
-                }
+                } }
             }
         }
         if (e.time != null) {

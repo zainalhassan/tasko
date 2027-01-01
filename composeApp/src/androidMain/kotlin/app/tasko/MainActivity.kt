@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         store = Store(
             FileStorage(File(filesDir, "tasko.json")) {
                 scheduleReminders()
-                requestReminderPermission()
+                runOnUiThread { checkReminderAccess() }
             },
             lifecycleScope,
             CloudConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_PUBLISHABLE_KEY),
@@ -78,22 +78,45 @@ class MainActivity : ComponentActivity() {
         store.cloud?.client?.handleDeeplinks(intent) { store.snack("You\u2019re signed in") }
     }
 
-    private fun requestReminderPermission() {
-        if (android.os.Build.VERSION.SDK_INT < 33 || isFinishing || !hasWindowFocus()) return
-        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        val prefs = getSharedPreferences("reminders", MODE_PRIVATE)
-        if (prefs.getBoolean("asked", false)) return
+    private var warnedReminders = false
+
+    /**
+     * Once there are reminders, make sure they can be shown. Android shows its permission prompt
+     * at most twice; after that (or if notifications were switched off in Settings) Tasko says so
+     * once per visit, with a button that opens the notification settings.
+     */
+    private fun checkReminderAccess() {
+        if (isFinishing || !hasWindowFocus() || !::store.isInitialized) return
         val data = store.data
-        if (data.tasks.any { it.time != null && it.reminderMinutes.isNotEmpty() && !it.done && !it.wont } ||
-            data.habits.any { (it.time != null && it.reminderMinutes.isNotEmpty()) || it.reminders.isNotEmpty() }) {
+        val wanted = data.tasks.any { it.time != null && it.date.isNotEmpty() && it.reminderMinutes.isNotEmpty() && !it.done && !it.wont } ||
+            data.habits.any { (it.time != null && it.reminderMinutes.isNotEmpty()) || it.reminders.isNotEmpty() }
+        if (!wanted) return
+        val manager = getSystemService(android.app.NotificationManager::class.java)
+        val channelOff = manager.getNotificationChannel("reminders")?.importance == android.app.NotificationManager.IMPORTANCE_NONE
+        if (manager.areNotificationsEnabled() && !channelOff) return
+        val prefs = getSharedPreferences("reminders", MODE_PRIVATE)
+        val permission = android.Manifest.permission.POST_NOTIFICATIONS
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !channelOff &&
+            checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            (!prefs.getBoolean("asked", false) || shouldShowRequestPermissionRationale(permission))
+        ) {
             prefs.edit().putBoolean("asked", true).apply()
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 45)
+            requestPermissions(arrayOf(permission), 45)
+            return
         }
+        if (warnedReminders) return
+        warnedReminders = true
+        store.snack("Notifications are off, so reminders can\u2019t reach you", action = "Turn on", ms = 8000, undo = {
+            val intent = if (channelOff && manager.areNotificationsEnabled())
+                Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, "reminders")
+            else Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            startActivity(intent.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+        })
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && ::store.isInitialized) requestReminderPermission()
+        if (hasFocus && ::store.isInitialized) checkReminderAccess()
     }
 
     override fun onResume() {

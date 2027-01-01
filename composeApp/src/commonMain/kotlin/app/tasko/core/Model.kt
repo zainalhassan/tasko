@@ -129,6 +129,16 @@ fun reminderLabel(minutes: Int): String = when {
     else -> "$minutes min before"
 }
 
+/** The exact clock times reminders go off (e.g. 13:45, 14:00), earliest first. */
+fun reminderTimes(time: String?, offsets: List<Int>, extraTimes: List<String> = emptyList()): List<String> {
+    fun hm(m: Int): String { val x = ((m % 1440) + 1440) % 1440; return (x / 60).toString().padStart(2, '0') + ":" + (x % 60).toString().padStart(2, '0') }
+    fun min(t: String) = t.take(2).toInt() * 60 + t.takeLast(2).toInt()
+    val fromTime = if (time == null) emptyList() else offsets.map { min(time) - it }
+    // Sort by when they fire relative to the task's time, so a reminder before midnight comes first.
+    val all = (fromTime.sorted().map { hm(it) } + extraTimes.sortedBy { min(it) }).distinct()
+    return all
+}
+
 fun reminderSummary(time: String?, offsets: List<Int>, extraTimes: List<String> = emptyList()): String {
     val labels = if (time == null) emptyList() else offsets.sortedDescending().map {
         if (it == 0) "At $time" else reminderLabel(it)

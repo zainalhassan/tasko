@@ -1,5 +1,6 @@
 package app.tasko.ui
 
+import app.tasko.core.reminderTimes
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -183,7 +184,8 @@ private fun CatPath(store: Store, catId: String, tintAlpha: Int) {
     }
 }
 
-private class InfoRow(val icon: String, val label: String, val value: String, val color: Color = C.Ink)
+/** One line of the info card. With [badges], the value is shown as a row of time chips instead. */
+private class InfoRow(val icon: String, val label: String, val value: String, val color: Color = C.Ink, val badges: List<String>? = null)
 
 @Composable
 private fun InfoCard(rows: List<InfoRow>) {
@@ -193,9 +195,26 @@ private fun InfoCard(rows: List<InfoRow>) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Ic(r.icon, 20.dp, C.Muted)
                 T(r.label, ts(14.5f, 650, C.Body2), Modifier.weight(1f))
-                T(r.value, ts(14.5f, 750, r.color, lineHeight = 20f).copy(textAlign = TextAlign.End), Modifier.weight(1.8f, fill = false).padding(vertical = 14.dp))
+                if (!r.badges.isNullOrEmpty()) androidx.compose.foundation.layout.FlowRow(
+                    Modifier.weight(1.8f, fill = false).padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) { r.badges.forEach { ReminderBadge(it) } }
+                else T(r.value, ts(14.5f, 750, r.color, lineHeight = 20f).copy(textAlign = TextAlign.End), Modifier.weight(1.8f, fill = false).padding(vertical = 14.dp))
             }
         }
+    }
+}
+
+/** A reminder's exact time, styled like the time chips on cards (the row's bell labels them). */
+@Composable
+private fun ReminderBadge(time: String) {
+    Row(
+        Modifier.height(30.dp).clip(RoundedCornerShape(9.dp)).background(C.Chip).padding(horizontal = 10.dp)
+            .semantics { contentDescription = "Reminder at $time" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T(time, ts(13f, 750, C.Body2, lineHeight = 16f, tabular = true), maxLines = 1)
     }
 }
 
@@ -410,7 +429,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.TaskDetail(store: Sto
             listOf(
                 InfoRow(P.CAL, "Date", if (t.date.isEmpty()) "No date" else if (od) "Overdue · " + relTail(t.date, T) else relDay(t.date, T), if (od) C.RedText else C.Ink),
                 InfoRow(P.CLOCK, "Time", t.time ?: "Anytime"),
-                InfoRow(P.BELL, "Reminders", reminderSummary(t.time, t.reminderMinutes)),
+                InfoRow(P.BELL, "Reminders", "None", badges = reminderTimes(t.time, t.reminderMinutes)),
             ) + listOfNotNull(
                 t.prio?.let { InfoRow(P.FLAG, "Priority", PRIO.getValue(it).label, Color(PRIO.getValue(it).color)) },
                 t.loc?.let { InfoRow(P.PIN, "Location", it) },
@@ -562,13 +581,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.HabitDetail(store: St
             }
         }
         DetailLabel("Schedule", "")
-        val rem = reminderSummary(h.time, h.reminderMinutes, h.reminders)
         val perWord = when (h.period) { "week" -> "a week"; "month" -> "a month"; else -> "a day" }
         val par = c.parent?.let { store.cat(it) }
         InfoCard(
             listOf(
                 InfoRow(P.GOAL, "Goal", "${h.target}" + (if (h.target == 1) " time " else " times ") + perWord),
-                InfoRow(P.BELL, "Reminders", rem),
+                InfoRow(P.BELL, "Reminders", "None", badges = reminderTimes(h.time, h.reminderMinutes, h.reminders)),
                 InfoRow(P.TAG, "Category", if (c.id.isEmpty()) "None" else if (par != null) par.name + " › " + c.name else c.name),
                 InfoRow(P.CAL, "Started", "${since.dayOfMonth} " + MONTHS[since.monthNumber - 1].take(3) + " " + since.year),
             ),

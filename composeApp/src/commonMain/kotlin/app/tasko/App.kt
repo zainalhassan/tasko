@@ -200,7 +200,7 @@ private fun SnackBar(store: Store, modifier: Modifier) {
         T(shown.text, ts(14f, 650, C.OnColor, lineHeight = 19f), Modifier.weight(1f).padding(vertical = 14.dp))
         val undo = shown.undo
         if (undo != null) Box(Modifier.height(40.dp).press { undo() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-            T("Undo", ts(14f, 800, C.SnackAction))
+            T(shown.action, ts(14f, 800, C.SnackAction))
         }
     }
 }
