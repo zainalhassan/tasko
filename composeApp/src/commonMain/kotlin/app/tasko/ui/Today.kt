@@ -317,7 +317,7 @@ private fun SortMenu(store: Store, accent: Color) {
                 listOf(
                     Triple("time", "Time", "Overdue first, then by time") to P.CLOCK,
                     Triple("prio", "Priority", "High first, then by time. Habits after") to P.FLAG,
-                    Triple("custom", "Custom", "Drag the handles to set your own order") to P.LIST,
+                    Triple("custom", "Custom", "Hold and drag any card to reorder") to P.LIST,
                 ).forEach { (o, icon) ->
                     val sel = store.data.sort == o.first
                     Row(

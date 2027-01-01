@@ -13,7 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -69,7 +74,7 @@ import kotlin.math.sign
 
 private val CardShadow = Color(0x10161628)
 
-/** One task or habit row: swipe actions behind, the card on top, optional reorder handle. */
+/** One task or habit row: swipe actions behind, the card on top, long-press reordering in Custom mode. */
 @Composable
 fun ItemCard(store: Store, row: LRow, accent: Color) {
     val isTask = row is LRow.TaskRow
@@ -130,6 +135,27 @@ fun ItemCard(store: Store, row: LRow, accent: Color) {
             .clip(RoundedCornerShape(16.dp))
             .background(C.White)
             .onGloballyPositioned { store.cardRects[row.key] = it.boundsInRoot() }
+            .pointerInput(id, grip, density) {
+                val index = grip ?: return@pointerInput
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        store.sortMenu = false
+                        store.swipe = null
+                        store.drag = app.tasko.core.DragState(id, index, index, 0f)
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        val drag = store.drag ?: return@detectDragGesturesAfterLongPress
+                        val dy = drag.dy + amount.y / density
+                        val to = (drag.from + (dy / ROW_STEP).roundToInt()).coerceIn(0, store.customIds.lastIndex)
+                        if (to != drag.to) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        store.drag = drag.copy(dy = dy, to = to)
+                    },
+                    onDragEnd = { store.dropDrag() },
+                    onDragCancel = { store.drag = null },
+                )
+            }
             .pointerInput(id, done) {
                 if (done) return@pointerInput
                 awaitEachGesture {
@@ -145,6 +171,7 @@ fun ItemCard(store: Store, row: LRow, accent: Color) {
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (store.drag?.id == id) return@awaitEachGesture
                         if (!ch.pressed) break
                         val d = ch.positionChange()
                         tx += d.x; ty += d.y
@@ -202,52 +229,31 @@ private fun SwipeSide(store: Store, kind: String, id: String, list: List<String>
 }
 
 @Composable
-private fun GripHandle(store: Store, id: String, index: Int) {
-    val density = LocalDensity.current.density
-    val haptic = LocalHapticFeedback.current
-    Box(
-        Modifier.width(26.dp).fillMaxHeight().padding(end = 0.dp)
-            .semantics { contentDescription = "Reorder. Drag to move." }
-            .pointerInput(id, index) {
-                detectDragGestures(
-                    onDragStart = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        store.sortMenu = false
-                        store.drag = app.tasko.core.DragState(id, index, index, 0f)
-                    },
-                    onDrag = { ch, amt ->
-                        ch.consume()
-                        val d = store.drag ?: return@detectDragGestures
-                        val dy = d.dy + amt.y / density
-                        val to = (d.from + (dy / ROW_STEP).roundToInt()).coerceIn(0, store.customIds.size - 1)
-                        if (to != d.to) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        store.drag = d.copy(dy = dy, to = to)
-                    },
-                    onDragEnd = { store.dropDrag() },
-                    onDragCancel = { store.dropDrag() },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) { Ic(P.GRIP, 16.dp, C.Grip, fill = true) }
-}
-
-@Composable
 private fun TimeChip(text: String, icon: String, done: Boolean, overdue: Boolean) {
     val bg = if (overdue) C.RedBg else if (done) C.Bg else C.Chip
     val fg = if (overdue) C.RedText else if (done) C.Muted2 else C.Body2
-    val pulse = if (overdue) {
-        rememberInfiniteTransition(label = "overdue").animateFloat(
-            initialValue = 1f, targetValue = 1.035f,
+    val outline = if (overdue) {
+        val red = C.Red
+        val opacity = rememberInfiniteTransition(label = "overdue").animateFloat(
+            initialValue = 0.15f, targetValue = 0.95f,
             animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
-            label = "timePulse",
+            label = "borderOpacity",
         )
-    } else null
+        Modifier.drawBehind {
+            val width = 1.5.dp.toPx()
+            val inset = width / 2f
+            drawRoundRect(
+                color = red.copy(alpha = opacity.value),
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - width, size.height - width),
+                cornerRadius = CornerRadius(9.dp.toPx() - inset),
+                style = Stroke(width),
+            )
+        }
+    } else Modifier
     Row(
-        Modifier.height(28.dp).graphicsLayer {
-            val scale = pulse?.value ?: 1f
-            scaleX = scale
-            scaleY = scale
-        }.clip(RoundedCornerShape(9.dp)).background(bg).padding(start = 7.dp, end = 9.dp),
+        Modifier.height(28.dp).clip(RoundedCornerShape(9.dp)).background(bg)
+            .then(outline).padding(start = 7.dp, end = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -290,7 +296,6 @@ private fun TaskCardBody(store: Store, row: LRow.TaskRow, mod: Modifier, accent:
     val live = store.active == t.id
     val popKey = if (done && live && store.justAdded != t.id) t.id + t.done + t.wont else null
     Row(mod.padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (row.grip != null) Box(Modifier.padding(end = 0.dp)) { GripHandle(store, t.id, row.grip) }
         Box(
             Modifier.size(44.dp).press(label = if (done) "Mark not done" else "Complete") { store.guard { store.toggleTask(t.id) } },
             contentAlignment = Alignment.Center,
@@ -352,7 +357,6 @@ private fun HabitCardBody(store: Store, row: LRow.HabitRow, mod: Modifier, accen
     val ht = store.habitTime(h, isT)
     val live = store.active == h.id
     Row(mod.padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (row.grip != null) GripHandle(store, h.id, row.grip)
         val label = if (skipped) "Undo skip" else if (done) "Undo check-in" else "Check in"
         Box(
             Modifier.size(44.dp).press(label = label) {
