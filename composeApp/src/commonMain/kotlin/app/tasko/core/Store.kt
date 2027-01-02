@@ -76,6 +76,13 @@ data class Retime(
     val id: String, val title: String, val orig: Int, val cur: Int,
     val x: Float, val y: Float, val dx: Float = 0f, val dy: Float = 0f,
     val cancel: Boolean = false, val movesToToday: Boolean = false,
+    /** The card had no time: letting go gives it [cur], even unmoved. */
+    val fresh: Boolean = false,
+    /** The day a task moves to (overdue -> today, undated -> the shown day); null keeps its date. */
+    val setDate: String? = null,
+    /** A habit, moved for [day] only. */
+    val habit: Boolean = false,
+    val day: String = "",
 )
 
 sealed class Row(val key: String) {
@@ -226,16 +233,33 @@ class Store(
     var active by mutableStateOf<String?>(null)
     var justAdded by mutableStateOf<String?>(null)
     var doneOpen by mutableStateOf(false)
+    /** The hidden Anytime cards, folded like Completed. */
+    var anyOpen by mutableStateOf(false)
     var snack by mutableStateOf<Snack?>(null)
     var sortMenu by mutableStateOf(false)
     var drag by mutableStateOf<DragState?>(null)
     var retime by mutableStateOf<Retime?>(null)
 
+    /** Where the wheel starts for a card with no time: the next quarter hour today, else 09:00. */
+    private fun freshStart(): Int = if (sel == today) ((minuteTick + 15) / 15 * 15).coerceAtMost(23 * 60 + 45) else 9 * 60
+
     fun startRetime(t: Task, x: Float, y: Float) {
-        val time = t.time ?: return
+        val start = t.time?.let(::mins) ?: freshStart()
         swipe = null; sortMenu = false
         buzz(Buzz.Fine)
-        retime = Retime(t.id, t.title, mins(time), mins(time), x, y, movesToToday = t.date.isNotEmpty() && day(t.date) < today)
+        val overdue = t.date.isNotEmpty() && day(t.date) < today
+        val setDate = if (overdue) today.key else if (t.date.isEmpty()) maxOf(sel, today).key else null
+        retime = Retime(t.id, t.title, start, start, x, y, movesToToday = overdue, fresh = t.time == null, setDate = setDate)
+    }
+
+    /** For a habit, the new time is for the shown day only. Past days can't be moved. */
+    fun startRetime(h: Habit, x: Float, y: Float) {
+        if (sel < today) return
+        val time = h.timeOn(sel.key)
+        val start = time?.let(::mins) ?: freshStart()
+        swipe = null; sortMenu = false
+        buzz(Buzz.Fine)
+        retime = Retime(h.id, h.title, start, start, x, y, habit = true, day = sel.key, fresh = time == null)
     }
 
     /** Down is later. Steps are 15 minutes and speed up the further the finger travels. */
@@ -260,13 +284,28 @@ class Store(
         val r = retime ?: return
         retime = null
         lastSwipe = nowMs() // the release mustn't also open the task
-        if (r.cancel || r.cur == r.orig) { if (r.cancel) buzz(Buzz.Off); return }
-        val t = data.tasks.firstOrNull { it.id == r.id } ?: return
+        if (r.cancel || (r.cur == r.orig && !r.fresh)) { if (r.cancel) buzz(Buzz.Off); return }
         val hm = pad(r.cur / 60) + ":" + pad(r.cur % 60)
-        setTask(r.id) { it.copy(time = hm, date = if (r.movesToToday) today.key else it.date) }
+        if (r.habit) {
+            val h = habit(r.id) ?: return
+            val keepFrom = today.addDays(-7).key
+            // Back to its usual time clears the change; old days are dropped as they pass.
+            val times = (h.dayTimes.filterKeys { it >= keepFrom } - r.day) + (if (hm == h.time) emptyMap() else mapOf(r.day to hm))
+            update { d -> d.copy(habits = d.habits.map { if (it.id == r.id) it.copy(dayTimes = times) else it }) }
+            buzz(Buzz.Confirm)
+            flash(r.id)
+            val whenText = if (r.day == today.key) "today" else "on " + relTail(r.day, today)
+            snack("${h.title} at $hm $whenText only") {
+                update { d -> d.copy(habits = d.habits.map { if (it.id == r.id) it.copy(dayTimes = h.dayTimes) else it }) }; flash(r.id); snack = null
+            }
+            return
+        }
+        val t = data.tasks.firstOrNull { it.id == r.id } ?: return
+        setTask(r.id) { it.copy(time = hm, date = r.setDate ?: it.date) }
         buzz(Buzz.Confirm)
         flash(r.id)
-        snack("Moved to $hm" + if (r.movesToToday) " today" else "") {
+        val dayText = when (r.setDate) { null -> ""; today.key -> " today"; else -> " on " + relTail(r.setDate, today) }
+        snack((if (r.fresh) "Set for $hm" else "Moved to $hm") + dayText) {
             setTask(r.id) { it.copy(time = t.time, date = t.date) }; flash(r.id); snack = null
         }
     }
@@ -373,8 +412,8 @@ class Store(
     fun countOf(h: Habit, d: LocalDate): Int = data.counts[pk(h, d)] ?: 0
     fun skipped(h: Habit, d: LocalDate): Boolean = data.skips.contains(pk(h, d))
 
-    fun habitTime(h: Habit, isToday: Boolean): String? {
-        if (h.time != null) return h.time
+    fun habitTime(h: Habit, isToday: Boolean, date: String = sel.key): String? {
+        h.timeOn(date)?.let { return it }
         if (h.reminders.isNotEmpty()) {
             if (!isToday) return h.reminders.first()
             val nm = minuteTick
@@ -1342,6 +1381,8 @@ class Store(
         if (showH) for (h in openH) { val ht = habitTime(h, isT); if (ht != null) timed.add(Timed(ht, h.id, null, h)) else anyH.add(h) }
         timed.sortBy { mins(it.at) }
         val hiddenAny = if (d.showAny) 0 else anyT.size + anyH.size
+        val hiddenT = if (d.showAny) emptyList() else anyT.toList()
+        val hiddenH = if (d.showAny) emptyList() else anyH.toList()
         if (!d.showAny) { anyT.clear(); anyH.clear() }
 
         val rows = mutableListOf<Row>()
@@ -1426,7 +1467,10 @@ class Store(
                 rows.addAll(grp)
             }
         }
-        if (hiddenAny > 0) rows.add(Row.Hidden("hidden-any", hiddenAny))
+        if (hiddenAny > 0) {
+            rows.add(Row.Hidden("hidden-any", hiddenAny))
+            if (anyOpen) { hiddenT.forEach { rows.add(tRow(it)) }; hiddenH.forEach { rows.add(hRow(it)) } }
+        }
         val openCount = (if (showT) overdue.size + openT.size else 0) + (if (showH) openH.size else 0)
         class Dn(val at: Long, val row: (Int) -> Row)
         val done = mutableListOf<Dn>()

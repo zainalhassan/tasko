@@ -38,7 +38,12 @@ data class Habit(
     val steps: List<String> = emptyList(),
     val since: String,
     val reminderMinutes: List<Int> = listOf(0),
-)
+    /** One-day time changes, date key -> "HH:MM"; other days keep [time]. */
+    val dayTimes: Map<String, String> = emptyMap(),
+) {
+    /** The time this habit is due on [date]: that day's change, or its usual time. */
+    fun timeOn(date: String): String? = dayTimes[date] ?: time
+}
 
 @Serializable
 data class SwipeCfg(val right: List<String> = listOf("done", "postpone"), val left: List<String> = listOf("wont", "delete"))

@@ -68,7 +68,7 @@ private fun Reminder.current(data: AppData): Reminder? {
     val habit = data.habits.firstOrNull { it.id == id } ?: return null
     val key = periodKey(habit, day(date), data.weekStart)
     if (date < habit.since || key in data.skips || (data.counts[key] ?: 0) >= habit.target) return null
-    if (!(habit.time == time && minutes in habit.reminderMinutes) && !(minutes == 0 && time in habit.reminders)) return null
+    if (!(habit.timeOn(date) == time && minutes in habit.reminderMinutes) && !(minutes == 0 && time in habit.reminders)) return null
     return copy(title = habit.title)
 }
 
@@ -93,9 +93,11 @@ private fun AppData.reminders(from: Long, now: Long): List<Reminder> = buildList
     }
     for (habit in habits) {
         // Older habits can also have independent clock times, unrelated to the goal time.
-        val times = (habit.reminders.map { it to 0 } + habit.reminderMinutes.mapNotNull { minutes ->
-            habit.time?.let { it to minutes }
+        // A one-day time change (dayTimes) replaces the usual time on that day only.
+        fun timesOn(d: java.time.LocalDate) = (habit.reminders.map { it to 0 } + habit.reminderMinutes.mapNotNull { minutes ->
+            habit.timeOn(d.toString())?.let { it to minutes }
         }).distinct()
+        val times = timesOn(today) + habit.dayTimes.keys.flatMap { k -> runCatching { timesOn(java.time.LocalDate.parse(k)) }.getOrDefault(emptyList()) }
         if (times.isEmpty()) continue
         val start = runCatching { java.time.LocalDate.parse(habit.since) }.getOrNull() ?: continue
         var date = maxOf(start, today)
@@ -107,7 +109,7 @@ private fun AppData.reminders(from: Long, now: Long): List<Reminder> = buildList
             if (nextFuture != null && midnight - lookAhead > nextFuture) break
             val key = periodKey(habit, day(date.toString()), weekStart)
             if (key !in skips && (counts[key] ?: 0) < habit.target) {
-                for ((time, minutes) in times) {
+                for ((time, minutes) in timesOn(date)) {
                     val at = timestamp(date, time) ?: continue
                     val fire = at - minutes * 60_000L
                     if (fire < from) continue

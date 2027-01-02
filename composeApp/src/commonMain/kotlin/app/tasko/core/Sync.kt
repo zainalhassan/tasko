@@ -141,7 +141,7 @@ class Sync(private val cloud: Cloud, private val store: Store, private val scope
 
         val habitIds = ids("h")
         val habits = snap.habits.filter { it.id in habitIds }.map { h ->
-            HabitRow(uid, h.id, h.title, h.cat, h.target, h.period, h.time, h.reminders, h.steps, h.since, reminderMinutes = h.reminderMinutes)
+            HabitRow(uid, h.id, h.title, h.cat, h.target, h.period, h.time, h.reminders, h.steps, h.since, reminderMinutes = h.reminderMinutes, dayTimes = h.dayTimes)
         }
         cloud.upsertHabits(habits)
         cloud.markDeleted("habits", uid, habitIds - habits.map { it.id }.toSet())
@@ -235,7 +235,7 @@ class Sync(private val cloud: Cloud, private val store: Store, private val scope
                     val i = list.indexOfFirst { it.id == r.id }
                     if (r.deleted) { if (i >= 0) list.removeAt(i) }
                     else {
-                        val h = Habit(r.id, r.title, r.cat, r.target, r.period, r.time, r.reminders, r.steps, r.since, reminderMinutes = r.reminderMinutes)
+                        val h = Habit(r.id, r.title, r.cat, r.target, r.period, r.time, r.reminders, r.steps, r.since, reminderMinutes = r.reminderMinutes, dayTimes = r.dayTimes)
                         if (i >= 0) list[i] = h else list.add(h)
                     }
                 }

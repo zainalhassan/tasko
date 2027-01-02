@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import app.tasko.core.Retime
 import app.tasko.core.Store
 import app.tasko.core.pad
+import app.tasko.core.key
 import kotlin.math.abs
 
 private const val ROW = 44f
@@ -101,7 +102,13 @@ fun RetimeOverlay(store: Store, accent: Color) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             T(r.title, ts(13f, 700, C.Muted), Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), maxLines = 1)
-            T(if (r.movesToToday) "Moves to today" else "Reschedule", ts(11.5f, 700, C.Muted2), Modifier.padding(top = 2.dp, bottom = 8.dp))
+            T(when {
+                r.habit -> if (r.day == store.today.key) "Just today" else "Just " + app.tasko.core.relTail(r.day, store.today)
+                r.movesToToday -> "Moves to today"
+                r.setDate != null -> if (r.setDate == store.today.key) "For today" else "For " + app.tasko.core.relTail(r.setDate, store.today)
+                r.fresh -> "Set a time"
+                else -> "Reschedule"
+            }, ts(11.5f, 700, C.Muted2), Modifier.padding(top = 2.dp, bottom = 8.dp))
             // the wheel
             // While cancelling, the panel stays solid and only the wheel fades.
             Box(Modifier.fillMaxWidth().height((ROW * 5).dp).graphicsLayer { alpha = 1f - 0.5f * dim }, contentAlignment = Alignment.Center) {
@@ -124,8 +131,8 @@ fun RetimeOverlay(store: Store, accent: Color) {
             }
             Box(Modifier.padding(top = 10.dp).height(22.dp), contentAlignment = Alignment.Center) {
                 T(
-                    if (r.cancel) "Let go to cancel" else delta(r.orig, r.cur),
-                    ts(14f, 800, if (r.cancel) C.RedText else if (r.cur == r.orig) C.Muted else C.AccentText, tabular = true),
+                    if (r.cancel) "Let go to cancel" else if (r.fresh) "Let go to set" else delta(r.orig, r.cur),
+                    ts(14f, 800, if (r.cancel) C.RedText else if (r.cur == r.orig && !r.fresh) C.Muted else C.AccentText, tabular = true),
                 )
             }
             Row(Modifier.padding(top = 2.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

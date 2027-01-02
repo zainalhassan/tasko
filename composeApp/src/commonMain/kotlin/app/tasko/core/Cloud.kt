@@ -94,6 +94,9 @@ data class HabitRow(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault
     @SerialName("reminder_minutes") val reminderMinutes: List<Int> = listOf(0),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault
+    @SerialName("day_times") val dayTimes: Map<String, String> = emptyMap(),
 )
 
 @Serializable

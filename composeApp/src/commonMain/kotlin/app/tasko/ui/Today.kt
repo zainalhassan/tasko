@@ -1,5 +1,6 @@
 package app.tasko.ui
 
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.AnimatedVisibility
@@ -128,10 +129,17 @@ fun TodayScreen(store: Store, accent: Color) {
             }
         }
     }
-    LazyColumn(Modifier.fillMaxSize().then(swipeTabs), state = list, contentPadding = PaddingValues(bottom = 104.dp)) {
-        item(key = "header") { Header(store, accent) }
-        if (store.data.showStrip) item(key = "strip") { WeekStrip(store, accent) }
-        item(key = "tabs") { TabsRow(store, built.counts, accent) }
+    // The greeting, week strip and tabs stay put; only the cards scroll beneath them.
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Column(Modifier.zIndex(1f).background(C.Bg)) {
+        Header(store, accent)
+        if (store.data.showStrip) WeekStrip(store, accent)
+        TabsRow(store, built.counts, accent)
+    }
+    val scrolled = list.canScrollBackward
+    val edge by animateFloatAsState(if (scrolled) 1f else 0f, tween(180), label = "edge")
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+    LazyColumn(Modifier.fillMaxSize().then(swipeTabs), state = list, contentPadding = PaddingValues(top = 2.dp, bottom = 104.dp)) {
         items(built.rows, key = { "$tab:${it.key}" }, contentType = {
             when (it) {
                 is LRow.TaskRow, is LRow.HabitRow -> "card"
@@ -164,6 +172,10 @@ fun TodayScreen(store: Store, accent: Color) {
             ) { ListRow(store, row, accent) }
         }
     }
+    // a soft edge under the fixed header once cards scroll beneath it
+    Box(Modifier.fillMaxWidth().height(10.dp).graphicsLayer { alpha = edge }.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x14000000), Color.Transparent))))
+    }
+    }
 }
 
 @Composable
@@ -195,14 +207,20 @@ private fun LazyItemScope.ListRow(store: Store, row: LRow, accent: Color) {
             T("NOW ${row.time}", ts(11f, 800, accent, lineHeight = 16f, letterSpacing = 0.04f))
             Box(Modifier.weight(1f).height(2.dp).clip(RoundedCornerShape(1.dp)).background(accent.copy(alpha = 0.45f)))
         }
-        is LRow.Hidden -> Row(
-            Modifier.padding(bottom = 8.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp))
-                .border(1.5.dp, C.Handle, RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            T(if (row.n == 1) "1 anytime item hidden" else "${row.n} anytime items hidden", ts(13.5f, 650, C.Muted), Modifier.weight(1f))
-            Box(Modifier.height(36.dp).press { store.toggleAny() }.clip(RoundedCornerShape(10.dp)).background(accent.a(0x1F)).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                T("Show", ts(13f, 800, C.AccentText))
+        // Hidden Anytime cards fold away like Completed; the chevron opens them in place.
+        is LRow.Hidden -> {
+            val rot by animateFloatAsState(if (store.anyOpen) 180f else 0f, M.bouncy(), label = "any")
+            Row(
+                Modifier.fillMaxWidth().tap(role = Role.Button) {
+                    store.buzz(Buzz.Tick)
+                    store.anyOpen = !store.anyOpen
+                }.semantics { contentDescription = (if (store.anyOpen) "Hide" else "Show") + " ${row.n} anytime items" }
+                    .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionLabel("Anytime", "${row.n}")
+                Box(Modifier.weight(1f))
+                Ic(P.CHEV_DOWN, 18.dp, C.Muted, Modifier.rotate(rot), stroke = 2.4f)
             }
         }
         is LRow.Empty -> Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {

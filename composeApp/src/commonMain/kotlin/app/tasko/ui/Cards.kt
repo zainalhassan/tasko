@@ -157,15 +157,16 @@ fun ItemCard(store: Store, row: LRow, accent: Color) {
                     onDragCancel = { store.drag = null },
                 )
             }
-            .pointerInput(id, grip, done, (row as? LRow.TaskRow)?.task?.time, density) {
-                // Hold a timed task (outside Custom order) to slide it to a new time.
-                val t = (row as? LRow.TaskRow)?.task ?: return@pointerInput
-                if (grip != null || done || t.time == null) return@pointerInput
+            .pointerInput(id, grip, done, (row as? LRow.TaskRow)?.task?.time ?: (row as? LRow.HabitRow)?.habit?.let { store.habitTime(it, false) }, density) {
+                // Hold a timed task or habit (outside Custom order) to slide it to a new time.
+                val t = (row as? LRow.TaskRow)?.task
+                val h = (row as? LRow.HabitRow)?.habit
+                if (grip != null || done || (h != null && store.sel < store.today)) return@pointerInput
                 detectDragGesturesAfterLongPress(
                     onDragStart = { at ->
                         val r = store.cardRects[row.key] ?: return@detectDragGesturesAfterLongPress
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        store.startRetime(t, r.left + at.x, r.top + at.y)
+                        if (t != null) store.startRetime(t, r.left + at.x, r.top + at.y) else store.startRetime(h!!, r.left + at.x, r.top + at.y)
                     },
                     onDrag = { change, amount -> change.consume(); store.moveRetime(amount.x / density, amount.y / density) },
                     onDragEnd = { store.endRetime() },
