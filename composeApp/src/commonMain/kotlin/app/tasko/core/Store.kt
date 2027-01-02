@@ -88,8 +88,8 @@ data class Retime(
 sealed class Row(val key: String) {
     class Header(key: String, val label: String, val count: Int, val color: Long?) : Row(key)
     class Now(key: String, val time: String) : Row(key)
-    class TaskRow(key: String, val task: Task, val overdue: Boolean, val dim: Float, val grip: Int? = null, val doneIdx: Int = -1) : Row(key)
-    class HabitRow(key: String, val habit: Habit, val dim: Float, val grip: Int? = null, val doneIdx: Int = -1) : Row(key)
+    class TaskRow(key: String, val task: Task, val overdue: Boolean, val dim: Float, val grip: Int? = null, val doneIdx: Int = -1, val anyIdx: Int = -1) : Row(key)
+    class HabitRow(key: String, val habit: Habit, val dim: Float, val grip: Int? = null, val doneIdx: Int = -1, val anyIdx: Int = -1) : Row(key)
     class Hidden(key: String, val n: Int) : Row(key)
     class Empty(key: String, val title: String, val text: String) : Row(key)
     class DoneHeader(key: String, val n: Int) : Row(key)
@@ -1380,10 +1380,13 @@ class Store(
         if (showT) for (t in openT) if (t.time != null) timed.add(Timed(t.time, t.id, t, null)) else anyT.add(t)
         if (showH) for (h in openH) { val ht = habitTime(h, isT); if (ht != null) timed.add(Timed(ht, h.id, null, h)) else anyH.add(h) }
         timed.sortBy { mins(it.at) }
-        val hiddenAny = if (d.showAny) 0 else anyT.size + anyH.size
-        val hiddenT = if (d.showAny) emptyList() else anyT.toList()
-        val hiddenH = if (d.showAny) emptyList() else anyH.toList()
-        if (!d.showAny) { anyT.clear(); anyH.clear() }
+        // Anytime cards fold into their own accordion (closed by default), like Completed.
+        // Custom order keeps them in the one hand-made list so they can still be reordered.
+        val fold = d.sort != "custom"
+        val hiddenAny = if (fold) anyT.size + anyH.size else 0
+        val hiddenT = if (fold) anyT.toList() else emptyList()
+        val hiddenH = if (fold) anyH.toList() else emptyList()
+        if (fold) { anyT.clear(); anyH.clear() }
 
         val rows = mutableListOf<Row>()
         fun tRow(t: Task, od: Boolean = false, grip: Int? = null) = Row.TaskRow("t-" + t.id, t, od, 1f, grip)
@@ -1469,7 +1472,11 @@ class Store(
         }
         if (hiddenAny > 0) {
             rows.add(Row.Hidden("hidden-any", hiddenAny))
-            if (anyOpen) { hiddenT.forEach { rows.add(tRow(it)) }; hiddenH.forEach { rows.add(hRow(it)) } }
+            if (anyOpen) {
+                var i = 0
+                hiddenT.forEach { rows.add(Row.TaskRow("t-" + it.id, it, false, 1f, null, anyIdx = i++)) }
+                hiddenH.forEach { rows.add(Row.HabitRow("h-" + it.id, it, 1f, null, anyIdx = i++)) }
+            }
         }
         val openCount = (if (showT) overdue.size + openT.size else 0) + (if (showH) openH.size else 0)
         class Dn(val at: Long, val row: (Int) -> Row)

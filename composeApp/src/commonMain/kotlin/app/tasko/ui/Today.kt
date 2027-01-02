@@ -147,8 +147,12 @@ fun TodayScreen(store: Store, accent: Color) {
                 else -> null
             }
         }) { row ->
-            val doneIdx = (row as? LRow.TaskRow)?.doneIdx ?: (row as? LRow.HabitRow)?.doneIdx ?: -1
-            val n = built.rows.count { ((it as? LRow.TaskRow)?.doneIdx ?: (it as? LRow.HabitRow)?.doneIdx ?: -1) >= 0 }
+            // Completed and Anytime cards cascade in and out when their section opens or closes.
+            fun doneOf(r: LRow) = (r as? LRow.TaskRow)?.doneIdx ?: (r as? LRow.HabitRow)?.doneIdx ?: -1
+            fun anyOf(r: LRow) = (r as? LRow.TaskRow)?.anyIdx ?: (r as? LRow.HabitRow)?.anyIdx ?: -1
+            val isAny = anyOf(row) >= 0
+            val doneIdx = if (isAny) anyOf(row) else doneOf(row)
+            val n = built.rows.count { (if (isAny) anyOf(it) else doneOf(it)) >= 0 }
             val id = (row as? LRow.TaskRow)?.task?.id ?: (row as? LRow.HabitRow)?.habit?.id
             val mod = Modifier.animateItem(
                 fadeInSpec = if (doneIdx >= 0) tween(300, delayMillis = 60 + doneIdx * 35) else null,
@@ -296,23 +300,6 @@ private fun TabsRow(store: Store, counts: Map<String, Int>, accent: Color) {
                             T((counts[id] ?: 0).toString(), ts(if (compact) 10f else 11.5f, 800, badgeFg, tabular = true), maxLines = 1)
                         }
                     }
-                }
-            }
-        }
-        val anyOn = store.data.showAny
-        val anyBg by animateColorAsState(if (anyOn) C.Track else C.Ink, tween(200), label = "anyBg")
-        val anyFg by animateColorAsState(if (anyOn) C.Ink else C.White, tween(200), label = "anyFg")
-        val slash by animateFloatAsState(if (anyOn) 0f else 1f, M.smooth(), label = "slash")
-        Box(
-            Modifier.size(44.dp).press(label = if (anyOn) "Hide anytime items" else "Show anytime items") { store.toggleAny() }
-                .clip(RoundedCornerShape(14.dp)).background(anyBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Ic(P.CLOCK, 20.dp, anyFg, stroke = 2.2f)
-            Canvas(Modifier.size(20.dp)) {
-                val s = size.width / 24f
-                if (slash > 0.01f) withTransform({ scale(s, s, Offset.Zero) }) {
-                    drawLine(anyFg, Offset(4.5f, 4.5f), Offset(4.5f + 15f * slash, 4.5f + 15f * slash), strokeWidth = 2.2f, cap = StrokeCap.Round)
                 }
             }
         }
