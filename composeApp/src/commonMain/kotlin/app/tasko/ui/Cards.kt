@@ -115,7 +115,8 @@ fun ItemCard(store: Store, row: LRow, accent: Color) {
         val s = store.settle
         if (s != null && s.first == id) { settleY.snapTo(s.second); settleY.animateTo(0f, M.bouncy()) }
     }
-    val lift by animateFloatAsState(if (dragging) 1.03f else 1f, M.bouncy(), label = "lift")
+    val retiming = store.retime?.id == id
+    val lift by animateFloatAsState(if (dragging || retiming) 1.03f else 1f, M.bouncy(), label = "lift")
     val y = if (dragging) dg!!.dy else shift + settleY.value
 
     Box(
@@ -156,6 +157,21 @@ fun ItemCard(store: Store, row: LRow, accent: Color) {
                     onDragCancel = { store.drag = null },
                 )
             }
+            .pointerInput(id, grip, done, (row as? LRow.TaskRow)?.task?.time, density) {
+                // Hold a timed task (outside Custom order) to slide it to a new time.
+                val t = (row as? LRow.TaskRow)?.task ?: return@pointerInput
+                if (grip != null || done || t.time == null) return@pointerInput
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { at ->
+                        val r = store.cardRects[row.key] ?: return@detectDragGesturesAfterLongPress
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        store.startRetime(t, r.left + at.x, r.top + at.y)
+                    },
+                    onDrag = { change, amount -> change.consume(); store.moveRetime(amount.x / density, amount.y / density) },
+                    onDragEnd = { store.endRetime() },
+                    onDragCancel = { store.cancelRetime() },
+                )
+            }
             .pointerInput(id, done) {
                 if (done) return@pointerInput
                 awaitEachGesture {
@@ -171,7 +187,7 @@ fun ItemCard(store: Store, row: LRow, accent: Color) {
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (store.drag?.id == id) return@awaitEachGesture
+                        if (store.drag?.id == id || store.retime?.id == id) return@awaitEachGesture
                         if (!ch.pressed) break
                         val d = ch.positionChange()
                         tx += d.x; ty += d.y

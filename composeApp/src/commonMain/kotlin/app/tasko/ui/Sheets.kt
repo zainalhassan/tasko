@@ -271,7 +271,8 @@ private fun AddView(store: Store, accent: Color) {
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(C.Underline))
         // smart chips
-        if (!editing) FlowRow(Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // While editing, the row only appears once something typed is picked up.
+        if (!editing || parsed.toks.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             parsed.toks.forEach { t ->
                 val c = if (t.kind == "cat") store.data.cats.firstOrNull { it.id == t.cat } else null
                 val pr = if (t.kind == "prio") PRIO[t.prio] else null
@@ -301,7 +302,7 @@ private fun AddView(store: Store, accent: Color) {
                     ) { Ic(P.CLOSE, 12.dp, fg, stroke = 3f) }
                 }
             }
-            if (parsed.toks.isEmpty()) T(
+            if (parsed.toks.isEmpty() && !editing) T(
                 if (d.title.isNotBlank()) "Tip: add a day, a time, @place or \u201chigh\u201d" else if (isTask) "Try \u201cGo shopping today @asda 4pm high\u201d" else "Try \u201cDrink water 8x a day\u201d",
                 ts(12.5f, 600, C.Muted2, lineHeight = 17f), Modifier.padding(top = 7.dp),
             )
@@ -402,9 +403,9 @@ private fun AddView(store: Store, accent: Color) {
         if (editing && isTask) {
             FieldLabel("Location")
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Field).padding(14.dp)) {
-                if (d.loc.isNullOrEmpty()) T("Add a location", ts(15f, 600, C.Muted))
+                if (e.loc.isNullOrEmpty()) T("Add a location", ts(15f, 600, C.Muted))
                 BasicTextField(
-                    d.loc.orEmpty(), { store.draft = store.draft.copy(loc = it) },
+                    e.loc.orEmpty(), { v -> store.setManual(listOf("loc")) { it.copy(loc = v) } },
                     Modifier.fillMaxWidth().semantics { contentDescription = "Location" },
                     textStyle = ts(15f, 650), cursorBrush = SolidColor(accent), singleLine = true,
                 )
@@ -493,8 +494,10 @@ private fun PrioritySlider(store: Store, prio: String?) {
         val step = (W - 32f) / 3f
         val drag = store.prioDrag
         val cx = drag ?: (16f + idx * step)
-        val thumb by animateFloatAsState(cx, if (drag != null) tween(90) else M.bouncy(), label = "thumb")
-        val fill by animateFloatAsState(if (idx > 0 || drag != null) cx else 0f, if (drag != null) tween(0) else M.bouncy(), label = "fill")
+        // One animated position drives both the dot and the line, so the line always ends at the dot.
+        // (At None the line sits hidden under the dot.)
+        val thumb by animateFloatAsState(cx, if (drag != null) androidx.compose.animation.core.spring(stiffness = 1800f) else M.bouncy(), label = "thumb")
+        val fill = thumb
         val fillCol by animateColorAsState(col, tween(220), label = "fc")
         val sc by animateFloatAsState(if (drag != null) 1.12f else 1f, M.bouncy(), label = "ts")
         val ring by animateDpAsState(if (drag != null) 8.dp else 0.dp, tween(200), label = "ring")

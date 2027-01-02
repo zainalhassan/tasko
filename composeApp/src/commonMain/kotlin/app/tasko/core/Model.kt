@@ -65,6 +65,8 @@ data class AppData(
     val doneAt: Map<String, Long> = emptyMap(),
     val tab: String = "all",
     val sort: String = "time",
+    /** "none" keeps the sort's own sections; "cat" groups open cards under their category. */
+    val group: String = "none",
     val order: List<String> = emptyList(),
     val showAny: Boolean = true,
     val swipe: SwipeCfg = SwipeCfg(),

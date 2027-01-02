@@ -1,5 +1,7 @@
 package app.tasko.ui
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -350,6 +352,36 @@ private fun SortMenu(store: Store, accent: Color) {
                         Ic(P.CHECK, 18.dp, accent.copy(alpha = if (sel) 1f else 0f), stroke = 2.8f)
                     }
                 }
+                GroupByRow(store, accent)
+            }
+        }
+    }
+}
+
+/** Group by None / Category, under the sort options. Custom order is one hand-made list, so it can't group. */
+@Composable
+private fun GroupByRow(store: Store, accent: Color) {
+    val custom = store.data.sort == "custom"
+    val on = store.data.group == "cat" && !custom
+    Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(C.Line))
+    Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp).graphicsLayer { alpha = if (custom) 0.45f else 1f }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Ic(P.TAG, 20.dp, C.Body2, stroke = 2.2f)
+            Column(Modifier.weight(1f)) {
+                T("Group by", ts(14.5f, 750))
+                T(if (custom) "Pick Time or Priority to group" else "Sections for each category", ts(12.5f, 600, C.Muted, lineHeight = 17f))
+            }
+        }
+        Row(Modifier.padding(top = 10.dp).fillMaxWidth().height(36.dp).clip(RoundedCornerShape(11.dp)).background(C.Chip).padding(3.dp)) {
+            listOf("none" to "None", "cat" to "Category").forEach { (v, label) ->
+                val sel = if (v == "cat") on else !on
+                val bg by animateColorAsState(if (sel) C.White else Color.Transparent, tween(180), label = "grp")
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(9.dp)).background(bg)
+                        .tap(role = Role.RadioButton, enabled = !custom) { if (!sel) store.setGroup(v) }
+                        .semantics { contentDescription = "Group by $label"; selected = sel },
+                    contentAlignment = Alignment.Center,
+                ) { T(label, ts(13.5f, if (sel) 800 else 650, if (sel) C.Ink else C.Muted)) }
             }
         }
     }

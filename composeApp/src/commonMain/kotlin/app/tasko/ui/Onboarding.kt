@@ -148,10 +148,7 @@ fun Welcome(store: Store, accent: Color) {
     Column(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 28.dp)) {
         Box(Modifier.weight(1f)) { Hero(store, accent) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(accent), contentAlignment = Alignment.Center) {
-                Ic(P.LOGO_RING, 30.dp, C.OnColor.copy(alpha = 0.45f), stroke = 2.4f)
-                Ic(P.LOGO_TICK, 30.dp, C.OnColor, stroke = 2.8f)
-            }
+            TaskoLogo(52.dp)
             T("Tasko", ts(36f, 800, lineHeight = 40f, letterSpacing = -0.03f))
         }
         T("Your day in one calm list. Tasks to tick off, habits to keep going.", ts(17f, 550, C.Body3, lineHeight = 25f), Modifier.padding(top = 14.dp, bottom = 24.dp))

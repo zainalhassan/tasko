@@ -184,8 +184,12 @@ internal fun Context.scheduleReminders(due: Long? = null) {
         alarms.cancel(alarm)
     } else {
         try {
-            if (exactAllowed()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm)
-            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm)
+            // Alarm-clock alarms are the one kind that Doze and phone makers' battery savers don't
+            // hold back, so reminders arrive on the minute. Android may show an alarm icon for them.
+            if (exactAllowed()) {
+                val show = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+                alarms.setAlarmClock(AlarmManager.AlarmClockInfo(next, show), alarm)
+            } else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm)
         } catch (_: SecurityException) {
             alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm)
         }

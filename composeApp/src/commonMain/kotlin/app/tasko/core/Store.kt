@@ -1,5 +1,7 @@
 package app.tasko.core
 
+import androidx.compose.ui.graphics.toArgb
+import app.tasko.ui.hex
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +66,17 @@ class Detail(val kind: String, val id: String, val rect: Rect)
 data class SwipeState(val id: String, val x: Float, val drag: Boolean)
 
 data class DragState(val id: String, val from: Int, val to: Int, val dy: Float)
+
+/**
+ * A hold-and-slide time change in progress. Times are minutes past midnight; [x]/[y] is where the
+ * hold began (root px); [dx]/[dy] is how far the finger has moved since (dp). [cancel] while the
+ * finger is slid sideways off the wheel.
+ */
+data class Retime(
+    val id: String, val title: String, val orig: Int, val cur: Int,
+    val x: Float, val y: Float, val dx: Float = 0f, val dy: Float = 0f,
+    val cancel: Boolean = false, val movesToToday: Boolean = false,
+)
 
 sealed class Row(val key: String) {
     class Header(key: String, val label: String, val count: Int, val color: Long?) : Row(key)
@@ -216,6 +229,49 @@ class Store(
     var snack by mutableStateOf<Snack?>(null)
     var sortMenu by mutableStateOf(false)
     var drag by mutableStateOf<DragState?>(null)
+    var retime by mutableStateOf<Retime?>(null)
+
+    fun startRetime(t: Task, x: Float, y: Float) {
+        val time = t.time ?: return
+        swipe = null; sortMenu = false
+        buzz(Buzz.Fine)
+        retime = Retime(t.id, t.title, mins(time), mins(time), x, y, movesToToday = t.date.isNotEmpty() && day(t.date) < today)
+    }
+
+    /** Down is later. Steps are 15 minutes and speed up the further the finger travels. */
+    fun moveRetime(ddx: Float, ddy: Float) {
+        val r = retime ?: return
+        val dx = r.dx + ddx
+        val dy = r.dy + ddy
+        val far = kotlin.math.abs(dy)
+        val steps = (kotlin.math.sign(dy) * kotlin.math.floor(far / 11f * (1f + far / 240f))).toInt()
+        val cur = when {
+            steps > 0 -> ((r.orig + 14) / 15 * 15).let { g -> if (g == r.orig) g + steps * 15 else g + (steps - 1) * 15 }
+            steps < 0 -> (r.orig / 15 * 15).let { g -> if (g == r.orig) g + steps * 15 else g + (steps + 1) * 15 }
+            else -> r.orig
+        }.coerceIn(minOf(0, r.orig), maxOf(23 * 60 + 45, r.orig))
+        val cancel = kotlin.math.abs(dx) > 84f
+        if (cancel != r.cancel) buzz(if (cancel) Buzz.Reject else Buzz.Tick)
+        else if (!cancel && cur != r.cur) buzz(Buzz.Tick)
+        retime = r.copy(dx = dx, dy = dy, cur = cur, cancel = cancel)
+    }
+
+    fun endRetime() {
+        val r = retime ?: return
+        retime = null
+        lastSwipe = nowMs() // the release mustn't also open the task
+        if (r.cancel || r.cur == r.orig) { if (r.cancel) buzz(Buzz.Off); return }
+        val t = data.tasks.firstOrNull { it.id == r.id } ?: return
+        val hm = pad(r.cur / 60) + ":" + pad(r.cur % 60)
+        setTask(r.id) { it.copy(time = hm, date = if (r.movesToToday) today.key else it.date) }
+        buzz(Buzz.Confirm)
+        flash(r.id)
+        snack("Moved to $hm" + if (r.movesToToday) " today" else "") {
+            setTask(r.id) { it.copy(time = t.time, date = t.date) }; flash(r.id); snack = null
+        }
+    }
+
+    fun cancelRetime() { if (retime != null) { retime = null; lastSwipe = nowMs() } }
     var settle by mutableStateOf<Pair<String, Float>?>(null)
     var swipe by mutableStateOf<SwipeState?>(null)
     var lastSwipe = 0L
@@ -638,6 +694,7 @@ class Store(
         update { it.copy(tab = t) }
     }
     fun setSort(v: String) { buzz(Buzz.Tick); listMove = 0; listFlip++; sortMenu = false; update { it.copy(sort = v) } }
+    fun setGroup(v: String) { buzz(Buzz.Tick); listMove = 0; listFlip++; sortMenu = false; update { it.copy(group = v) } }
     fun toggleAny() { buzz(if (data.showAny) Buzz.Off else Buzz.On); listMove = 0; listFlip++; sortMenu = false; update { it.copy(showAny = !it.showAny) } }
 
     fun saveOrder(ids: List<String>, movedId: String, from: Float) {
@@ -796,16 +853,20 @@ class Store(
         draft = Draft(
             editId = t.id, reminderMinutes = t.reminderMinutes, title = t.title, cat = t.cat, whenIdx = if (t.date.isEmpty()) -1 else 3, date = t.date.ifEmpty { null },
             time = t.time, prio = t.prio, loc = t.loc, subs = t.subs.map { it.title },
-            originalRows = t.subs.indices.toList(),
+            originalRows = t.subs.indices.toList(), keep = keepAsTyped(t.title, "task"),
         )
     }
+
+    /** Words already in a saved title stay plain text; only what's typed while editing is read. */
+    private fun keepAsTyped(title: String, type: String): List<String> =
+        smartParse(title, emptyList(), data.cats, today, type).toks.map { it.kind + ":" + it.raw.lowercase() }
 
     fun editHabit(h: Habit) {
         openSheet("add")
         draft = Draft(
             editId = h.id, reminderMinutes = h.reminderMinutes, type = "habit", title = h.title, cat = h.cat,
             time = h.time, target = h.target, period = h.period, subs = h.steps,
-            originalRows = h.steps.indices.toList(),
+            originalRows = h.steps.indices.toList(), keep = keepAsTyped(h.title, "habit"),
         )
     }
 
@@ -825,14 +886,18 @@ class Store(
         sheetMode = "add"
     }
 
-    fun parsed(): Parsed = if (draft.editId != null) Parsed(draft.title, emptyList()) else smartParse(draft.title, draft.keep, data.cats, today, draft.type)
+    fun parsed(): Parsed {
+        val p = smartParse(draft.title, draft.keep, data.cats, today, draft.type)
+        // Editing can't turn a task into a habit (or change a habit's goal by typing).
+        return if (draft.editId != null) p.copy(toks = p.toks.filter { it.kind != "repeat" }) else p
+    }
 
     /** The draft as it will be saved: manual choices plus whatever smart add found. */
     fun effDraft(): Pair<Draft, Parsed> {
         val d = draft
         val p = parsed()
-        if (d.editId != null) return d to p
-        var e = d.copy(title = p.clean.ifEmpty { d.title.trim() }, loc = null)
+        // When adding, a place only comes from @place; when editing, the Location field keeps its value.
+        var e = d.copy(title = p.clean.ifEmpty { d.title.trim() }, loc = if (d.editId != null) d.loc else null)
         val presets = listOf(0, 1, 7).map { today.addDays(it).key }
         for (t in p.toks) {
             e = when (t.kind) {
@@ -861,7 +926,6 @@ class Store(
 
     /** A manual pick wins: the matching typed words are removed from the title. */
     fun setManual(kinds: List<String>, fn: (Draft) -> Draft) {
-        if (draft.editId != null) { draft = fn(draft); return }
         val p = parsed()
         var title = draft.title
         p.toks.filter { it.kind in kinds }.forEach { title = title.replaceFirst(it.raw, " ") }
@@ -1342,6 +1406,24 @@ class Store(
                     anyT.forEach { rows.add(tRow(it)) }
                     anyH.forEach { rows.add(hRow(it)) }
                 }
+            }
+        }
+        // Group by category: keep the sort's order, but put each card under its category's header
+        // (categories in their list order, "No category" last). Custom order stays one list.
+        if (d.group == "cat" && d.sort != "custom") {
+            val cards = rows.filter { it is Row.TaskRow || it is Row.HabitRow }
+            rows.clear()
+            fun catOf(r: Row) = if (r is Row.TaskRow) r.task.cat else (r as Row.HabitRow).habit.cat
+            val known = d.cats.map { it.id }.toSet()
+            val byCat = cards.groupBy { catOf(it).takeIf { id -> id in known } ?: "" }
+            (d.cats.map { it.id } + "").forEach { id ->
+                val grp = byCat[id] ?: return@forEach
+                val c = cat(id)
+                val parent = c.parent?.let { p -> d.cats.firstOrNull { it.id == p } }
+                val label = if (id.isEmpty()) "No category" else if (parent != null) parent.name + " › " + c.name else c.name
+                val color = if (id.isEmpty()) null else hex(c.color).toArgb().toLong() and 0xFFFFFFFFL
+                rows.add(Row.Header("s-cat-" + id.ifEmpty { "none" }, label, grp.size, color))
+                rows.addAll(grp)
             }
         }
         if (hiddenAny > 0) rows.add(Row.Hidden("hidden-any", hiddenAny))

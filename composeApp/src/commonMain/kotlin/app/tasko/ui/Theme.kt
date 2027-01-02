@@ -1,5 +1,7 @@
 package app.tasko.ui
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.getValue
@@ -99,3 +101,14 @@ object M {
     fun <T> bouncy(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.57f, stiffness = 380f)
     fun <T> snappy(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.86f, stiffness = 600f)
 }
+
+/** The logo's not-flat look for any colour: lighter top left, deeper bottom right, a soft top sheen. */
+fun androidx.compose.ui.Modifier.glossy(c: Color, shape: androidx.compose.ui.graphics.Shape): androidx.compose.ui.Modifier =
+    this.clip(shape).drawBehind {
+        if (c.alpha == 0f) return@drawBehind
+        val solid = c.copy(alpha = 1f)
+        val light = androidx.compose.ui.graphics.lerp(solid, Color.White, 0.2f).copy(alpha = c.alpha)
+        val deep = androidx.compose.ui.graphics.lerp(solid, Color.Black, 0.16f).copy(alpha = c.alpha)
+        drawRect(androidx.compose.ui.graphics.Brush.linearGradient(listOf(light, c, deep), androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, size.height)))
+        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.2f * c.alpha), Color.Transparent), endY = size.height * 0.55f))
+    }

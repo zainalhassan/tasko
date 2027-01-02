@@ -1,5 +1,7 @@
 package app.tasko.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -88,7 +90,7 @@ fun SectionLabel(text: String, count: String = "", color: Color = C.Muted, modif
 fun Toggle(on: Boolean, accent: Color = C.Accent) {
     val track by animateColorAsState(if (on) accent else C.Handle, tween(220), label = "track")
     val x by androidx.compose.animation.core.animateDpAsState(if (on) 20.dp else 0.dp, M.bouncy(), label = "knob")
-    Box(Modifier.size(52.dp, 32.dp).clip(RoundedCornerShape(16.dp)).background(track)) {
+    Box(Modifier.size(52.dp, 32.dp).glossy(track, RoundedCornerShape(16.dp))) {
         Box(Modifier.padding(4.dp).offset(x = x).size(24.dp).shadow(2.dp, CircleShape).background(C.White, CircleShape))
     }
 }
@@ -157,7 +159,7 @@ fun CheckCircle(done: Boolean, color: Color, size: Dp, border: Dp, tick: Dp, pop
     val tickA by animateFloatAsState(if (done) 1f else 0f, if (animate) tween(150) else tween(0), label = "tick")
     val s = popScale(popKey)
     Box(
-        Modifier.size(size).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape).background(bg).border(border, color, CircleShape),
+        Modifier.size(size).graphicsLayer { scaleX = s; scaleY = s }.glossy(bg, CircleShape).border(border, color, CircleShape),
         contentAlignment = Alignment.Center,
     ) { Ic(P.CHECK, tick, C.OnColor.copy(alpha = tickA), stroke = if (size > 26.dp) 3.2f else if (size < 21.dp) 3.6f else 3.2f) }
 }
@@ -181,7 +183,7 @@ fun PrimaryButton(text: String, bg: Color, fg: Color = C.OnColor, enabled: Boole
     Box(
         modifier.fillMaxWidth().height(height).press(enabled) { onClick() }
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .clip(RoundedCornerShape(16.dp)).background(bg),
+            .glossy(bg, RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
     ) { T(text, ts(16f, 800, fg)) }
 }
@@ -226,7 +228,7 @@ fun Col(modifier: Modifier = Modifier, gap: Dp = 0.dp, content: @Composable () -
 @androidx.compose.runtime.Composable
 fun Avatar(store: app.tasko.core.Store, size: androidx.compose.ui.unit.Dp, textSize: Float, accent: Color, modifier: Modifier = Modifier, name: String = store.data.name) {
     val img = store.avatar
-    Box(modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(accent), contentAlignment = androidx.compose.ui.Alignment.Center) {
+    Box(modifier.size(size).glossy(accent, androidx.compose.foundation.shape.CircleShape), contentAlignment = androidx.compose.ui.Alignment.Center) {
         if (img != null) androidx.compose.foundation.Image(
             img, contentDescription = "Profile photo", modifier = Modifier.matchParentSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
@@ -245,5 +247,30 @@ fun PhotoAvatar(store: app.tasko.core.Store, size: androidx.compose.ui.unit.Dp, 
                 .background(C.White).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape).background(C.Ink),
             contentAlignment = androidx.compose.ui.Alignment.Center,
         ) { Ic(P.cat("camera"), size * 0.2f, C.White, stroke = 2.4f) }
+    }
+}
+
+/** The Tasko logo, drawn like the app icon: a blue tile, a frosted card (one peeking behind) and a blue check. */
+@Composable
+fun TaskoLogo(size: Dp, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier.size(size).semantics { contentDescription = "Tasko" }) {
+        val u = this.size.width / 72f // the icon's visible 72 units (18..90 of 108)
+        fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset((x - 18f) * u, (y - 18f) * u)
+        fun rr(l: Float, t: Float, r: Float, b: Float, rad: Float) = androidx.compose.ui.geometry.RoundRect(
+            (l - 18f) * u, (t - 18f) * u, (r - 18f) * u, (b - 18f) * u, androidx.compose.ui.geometry.CornerRadius(rad * u))
+        fun fill(rect: androidx.compose.ui.geometry.RoundRect, brush: androidx.compose.ui.graphics.Brush) =
+            drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(rect) }, brush)
+        fun fill(rect: androidx.compose.ui.geometry.RoundRect, c: Color) = fill(rect, androidx.compose.ui.graphics.SolidColor(c))
+        val tile = rr(18f, 18f, 90f, 90f, 17f)
+        fill(tile, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF6BB3FF), Color(0xFF2E7CF6), Color(0xFF1A4FC4)), o(18f, 6f), o(90f, 102f)))
+        fill(tile, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color.Transparent), o(0f, 18f).y, o(0f, 54f).y))
+        fill(rr(26f, 45f, 82f, 80f, 11f), Color(0x0D0B2E73))
+        fill(rr(28f, 44f, 80f, 78f, 10f), Color(0x140B2E73))
+        fill(rr(30f, 43f, 78f, 76f, 9f), Color(0x1F0B2E73))
+        fill(rr(35f, 32f, 73f, 52f, 7f), androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xC8FFFFFF), Color(0x80DCEBFF)), o(0f, 32f).y, o(0f, 45f).y))
+        fill(rr(31f, 38f, 77f, 73f, 9f), androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.White, Color(0xFFDCEAFF)), o(40f, 38f), o(66f, 73f)))
+        val tick = androidx.compose.ui.graphics.Path().apply { moveTo(o(45.5f, 56f).x, o(45.5f, 56f).y); lineTo(o(51.5f, 62f).x, o(51.5f, 62f).y); lineTo(o(63f, 50f).x, o(63f, 50f).y) }
+        drawPath(tick, androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF5AA9FF), Color(0xFF1F5FD9)), o(45f, 50f), o(63f, 62f)),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(6f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
     }
 }

@@ -1,5 +1,6 @@
 package app.tasko
 
+import app.tasko.ui.glossy
 import app.tasko.ui.quickAddGestures
 import app.tasko.ui.QuickCats
 import androidx.compose.ui.semantics.onClick
@@ -147,6 +148,7 @@ private fun MainApp(store: Store, accent: Color) {
             }
         }
         Box(Modifier.fillMaxSize().zIndex(14f)) { QuickCats(store, accent) }
+        Box(Modifier.fillMaxSize().zIndex(14.8f)) { app.tasko.ui.RetimeOverlay(store, accent) } // above the + button
         Fab(store, accent, Modifier.align(Alignment.BottomEnd).zIndex(14.5f))
         Box(Modifier.fillMaxSize().zIndex(15f)) { DetailLayer(store, accent) }
         Box(Modifier.fillMaxSize().zIndex(16f)) { SheetLayer(store, accent) }
@@ -172,7 +174,7 @@ private fun Fab(store: Store, accent: Color, modifier: Modifier) {
             .then(if (cats) Modifier.press(enabled = sc > 0.5f, label = "New category") { if (store.sheetOpen) store.closeSheet() else store.openSheet("cat") } else Modifier)
             .semantics { if (!cats) { contentDescription = "Add task or habit"; role = androidx.compose.ui.semantics.Role.Button; onClick { if (store.sheetOpen) store.closeSheet() else store.openSheet("add"); true } } }
             .shadow(14.dp, RoundedCornerShape(19.dp), ambientColor = Color(0x8C282878), spotColor = Color(0x8C282878))
-            .clip(RoundedCornerShape(19.dp)).background(accent),
+            .glossy(accent, RoundedCornerShape(19.dp)),
         contentAlignment = Alignment.Center,
     ) { Ic(P.PLUS, 26.dp, C.OnColor, stroke = 2.6f) }
 }
